@@ -1,0 +1,1132 @@
+import Foundation
+import CoreGraphics
+
+enum SplitEdge: String, CaseIterable { case left, right, top, bottom }
+enum TabDropAction: Equatable {
+    case split(target: UUID, edge: SplitEdge)
+    case tab(window: UUID, before: UUID?)
+    case resident(window: UUID, before: ResidentReference?)
+    case favorite(window: UUID, before: UUID?, folder: UUID? = nil)
+    case detach
+}
+struct TabDragPreviewState: Equatable {
+    var item: ResidentReference
+    var action: TabDropAction
+}
+enum TabDropGeometry {
+    static let minimumPane = CGSize(width: 180, height: 140)
+    static let stackedDividerHeight: CGFloat = 6
+    // Screen coordinates have a bottom-left origin. Keep a 12 pt hysteresis
+    // band so a preview stays put when the pointer jitters near its boundary.
+    static func edge(at point: CGPoint, in rect: CGRect, retaining previous: SplitEdge? = nil) -> SplitEdge? {
+        guard rect.contains(point), rect.width > 0, rect.height > 0 else { return nil }
+        let x = point.x - rect.minX, y = point.y - rect.minY
+        let horizontal = min(96, max(36, rect.width * 0.22))
+        let vertical = min(80, max(32, rect.height * 0.22))
+        let distances: [(SplitEdge, CGFloat, CGFloat)] = [(.left,x,horizontal),(.right,rect.width-x,horizontal),(.bottom,y,vertical),(.top,rect.height-y,vertical)]
+        if let previous, let item = distances.first(where: { $0.0 == previous }), item.1 <= item.2 + 12 { return previous }
+        return distances.filter { $0.1 <= $0.2 }.min { $0.1 / $0.2 < $1.1 / $1.2 }?.0
+    }
+    static func fits(_ edge: SplitEdge, in rect: CGRect) -> Bool {
+        if edge == .left || edge == .right { return rect.width >= minimumPane.width * 2 + 1 && rect.height >= minimumPane.height }
+        return rect.height >= minimumPane.height * 2 + stackedDividerHeight && rect.width >= minimumPane.width
+    }
+    static func preview(_ edge: SplitEdge, in rect: CGRect) -> CGRect {
+        switch edge {
+        case .left: return CGRect(x: rect.minX, y: rect.minY, width: rect.width / 2, height: rect.height)
+        case .right: return CGRect(x: rect.midX, y: rect.minY, width: rect.width / 2, height: rect.height)
+        case .top: return CGRect(x: rect.minX, y: rect.midY, width: rect.width, height: rect.height / 2)
+        case .bottom: return CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height / 2)
+        }
+    }
+}
+indirect enum PageLayout: Codable, Equatable {
+    case page(UUID)
+    case split(vertical: Bool, first: PageLayout, second: PageLayout)
+    var ids: [UUID] {
+        switch self {
+        case .page(let id): return [id]
+        case .split(_, let first, let second): return first.ids + second.ids
+        }
+    }
+    func removing(_ id: UUID) -> PageLayout? {
+        switch self {
+        case .page(let value): return value == id ? nil : self
+        case .split(let vertical, let first, let second):
+            let a = first.removing(id), b = second.removing(id)
+            if let a, let b { return .split(vertical: vertical, first: a, second: b) }
+            return a ?? b
+        }
+    }
+    func replacing(_ id: UUID, with replacement: UUID) -> PageLayout {
+        switch self {
+        case .page(let value): return .page(value == id ? replacement : value)
+        case .split(let vertical, let first, let second):
+            return .split(vertical: vertical, first: first.replacing(id, with: replacement), second: second.replacing(id, with: replacement))
+        }
+    }
+    func inserting(_ id: UUID, beside target: UUID, edge: SplitEdge) -> PageLayout {
+        switch self {
+        case .page(let value):
+            guard value == target else { return self }
+            let before = edge == .left || edge == .top
+            return .split(vertical: edge == .top || edge == .bottom,
+                          first: before ? .page(id) : self, second: before ? self : .page(id))
+        case .split(let vertical, let first, let second):
+            return .split(vertical: vertical, first: first.inserting(id, beside: target, edge: edge), second: second.inserting(id, beside: target, edge: edge))
+        }
+    }
+}
+struct SavedTab: Codable {
+    var id: UUID; var url: String; var title: String
+    var customTitle: String? = nil
+    var pinned: Bool? = nil
+    var pinnedURL: String? = nil
+    var customIcon: ResidentIcon? = nil
+    var favoriteID: UUID? = nil
+    var contentColorHex: String? = nil
+    var lastUsedAt: Date? = nil
+}
+struct ArchivedTab: Codable, Identifiable {
+    var id = UUID()
+    var tab: SavedTab
+    var date: Date
+}
+enum AutoArchiveInterval: String, CaseIterable, Identifiable {
+    case off, halfDay, day, week
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .off: return "关闭"
+        case .halfDay: return "12 小时"
+        case .day: return "24 小时"
+        case .week: return "7 天"
+        }
+    }
+    var seconds: TimeInterval? {
+        switch self {
+        case .off: return nil
+        case .halfDay: return 12 * 3600
+        case .day: return 24 * 3600
+        case .week: return 7 * 24 * 3600
+        }
+    }
+}
+struct ClosedTab: Codable, Identifiable {
+    var id = UUID()
+    var tab: SavedTab
+    var windowID: UUID
+    var layout: PageLayout
+    var index: Int
+}
+struct ClearedTabsBatch: Codable, Identifiable {
+    var id: UUID
+    var window: SavedWindow
+    var entries: [ClosedTab]
+    var deduplicated: Bool? = nil
+    var isDeduplication: Bool { deduplicated == true }
+}
+struct SavedWindowFrame: Codable, Equatable {
+    var x: Double; var y: Double; var width: Double; var height: Double
+    var rect: CGRect? {
+        guard [x, y, width, height].allSatisfy({ $0.isFinite }), width >= 820, height >= 550 else { return nil }
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+    init(_ rect: CGRect) { x = rect.minX; y = rect.minY; width = rect.width; height = rect.height }
+}
+struct SavedWindow: Codable, Equatable {
+    var id: UUID; var groups: [PageLayout]; var active: UUID?
+    var frame: SavedWindowFrame? = nil
+    var splitFractions: [String: Double]? = nil
+}
+struct BrowserLibrary: Codable {
+    var bookmarks: [Bookmark] = []
+    var history: [HistoryEntry] = []
+}
+struct SidebarSectionBudget {
+    var residents: Double; var favorites: Double
+    static func resolve(height: Double) -> SidebarSectionBudget {
+        // Reserve navigation, address, new-tab, footer, padding and at least
+        // three ordinary rows. The two upper lists share the remaining space.
+        let available = max(0, height - 330)
+        let scale = min(1, available / 404)
+        return SidebarSectionBudget(residents: 224 * scale, favorites: 180 * scale)
+    }
+}
+extension PageLayout {
+    var storageKey: String {
+        switch self {
+        case .page(let id): return id.uuidString
+        case .split(let vertical, let first, let second): return (vertical ? "v:" : "h:") + first.storageKey + "/" + second.storageKey
+        }
+    }
+    var minimumSize: CGSize {
+        switch self {
+        case .page: return TabDropGeometry.minimumPane
+        case .split(let vertical, let a, let b):
+            let x = a.minimumSize, y = b.minimumSize
+            return vertical ? CGSize(width: max(x.width, y.width), height: x.height + y.height + TabDropGeometry.stackedDividerHeight)
+                : CGSize(width: x.width + y.width + 1, height: max(x.height, y.height))
+        }
+    }
+}
+struct Bookmark: Codable, Identifiable {
+    var id = UUID(); var title: String; var url: String; var folder: String
+    var engineID: String? = nil
+    var folderPath: [String]? = nil
+}
+struct HistoryEntry: Codable, Identifiable { var id = UUID(); var title: String; var url: String; var date: Date }
+struct BrowserSession: Codable {
+    var version = 1
+    var tabs: [SavedTab] = []
+    var windows: [SavedWindow] = []
+    var bookmarks: [Bookmark] = []
+    var history: [HistoryEntry] = []
+    var shortcuts: [BrowserShortcut]? = nil
+    var extensions: [ImportedExtension]? = nil
+    var closedTabs: [ClosedTab]? = nil
+    var clearedTabBatches: [ClearedTabsBatch]? = nil
+    var residentOrder: [ResidentReference]? = nil
+    var downloads: [BrowserDownload]? = nil
+    var libraryStoredSeparately: Bool? = nil
+    var favoriteFolders: [FavoriteFolder]? = nil
+    var archivedTabs: [ArchivedTab]? = nil
+}
+struct FavoriteFolder: Codable, Identifiable, Equatable {
+    static let maximumDepth = 3
+    var id = UUID()
+    var title: String
+    var parentID: UUID? = nil
+    var collapsed = false
+    var githubRepository: String? = nil
+
+    static func repaired(_ folders: [Self]) -> [Self] {
+        var ids = Set<UUID>()
+        let unique = folders.filter { ids.insert($0.id).inserted }
+        let byID = Dictionary(unique.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return unique.map { folder in
+            var folder = folder
+            var ancestors: Set<UUID> = [folder.id]
+            var parentID = folder.parentID
+            while let id = parentID {
+                guard let parent = byID[id], ancestors.insert(id).inserted, ancestors.count <= maximumDepth else {
+                    folder.parentID = nil
+                    break
+                }
+                parentID = parent.parentID
+            }
+            return folder
+        }
+    }
+}
+struct GitHubRepository: Equatable {
+    let path: String
+
+    init?(_ input: String) {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let path: String
+        if value.contains("://") {
+            guard let url = URLComponents(string: value), url.scheme?.lowercased() == "https",
+                  url.host?.lowercased() == "github.com", url.user == nil, url.password == nil,
+                  url.port == nil, url.query == nil, url.fragment == nil,
+                  url.percentEncodedPath.hasPrefix("/") else { return nil }
+            path = String(url.percentEncodedPath.dropFirst())
+        } else { path = value }
+        let name = path.hasSuffix("/") ? String(path.dropLast()) : path
+        let parts = name.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0].count <= 39, parts[1].count <= 100,
+              parts[0].range(of: "^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$", options: .regularExpression) != nil,
+              parts[1].range(of: "^[a-zA-Z0-9_.-]+$", options: .regularExpression) != nil,
+              parts[1] != ".", parts[1] != ".." else { return nil }
+        self.path = name.lowercased()
+    }
+    var request: URLRequest {
+        var url = URLComponents()
+        url.scheme = "https"
+        url.host = "api.github.com"
+        url.path = "/repos/\(path)/pulls"
+        url.queryItems = [URLQueryItem(name: "state", value: "open"), URLQueryItem(name: "sort", value: "updated"),
+                          URLQueryItem(name: "direction", value: "desc"), URLQueryItem(name: "per_page", value: "20")]
+        var request = URLRequest(url: url.url!, timeoutInterval: 15)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        request.setValue("Suye", forHTTPHeaderField: "User-Agent")
+        return request
+    }
+    func pullURL(_ number: Int) -> String { "https://github.com/\(path)/pull/\(number)" }
+}
+struct LivePullRequest: Decodable, Identifiable {
+    let number: Int
+    let title: String
+    var id: Int { number }
+}
+struct LiveFolderContent {
+    var pulls: [LivePullRequest] = []
+    var lastAttempt: Date?
+    var retryAfter: Date?
+    var loading = false
+    var status = "正在等待刷新"
+
+    mutating func accept(_ data: Data, response: URLResponse, now: Date = Date()) {
+        guard let http = response as? HTTPURLResponse, http.url?.host == "api.github.com" else {
+            status = "暂时无法获取拉取请求"
+            return
+        }
+        let retry = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
+        let remaining = http.value(forHTTPHeaderField: "X-RateLimit-Remaining")
+        if http.statusCode == 429 || (http.statusCode == 403 && (remaining == "0" || retry != nil)) {
+            let reset = http.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(TimeInterval.init)
+                .map { Date(timeIntervalSince1970: $0).timeIntervalSince(now) }
+            retryAfter = now.addingTimeInterval(max(60, retry ?? reset ?? 600))
+            status = "GitHub 限流，稍后再试"
+        } else if http.statusCode == 404 {
+            status = "找不到公开仓库"
+        } else if http.statusCode == 200, data.count <= 2_000_000,
+                  let entries = try? JSONDecoder().decode([LivePullRequest].self, from: data) {
+            var seen = Set<Int>()
+            pulls = Array(entries.filter { $0.number > 0 && seen.insert($0.number).inserted }.prefix(20))
+            status = pulls.isEmpty ? "暂无打开的拉取请求" : ""
+        } else {
+            status = "暂时无法获取拉取请求"
+        }
+    }
+}
+struct BrowserShortcut: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var title: String
+    var url: String
+    var mark: String
+    var customIcon: ResidentIcon? = nil
+    var favoriteRow: Bool? = nil
+    // Stable page identity, independent of redirects and subsequent navigation.
+    var openedTabID: UUID? = nil
+    var folderID: UUID? = nil
+    static let defaults = [
+        BrowserShortcut(title: "Wikipedia", url: "https://www.wikipedia.org", mark: "W"),
+        BrowserShortcut(title: "GitHub", url: "https://github.com", mark: "chevron.left.forwardslash.chevron.right"),
+        BrowserShortcut(title: "MDN", url: "https://developer.mozilla.org", mark: "M"),
+        BrowserShortcut(title: "V8", url: "https://v8.dev", mark: "V8")
+    ]
+    // Local suggestions only; rendering the guide never contacts these websites.
+    static let suggestions = [
+        BrowserShortcut(title: "Google", url: "https://www.google.com", mark: "G"),
+        BrowserShortcut(title: "百度", url: "https://www.baidu.com", mark: "度"),
+        BrowserShortcut(title: "哔哩哔哩", url: "https://www.bilibili.com", mark: "哔"),
+        BrowserShortcut(title: "YouTube", url: "https://www.youtube.com", mark: "play.fill"),
+        BrowserShortcut(title: "飞书", url: "https://www.feishu.cn", mark: "paperplane.fill"),
+        BrowserShortcut(title: "知乎", url: "https://www.zhihu.com", mark: "知")
+    ] + defaults
+
+    var suggestionKey: String {
+        guard var parts = URLComponents(string: url) else { return url }
+        parts.host = parts.host?.lowercased()
+        if parts.host?.hasPrefix("www.") == true { parts.host = String(parts.host!.dropFirst(4)) }
+        if parts.path == "/" { parts.path = "" }
+        return parts.string ?? url
+    }
+}
+enum ResidentReference: Codable, Hashable, Identifiable {
+    case shortcut(UUID)
+    case tab(UUID)
+    var id: String { switch self { case .shortcut(let id): return "shortcut:" + id.uuidString; case .tab(let id): return "tab:" + id.uuidString } }
+    var value: UUID { switch self { case .shortcut(let id), .tab(let id): return id } }
+}
+enum ResidentIcon: Codable, Equatable {
+    case symbol(String)
+    case text(String)
+    case image(Data)
+}
+enum ResidentGridGeometry {
+    static let spacing: CGFloat = 8
+    static func columns(for width: CGFloat, comfortable: Bool = false) -> Int { width >= (comfortable ? 216 : 180) ? 4 : 3 }
+    static func cellSize(for width: CGFloat, spacing gap: CGFloat = ResidentGridGeometry.spacing, comfortable: Bool = false) -> CGFloat { let count = columns(for: width, comfortable: comfortable); return max(1, (width - CGFloat(count - 1) * gap) / CGFloat(count)) }
+    // Screen coordinates have a bottom-left origin; insertion follows reading
+    // order, including the empty cells after the final row.
+    static func insertion(at point: CGPoint, cells: [(ResidentReference, CGRect)], spacing gap: CGFloat = ResidentGridGeometry.spacing) -> (before: ResidentReference?, rect: CGRect)? {
+        let rows = cells.sorted { a, b in abs(a.1.midY - b.1.midY) > 4 ? a.1.midY > b.1.midY : a.1.minX < b.1.minX }
+        guard let last = rows.last else { return nil }
+        let next = rows.first { cell in
+            point.y > cell.1.maxY + gap / 2 || (point.y >= cell.1.minY - gap / 2 && point.x < cell.1.midX)
+        }
+        let rect = next?.1 ?? last.1
+        return (next?.0, CGRect(x: next == nil ? rect.maxX + 2 : rect.minX - 4, y: rect.minY + 4, width: 3, height: max(1, rect.height - 8)))
+    }
+}
+struct ImportedExtension: Codable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var version: String
+    var folder: String? = nil
+    var permissions: [String]? = nil
+    var enabled: Bool? = nil
+    var sourceID: String? = nil
+    var pinnedToAddressBar: Bool? = nil
+}
+struct SidebarAppearance: Codable, Equatable {
+    static let editableTransparency = 0.0...0.7
+
+    var colorHex = "8F9E91"
+    var opacity = 0.72
+    var grain = 0.08
+    var followPage = false
+    // Optional additions preserve single-color themes saved by earlier builds.
+    var gradientEnabled: Bool? = nil
+    var gradientColorHex: String? = nil
+    var gradientAngle: Double? = nil
+    var themePoints: [ThemeColorPoint]? = nil
+    var colorHarmony: String? = nil
+    var usesGradient: Bool { !followPage && (themePoints == nil ? gradientEnabled == true : resolvedThemePoints.count > 1) }
+    var resolvedThemePoints: [ThemeColorPoint] {
+        if let themePoints { return Array(themePoints.filter { $0.isValid }.prefix(3)) }
+        var points = [ThemeColorPoint(hex: colorHex)]
+        if gradientEnabled == true { points.append(ThemeColorPoint(hex: resolvedGradientColorHex)) }
+        return points
+    }
+    mutating func setThemePoints(_ points: [ThemeColorPoint], harmony: String? = nil) {
+        themePoints = Array(points.filter { $0.isValid }.prefix(3))
+        if let harmony { colorHarmony = harmony }
+        colorHex = themePoints?.first?.hex ?? colorHex
+        gradientEnabled = (themePoints?.count ?? 0) > 1
+        gradientColorHex = themePoints?.dropFirst().first?.hex ?? gradientColorHex
+        followPage = false
+    }
+    var resolvedGradientColorHex: String { gradientColorHex.flatMap { BrowserColor.rgb($0) == nil ? nil : $0 } ?? "527EF2" }
+    var safeGradientAngle: Double { gradientAngle.flatMap { $0.isFinite ? min(360, max(0, $0)) : nil } ?? 45 }
+    var safeOpacity: Double { opacity.isFinite ? min(1, max(0, opacity)) : 0.72 }
+    var backgroundTransparency: Double {
+        get { 1 - safeOpacity }
+        set { opacity = 1 - newValue }
+    }
+    var safeGrain: Double { grain.isFinite ? min(1, max(0, grain)) : 0.08 }
+}
+
+// Normalized picker positions, independent of view size. The coordinate/color
+// relationship and harmony angles match the installed Zen 1.24b editor.
+struct ThemeColorPoint: Codable, Equatable {
+    var x: Double
+    var y: Double
+    var hex: String
+    var mode: String
+    var lightness: Double
+    var isValid: Bool { x.isFinite && y.isFinite && lightness.isFinite && (0...1).contains(x) && (0...1).contains(y) && (0...1).contains(lightness) && BrowserColor.rgb(hex) != nil }
+    init(hex: String) {
+        self.hex = BrowserColor.rgb(hex) == nil ? "8F9E91" : hex
+        let hsl = ThemeColorMath.hsl(self.hex)
+        let radius = min(0.5, (hsl.s < 0.001 ? hsl.l : 1 - hsl.s) * 194 / 360)
+        x = 0.5 + cos(hsl.h * .pi / 180) * radius
+        y = 0.5 + sin(hsl.h * .pi / 180) * radius
+        mode = hsl.s < 0.001 ? "gray" : "custom"; lightness = hsl.l
+    }
+    init(x: Double, y: Double, mode: String = "auto", lightness: Double = 0.5) {
+        self.x = x; self.y = y; self.mode = mode; self.lightness = lightness; hex = "000000"
+        updateColor()
+    }
+    mutating func move(x: Double, y: Double) {
+        guard x.isFinite, y.isFinite else { return }
+        let dx = x - 0.5, dy = y - 0.5, distance = hypot(dx, dy)
+        let scale = distance > 0.5 ? 0.5 / distance : 1
+        self.x = min(1, max(0, 0.5 + dx * scale)); self.y = min(1, max(0, 0.5 + dy * scale))
+        if mode == "custom" { mode = "explicit" }
+        updateColor()
+    }
+    mutating func updateColor() {
+        let dx = (x - 0.5) * 360, dy = (y - 0.5) * 360
+        let distance = max(0, min(1, (hypot(dx, dy) - 0.2) / 194))
+        var saturation = 1 - distance
+        if mode == "auto" { saturation = 0.9 + distance * 0.1; lightness = (distance * 100).rounded() / 100 }
+        if mode == "gray" { saturation = 0; lightness = (distance * 100).rounded() / 100 }
+        hex = ThemeColorMath.hex(hue: atan2(dy, dx) * 180 / .pi, saturation: saturation, lightness: lightness)
+    }
+}
+enum ThemeColorMath {
+    static func hex(hue: Double, saturation: Double, lightness: Double) -> String {
+        let h = (hue.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) / 60
+        let s = min(1, max(0, saturation)), l = min(1, max(0, lightness))
+        let c = (1 - abs(2 * l - 1)) * s, x = c * (1 - abs(h.truncatingRemainder(dividingBy: 2) - 1)), m = l - c / 2
+        let rgb: [Double]
+        switch h { case ..<1: rgb = [c,x,0]; case ..<2: rgb = [x,c,0]; case ..<3: rgb = [0,c,x]; case ..<4: rgb = [0,x,c]; case ..<5: rgb = [x,0,c]; default: rgb = [c,0,x] }
+        return rgb.map { String(format: "%02X", Int((($0 + m) * 255).rounded())) }.joined()
+    }
+    static func hsl(_ hex: String) -> (h: Double, s: Double, l: Double) {
+        guard let (r,g,b) = BrowserColor.rgb(hex) else { return (0,0,0.5) }
+        let high = max(r,g,b), low = min(r,g,b), delta = high - low, l = (high + low) / 2
+        guard delta > 0 else { return (0,0,l) }
+        let h = high == r ? ((g-b) / delta).truncatingRemainder(dividingBy: 6) : high == g ? (b-r) / delta + 2 : (r-g) / delta + 4
+        return ((h * 60 + 360).truncatingRemainder(dividingBy: 360), delta / (1 - abs(2*l-1)), l)
+    }
+    static func harmonized(_ points: [ThemeColorPoint], algorithm: String) -> [ThemeColorPoint] {
+        guard let primary = points.first, points.count > 1 else { return points }
+        let angles: [Double]
+        switch algorithm {
+        case "complementary": angles = [180]
+        case "singleAnalogous": angles = [310]
+        case "splitComplementary": angles = [150,210]
+        case "analogous": angles = [50,310]
+        case "triadic": angles = [120,240]
+        default: return points
+        }
+        guard angles.count + 1 == points.count else { return points }
+        let angle = atan2(primary.y - 0.5, primary.x - 0.5), radius = min(0.5, hypot(primary.x - 0.5, primary.y - 0.5))
+        return [primary] + angles.map { offset in
+            ThemeColorPoint(x: 0.5 + cos(angle + offset * .pi / 180) * radius,
+                            y: 0.5 + sin(angle + offset * .pi / 180) * radius,
+                            mode: primary.mode == "custom" ? "explicit" : primary.mode, lightness: primary.lightness)
+        }
+    }
+}
+enum BrowserColor {
+    static func rgb(_ hex: String) -> (Double, Double, Double)? {
+        let cleaned = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard cleaned.count == 6, cleaned.allSatisfy({ $0.isHexDigit }), let value = UInt32(cleaned, radix: 16) else { return nil }
+        return (Double((value >> 16) & 255)/255, Double((value >> 8) & 255)/255, Double(value & 255)/255)
+    }
+}
+enum BrowserAppIcon: String, CaseIterable, Identifiable {
+    case dusk
+    case mist
+
+    var id: String { rawValue }
+    var resourceName: String { self == .dusk ? "SuyeDusk" : "SuyeMist" }
+    var titleKey: String { self == .dusk ? "深蓝紫" : "浅雾紫" }
+}
+
+enum SidebarDensity: String, CaseIterable {
+    case compact, comfortable, custom
+}
+
+struct WindowBorderAppearance: Codable, Equatable {
+    static let widthRange: ClosedRange<Double> = 1...24
+    var isVisible = true
+    var width = 6.0
+    var colorHex: String?
+
+    var resolvedWidth: Double { PreferencesData.bound(width, fallback: 6, range: Self.widthRange) }
+    var inset: Double { isVisible ? resolvedWidth : 0 }
+}
+
+struct PreferencesData: Codable {
+    var websitePreferences: WebsitePreferences?
+    var siteAppearances: [String: SiteAppearance]? = nil
+    var websites: WebsitePreferences { get { websitePreferences ?? WebsitePreferences() } set { websitePreferences = newValue } }
+    var bookmarkPinnedToAddressBar: Bool? = nil
+    var showsBookmarkAddressBarIcon: Bool { bookmarkPinnedToAddressBar != false }
+    // nil belongs to a profile created before the welcome flow was introduced.
+    var onboardingCompleted: Bool?
+    var language = Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "zh-Hans" : "en"
+    var theme = "system"
+    // Optional storage keeps older preference files compatible; unknown future
+    // values also fall back without discarding the user's other settings.
+    var appIcon: String?
+    var selectedAppIcon: BrowserAppIcon { BrowserAppIcon(rawValue: appIcon ?? "") ?? .dusk }
+    var restoreSession = true
+    var zoom = 100
+    var sidebarWidth = 252.0
+    var sidebarAppearance: SidebarAppearance?
+    var windowBorderAppearance: WindowBorderAppearance?
+    var windowBorder: WindowBorderAppearance {
+        get { windowBorderAppearance ?? WindowBorderAppearance() }
+        set { windowBorderAppearance = newValue }
+    }
+    var fullWidthWindowDrag: Bool?
+    var enablesFullWidthWindowDrag: Bool {
+        get { fullWidthWindowDrag ?? true }
+        set { fullWidthWindowDrag = newValue }
+    }
+    var sidebarButtonPosition: SidebarButtonPosition?
+    var tabSpacing: Double?
+    var showTabCloseButton: Bool?
+    var tabRowHeight: Double?
+    var residentHeight: Double?
+    var residentSpacing: Double?
+    // Keep an explicit custom choice even when its dimensions match a preset.
+    // Missing/unknown values retain dimension-based detection for older profiles.
+    var sidebarDensity: String?
+    var resolvedSidebarDensity: SidebarDensity {
+        if sidebarDensity == SidebarDensity.custom.rawValue { return .custom }
+        let dimensions = [resolvedResidentHeight, resolvedResidentSpacing, resolvedTabRowHeight, resolvedTabSpacing]
+        if dimensions == [38, 6, 30, 1] { return .compact }
+        if dimensions == [40, 8, 37, 6] { return .comfortable }
+        return .custom
+    }
+    mutating func selectSidebarDensity(_ density: SidebarDensity) {
+        sidebarDensity = density.rawValue
+        guard density != .custom else { return }
+        let compact = density == .compact
+        residentHeight = compact ? 38 : 40
+        residentSpacing = compact ? 6 : 8
+        tabRowHeight = compact ? 30 : 37
+        tabSpacing = compact ? 1 : 6
+    }
+    var commandPanelStyle: FloatingPanelStyle?
+    var previewPanelStyle: FloatingPanelStyle?
+    var resolvedTabRowHeight: Double { Self.bound(tabRowHeight, fallback: 32, range: 28...40) }
+    var resolvedResidentHeight: Double { Self.bound(residentHeight, fallback: 40, range: 32...56) }
+    var resolvedResidentSpacing: Double { Self.bound(residentSpacing, fallback: 8, range: 2...12) }
+    var resolvedCommandPanelStyle: FloatingPanelStyle { commandPanelStyle ?? .command }
+    var resolvedPreviewPanelStyle: FloatingPanelStyle { previewPanelStyle ?? .preview }
+    static func bound(_ value: Double?, fallback: Double, range: ClosedRange<Double>) -> Double {
+        guard let value, value.isFinite else { return fallback }; return min(range.upperBound, max(range.lowerBound, value))
+    }
+    var resolvedSidebarAppearance: SidebarAppearance { sidebarAppearance ?? SidebarAppearance() }
+    var resolvedTabSpacing: Double { guard let value = tabSpacing, value.isFinite else { return 2 }; return min(16, max(0, value)) }
+    var resolvedCloseButton: Bool { showTabCloseButton ?? false }
+    var resolvedSidebarWidth: Double { sidebarWidth.isFinite ? min(360, max(210, sidebarWidth)) : 252 }
+    var sidebarVisible = true
+    var dragSplit = true
+    var peek = true
+    var browserOptions: BrowsingOptions?
+    var browsing: BrowsingOptions { get { browserOptions ?? BrowsingOptions() } set { browserOptions = newValue } }
+    var searchEngine = "Google"
+    var downloadDirectory = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory() + "/Downloads"
+    var askDownload = true
+}
+enum SitePalette: String, Codable, CaseIterable, Identifiable {
+    case original, paper, mist, charcoal
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .original: return "原始配色"
+        case .paper: return "暖白"
+        case .mist: return "雾松"
+        case .charcoal: return "炭黑"
+        }
+    }
+    var scheme: String? {
+        switch self {
+        case .original: return nil
+        case .paper, .mist: return "light"
+        case .charcoal: return "dark"
+        }
+    }
+    fileprivate var colors: (background: String, foreground: String, link: String)? {
+        switch self {
+        case .original: return nil
+        case .paper: return ("#f8f3e8", "#28241d", "#344b7c")
+        case .mist: return ("#eaf3ee", "#172e25", "#205a47")
+        case .charcoal: return ("#202226", "#eeeeea", "#aac8ff")
+        }
+    }
+}
+struct SiteAppearance: Codable, Equatable {
+    static let maximumHiddenElements = 32
+    var palette: SitePalette = .original
+    var hiddenSelectors: [String] = []
+    var isEmpty: Bool { palette == .original && hiddenSelectors.isEmpty }
+
+    static func isSafeSelector(_ selector: String) -> Bool {
+        guard selector.utf8.count <= 1_024 else { return false }
+        let parts = selector.components(separatedBy: " > ")
+        guard !parts.isEmpty, parts.count <= 24 else { return false }
+        return parts.enumerated().allSatisfy { index, part in
+            let pattern = index == 0 && part.hasPrefix("#") ?
+                "^#[A-Za-z_][A-Za-z0-9_-]{0,127}$" : "^[a-z][a-z0-9-]{0,63}:nth-of-type\\([1-9][0-9]{0,5}\\)$"
+            return part.range(of: pattern, options: .regularExpression) == (part.startIndex..<part.endIndex)
+        }
+    }
+    var css: String {
+        var rules: [String] = []
+        if let colors = palette.colors {
+            rules.append("html, body { background-color: \(colors.background) !important; color: \(colors.foreground) !important; }")
+            rules.append("a:any-link { color: \(colors.link) !important; }")
+        }
+        for selector in hiddenSelectors.filter(Self.isSafeSelector).prefix(Self.maximumHiddenElements) {
+            rules.append(selector + " { display: none !important; }")
+        }
+        return rules.joined(separator: "\n")
+    }
+}
+enum OnboardingPolicy {
+    static func shouldPresent(completed: Bool?, existingProfile: Bool) -> Bool {
+        completed == false || (completed == nil && !existingProfile)
+    }
+}
+enum SidebarAddress {
+    static func displayText(for address: String?, showsFullAddress: Bool) -> String? {
+        guard let address, address != "about:blank" else { return nil }
+        if showsFullAddress { return address }
+        guard let url = URL(string: address), let host = url.host, !host.isEmpty else { return address }
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              host.prefix(4).lowercased() == "www." else { return host }
+        let shortenedHost = host.dropFirst(4)
+        guard shortenedHost.split(separator: ".").count >= 2 else { return host }
+        return String(shortenedHost)
+    }
+}
+enum AddressResolver {
+    static func resolve(_ input: String, engine: String) -> String? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+        if value == "about:blank" { return value }
+        if let url = URL(string: value), ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") { return url.absoluteString }
+        if !value.contains(where: { $0.isWhitespace }), value.contains(".") || value.hasPrefix("localhost") || value.hasPrefix("127.0.0.1") {
+            let local = value.hasPrefix("localhost") || value.hasPrefix("127.0.0.1")
+            if let url = URL(string: (local ? "http://" : "https://") + value), url.host != nil { return url.absoluteString }
+        }
+        let bases = ["Google": "https://www.google.com/search", "Bing": "https://www.bing.com/search", "百度": "https://www.baidu.com/s", "DuckDuckGo": "https://duckduckgo.com/"]
+        var components = URLComponents(string: bases[engine] ?? bases["Bing"]!)!
+        components.queryItems = [URLQueryItem(name: engine == "百度" ? "wd" : "q", value: value)]
+        return components.url?.absoluteString
+    }
+}
+enum LocalFiles {
+    static func defaultDirectory(in applicationSupport: URL) -> URL {
+        let current = applicationSupport.appendingPathComponent("Suye", isDirectory: true)
+        let legacy = applicationSupport.appendingPathComponent("Pace", isDirectory: true)
+        var isDirectory: ObjCBool = false
+        if !FileManager.default.fileExists(atPath: current.path),
+           FileManager.default.fileExists(atPath: legacy.path, isDirectory: &isDirectory),
+           isDirectory.boolValue {
+            return legacy
+        }
+        return current
+    }
+
+    static let directory: URL = {
+        let argument = CommandLine.arguments.first { $0.hasPrefix("--profile=") }
+        let variables = ProcessInfo.processInfo.environment
+        let environment = variables["SUYE_PROFILE_DIR"] ?? variables["PACE_PROFILE_DIR"]
+        let applicationSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let url = argument.map { URL(fileURLWithPath: String($0.dropFirst(10)), isDirectory: true) }
+            ?? environment.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? defaultDirectory(in: applicationSupport)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return url
+    }()
+
+    static func chromiumProfile(in profile: URL, bundleIdentifier: String? = Bundle.main.bundleIdentifier) throws
+        -> (directory: URL, keychainAccount: String?) {
+        let dedicated = profile.appendingPathComponent("Chromium-Suye", isDirectory: true)
+        let legacy = profile.appendingPathComponent("Chromium", isDirectory: true)
+        // The directory binds the profile to its keychain entry across launches.
+        // Prefer dedicated data if both exist, for example after opening an older build.
+        if try !profileEntryExists(dedicated) && profileEntryExists(legacy) {
+            return (legacy, nil)
+        }
+        let qaIdentifier = bundleIdentifier.flatMap { $0.hasSuffix(".qa") ? $0 : nil }
+        return (dedicated, qaIdentifier ?? "Suye")
+    }
+
+    private static func profileEntryExists(_ url: URL) throws -> Bool {
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath: url.path)
+            return true
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return false
+        }
+    }
+
+    private final class FileState {
+        let lock = NSRecursiveLock()
+        var unreadable = false
+        var blocked = false
+    }
+    private static let registryLock = NSLock()
+    private static var fileStates: [String: FileState] = [:]
+    private static var notices: [String] = []
+    static var recoveryNotices: [String] {
+        registryLock.lock(); defer { registryLock.unlock() }; return notices
+    }
+    private static func recordNotice(_ message: String) {
+        registryLock.lock(); defer { registryLock.unlock() }; notices.append(message)
+    }
+    private static func state(for name: String) -> FileState {
+        registryLock.lock(); defer { registryLock.unlock() }
+        if let state = fileStates[name] { return state }
+        let state = FileState(); fileStates[name] = state; return state
+    }
+    static func read<T: Decodable>(_ type: T.Type, name: String) -> T? {
+        let state = state(for: name)
+        state.lock.lock(); defer { state.lock.unlock() }
+        let url = directory.appendingPathComponent(name)
+        let backup = directory.appendingPathComponent(name + ".bak")
+        if let data = try? Data(contentsOf: url), let value = try? JSONDecoder().decode(type, from: data) { return value }
+        let exists = FileManager.default.fileExists(atPath: url.path)
+        if exists {
+            state.unreadable = true
+            // Keep the unreadable bytes for recovery. Never replace them with
+            // defaults or promote them over a known-good backup.
+            let preserved = directory.appendingPathComponent(name + ".unreadable-" + UUID().uuidString)
+            do { try FileManager.default.copyItem(at: url, to: preserved) }
+            catch { state.blocked = true; recordNotice(name + ": " + error.localizedDescription); return nil }
+        }
+        if let data = try? Data(contentsOf: backup), let value = try? JSONDecoder().decode(type, from: data) {
+            recordNotice(name + " → " + name + ".bak")
+            return value
+        }
+        if exists { recordNotice(name) }
+        return nil
+    }
+    static func replaceRecoveryCopies(name: String) throws {
+        let state = state(for: name)
+        state.lock.lock(); defer { state.lock.unlock() }
+        let url = directory.appendingPathComponent(name)
+        let data = try Data(contentsOf: url)
+        _ = try JSONSerialization.jsonObject(with: data)
+        let backup = directory.appendingPathComponent(name + ".bak")
+        try data.write(to: backup, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        for file in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            where file.lastPathComponent.hasPrefix(name + ".unreadable-") {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+    static func write<T: Encodable>(_ value: T, name: String) throws {
+        let state = state(for: name)
+        state.lock.lock(); defer { state.lock.unlock() }
+        if state.blocked { throw CocoaError(.fileWriteNoPermission) }
+        let data = try JSONEncoder().encode(value)
+        let url = directory.appendingPathComponent(name)
+        if !state.unreadable, let previous = try? Data(contentsOf: url),
+           (try? JSONSerialization.jsonObject(with: previous, options: .fragmentsAllowed)) != nil {
+            let backup = directory.appendingPathComponent(name + ".bak")
+            try previous.write(to: backup, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        }
+        try data.write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        state.unreadable = false
+    }
+}
+
+// Optional envelope and keyed values allow future additions without dropping older preferences.
+struct BrowsingOptions: Codable, Equatable {
+    var flags: [String: Bool] = [:]
+    var choices: [String: String] = [:]
+    var engines: [SearchProvider] = []
+    var shortcuts: [String: BrowserShortcutKey]?
+    var recentSearches: [String]?
+    var externalLinkRules: [ExternalLinkRule]?
+    var externalLinkDestination: ExternalLinkDestination {
+        get { ExternalLinkDestination(rawValue: choices["externalLinkDestination"] ?? "") ?? .currentWindow }
+        set { choices["externalLinkDestination"] = newValue.rawValue }
+    }
+    var archiveInterval: AutoArchiveInterval {
+        get { AutoArchiveInterval(rawValue: choices["archiveInterval"] ?? "") ?? .off }
+        set { choices["archiveInterval"] = newValue.rawValue }
+    }
+    func enabled(_ option: BrowsingFlag) -> Bool { flags[option.rawValue] ?? option.defaultValue }
+    mutating func set(_ option: BrowsingFlag, _ value: Bool) { flags[option.rawValue] = value }
+    func choice(_ key: String, default fallback: String) -> String { choices[key] ?? fallback }
+    var doubleClickCloses: Bool { enabled(.doubleClickClose) }
+}
+enum ExternalLinkDestination: String, Codable, CaseIterable, Identifiable {
+    case currentWindow, quickWindow, newWindow
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .currentWindow: return "当前浏览窗口"
+        case .quickWindow: return "临时浏览窗口"
+        case .newWindow: return "新建浏览窗口"
+        }
+    }
+}
+struct ExternalLinkRule: Codable, Equatable, Identifiable {
+    var domain: String
+    var destination: ExternalLinkDestination
+    var id: String { domain }
+    static func normalizedDomain(_ input: String) -> String? {
+        let input = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let name = input.hasSuffix(".") ? String(input.dropLast()) : input
+        guard !name.isEmpty, name.count <= 253,
+              !name.contains(where: { $0.isWhitespace || "/:@?#%[]\\".contains($0) }),
+              let domain = URL(string: "https://" + name)?.host?.lowercased(), domain.utf8.count <= 253 else { return nil }
+        let labels = domain.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.allSatisfy({ label in
+            !label.isEmpty && label.utf8.count <= 63 && label.first != "-" && label.last != "-" &&
+            label.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
+        }) else { return nil }
+        return domain
+    }
+    static func destination(for url: URL, options: BrowsingOptions) -> ExternalLinkDestination {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              let host = url.host.flatMap(normalizedDomain) else { return .currentWindow }
+        let rules = options.externalLinkRules ?? []
+        let rule = rules.filter { host == $0.domain || host.hasSuffix("." + $0.domain) }
+            .max { $0.domain.count < $1.domain.count }
+        return rule?.destination ?? options.externalLinkDestination
+    }
+}
+enum BrowsingFlag: String, CaseIterable {
+    case tabHoverPreview, tabPageColor, fullAddress, compactHover, compactFlash, floatingSidebarButton, rememberDraft, newTabOverlay, newTabOnTop, newTabAdjacent
+    case foregroundLinks, popupsInTabs, middleClickClose, doubleClickClose, recentTabCycle, skipUnloaded, skipPinned
+    case recentOnClose, closeOnBack, resetPinnedOnOpen, previewPinnedLinks
+    case suggestTabs, suggestBookmarks, suggestHistory, suggestClipboard, suggestRecentSearches
+    var defaultValue: Bool {
+        switch self {
+        case .tabHoverPreview, .compactHover, .compactFlash, .newTabOverlay, .foregroundLinks, .popupsInTabs, .previewPinnedLinks,
+             .middleClickClose, .recentTabCycle, .recentOnClose, .suggestTabs, .suggestBookmarks, .suggestHistory, .suggestRecentSearches: return true
+        default: return false
+        }
+    }
+}
+struct SearchProvider: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var name: String
+    var keyword: String
+    var template: String
+    var valid: Bool {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty, !keyword.isEmpty,
+              !keyword.contains(where: { $0.isWhitespace }), template.contains("%s"),
+              let url = URL(string: template.replacingOccurrences(of: "%s", with: "test")) else { return false }
+        return url.scheme == "https" && url.host != nil
+    }
+    func resolve(_ query: String) -> String? {
+        guard valid else { return nil }
+        let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        guard let escaped = query.addingPercentEncoding(withAllowedCharacters: safe) else { return nil }
+        return template.replacingOccurrences(of: "%s", with: escaped)
+    }
+}
+extension AddressResolver {
+    static func isAddress(_ value: String) -> Bool {
+        let scheme = URL(string: value)?.scheme?.lowercased() ?? ""
+        return value == "about:blank" || ["http", "https", "file"].contains(scheme) || (!value.contains(where: { $0.isWhitespace }) && (value.contains(".") || value.hasPrefix("localhost") || value.hasPrefix("127.0.0.1")))
+    }
+    static func resolve(_ input: String, preferences: PreferencesData) -> String? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let space = value.firstIndex(where: { $0.isWhitespace }),
+           let engine = preferences.browsing.engines.first(where: { $0.keyword.caseInsensitiveCompare(String(value[..<space])) == .orderedSame }) {
+            return engine.resolve(String(value[value.index(after: space)...]).trimmingCharacters(in: .whitespaces))
+        }
+        if let engine = preferences.browsing.engines.first(where: { $0.id.uuidString == preferences.searchEngine }) {
+            if !isAddress(value) { return engine.resolve(value) }
+        }
+        return resolve(value, engine: preferences.searchEngine)
+    }
+}
+
+struct BrowserShortcutKey: Codable, Equatable {
+    var key: String
+    // Portable bits: Command=1, Option=2, Shift=4, Control=8.
+    var modifiers: Int
+    static let unassigned = BrowserShortcutKey(key: "", modifiers: 0)
+    var label: String {
+        guard !key.isEmpty else { return "—" }
+        return (modifiers & 8 != 0 ? "⌃" : "") + (modifiers & 2 != 0 ? "⌥" : "") + (modifiers & 4 != 0 ? "⇧" : "") + (modifiers & 1 != 0 ? "⌘" : "") + (key == "\t" ? "Tab" : key.uppercased())
+    }
+}
+struct KeyboardAction: Identifiable {
+    var title: String
+    var key: String
+    var modifiers = 1
+    var storedID: String? = nil
+    var id: String { storedID ?? title }
+    var defaultKey: BrowserShortcutKey { BrowserShortcutKey(key: key, modifiers: modifiers) }
+    static let toggleFavorite = KeyboardAction(title: "收藏或取消收藏", key: "d", storedID: "移到收藏区")
+    static let addBookmark = KeyboardAction(title: "添加书签…", key: "", modifiers: 0)
+    static let all: [KeyboardAction] = [
+        .init(title: "新标签页", key: "t"), .init(title: "访问地址栏", key: "l"), .init(title: "新建窗口", key: "n"),
+        .init(title: "复制网址", key: "c", modifiers: 5), .init(title: "关闭标签页", key: "w"), .init(title: "关闭窗口", key: "w", modifiers: 5),
+        .init(title: "恢复最近关闭的标签", key: "t", modifiers: 5), .init(title: "显示或隐藏侧栏", key: "s"),
+        .init(title: "刷新", key: "r"), .init(title: "在网页中查找", key: "f"), .init(title: "下一个匹配", key: "g"),
+        .init(title: "上一个匹配", key: "g", modifiers: 5), .init(title: "打印网页…", key: "p"),
+        .init(title: "放大网页", key: "+"), .init(title: "缩小网页", key: "-"), .init(title: "实际大小", key: "0"),
+        .init(title: "访问历史记录", key: "h", modifiers: 5), .init(title: "管理书签…", key: "b", modifiers: 3),
+        .init(title: "下载", key: "j", modifiers: 5), .init(title: "开发者工具", key: "i", modifiers: 3),
+        .init(title: "撤销布局更改", key: "z", modifiers: 3), toggleFavorite, addBookmark
+    ]
+    static func migratingFavorites(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
+        guard var keys = overrides else { return nil }
+        let legacyBookmark = keys.removeValue(forKey: "收藏当前网页")
+        if keys[addBookmark.id] == nil { keys[addBookmark.id] = legacyBookmark }
+        if keys[addBookmark.id] == toggleFavorite.defaultKey { keys.removeValue(forKey: addBookmark.id) }
+        // Keep intentional bindings for other commands when introducing the new default.
+        if keys[toggleFavorite.id] == nil, conflict(toggleFavorite.defaultKey, for: toggleFavorite.id, overrides: keys) != nil {
+            keys[toggleFavorite.id] = .unassigned
+        }
+        return keys.isEmpty ? nil : keys
+    }
+    static func conflict(_ candidate: BrowserShortcutKey, for action: String, overrides: [String: BrowserShortcutKey]) -> String? {
+        guard !candidate.key.isEmpty else { return nil }
+        if candidate.modifiers == 1 && ["q", "h", "m", "\t", " ", ",", "c", "x", "v", "a", "z", "1", "2", "3", "4", "5", "6", "7", "8", "9"].contains(candidate.key) { return "系统与编辑快捷键" }
+        if candidate.key == "\t" && candidate.modifiers & 8 != 0 { return "切换最近使用的标签" }
+        return all.first { $0.id != action && (overrides[$0.id] ?? $0.defaultKey) == candidate }?.title
+    }
+}
+
+
+enum FloatingPanelPosition: String, Codable, CaseIterable, Identifiable {
+    case top, center, leading, trailing, bottom
+    var id: String { rawValue }
+    var title: String { switch self { case .top: return "顶部"; case .center: return "居中"; case .leading: return "左侧"; case .trailing: return "右侧"; case .bottom: return "底部" } }
+    var symbol: String { switch self { case .top: return "rectangle.topthird.inset.filled"; case .center: return "rectangle.center.inset.filled"; case .leading: return "rectangle.leadingthird.inset.filled"; case .trailing: return "rectangle.trailingthird.inset.filled"; case .bottom: return "rectangle.bottomthird.inset.filled" } }
+}
+enum FloatingPanelBackground: String, Codable, CaseIterable, Identifiable {
+    case system, light, dark, custom
+    var id: String { rawValue }
+    var title: String { switch self { case .system: return "跟随系统"; case .light: return "浅雾"; case .dark: return "深夜"; case .custom: return "自定义" } }
+}
+struct FloatingPanelStyle: Codable, Equatable {
+    var width: Double?
+    var height: Double?
+    var position: String?
+    var background: String?
+    var colorHex: String?
+    var opacity: Double?
+    var dimming: Double?
+    static let command = FloatingPanelStyle(width: 760, height: 440, position: "center", background: "system", opacity: 0.98, dimming: 0.10)
+    static let preview = FloatingPanelStyle(width: 900, height: 640, position: "center", background: "system", opacity: 0.98, dimming: 0.22)
+    var safeWidth: Double { PreferencesData.bound(width, fallback: 560, range: 320...1100) }
+    var safeHeight: Double { PreferencesData.bound(height, fallback: 440, range: 220...850) }
+    var safeOpacity: Double { PreferencesData.bound(opacity, fallback: 0.98, range: 0.40...1) }
+    var safeDimming: Double { PreferencesData.bound(dimming, fallback: 0.10, range: 0...0.50) }
+    var safePosition: FloatingPanelPosition { FloatingPanelPosition(rawValue: position ?? "") ?? .center }
+    var safeBackground: FloatingPanelBackground { FloatingPanelBackground(rawValue: background ?? "") ?? .system }
+    var safeColor: String { BrowserColor.rgb(colorHex ?? "") != nil ? colorHex! : "E9E3F7" }
+    func frame(in available: CGSize) -> CGRect {
+        let margin = min(16, max(0, (min(available.width, available.height) - 1) / 2))
+        let bounds = CGRect(origin: .zero, size: available).insetBy(dx: margin, dy: margin)
+        let w = min(CGFloat(safeWidth), max(1, bounds.width))
+        let h = min(CGFloat(safeHeight), max(1, bounds.height))
+        var x = bounds.midX - w / 2, y = bounds.midY - h / 2
+        switch safePosition { case .top: y = 72; case .bottom: y = bounds.maxY - h; case .leading: x = bounds.minX; case .trailing: x = bounds.maxX - w; case .center: break }
+        return CGRect(x: min(max(bounds.minX, x), bounds.maxX - w), y: min(max(bounds.minY, y), bounds.maxY - h), width: w, height: h)
+    }
+
+    func commandFrame(in available: CGSize, contentHeight: CGFloat) -> CGRect {
+        var rect = frame(in: available)
+        // Place the input from the configured bounds. Results use the space below it.
+        rect.size.height = min(rect.height, contentHeight)
+        return rect
+    }
+}
+
+enum DownloadStatus: String, Codable { case running, complete, failed, cancelled }
+struct BrowserDownload: Codable, Identifiable {
+    var id = UUID()
+    var engineID: UInt32?
+    var url: String
+    var name: String
+    var path = ""
+    var received: Int64 = 0
+    var total: Int64 = 0
+    var status = DownloadStatus.running
+    var failure: String?
+    var date = Date()
+}
+
+enum SplitProportion {
+    static func resolve(_ value: Double, length: Double, firstMinimum: Double, secondMinimum: Double) -> Double {
+        guard length.isFinite, length > 0 else { return 0.5 }
+        let lower = min(0.5, firstMinimum / length), upper = max(0.5, 1 - secondMinimum / length)
+        return min(upper, max(lower, value.isFinite ? value : 0.5))
+    }
+}
+struct ImportRequestState {
+    private(set) var token: UUID?
+    private(set) var kind = ""
+    mutating func begin(kind: String) -> UUID { let id = UUID(); token = id; self.kind = kind; return id }
+    func accepts(_ id: UUID, kind: String) -> Bool { token == id && self.kind == kind }
+    mutating func invalidate() { token = nil }
+}
+
+struct SidebarButtonPosition: Codable, Equatable {
+    var x: Double = 0
+    var y: Double = 0
+}
+enum SidebarButtonGeometry {
+    static let size: Double = 40
+    private static func travel(in available: CGSize, fullScreen: Bool) -> CGRect {
+        let left = min(8, max(0, available.width - size))
+        let top = min(fullScreen ? 8 : 44, max(0, available.height - size))
+        return CGRect(x: left, y: top, width: max(0, available.width - size - left - 8), height: max(0, available.height - size - top - 8))
+    }
+    static func frame(in available: CGSize, fullScreen: Bool, position: SidebarButtonPosition?) -> CGRect {
+        let travel = travel(in: available, fullScreen: fullScreen), saved = position ?? SidebarButtonPosition()
+        let x = saved.x.isFinite ? min(1, max(0, saved.x)) : 0
+        let y = saved.y.isFinite ? min(1, max(0, saved.y)) : 0
+        return CGRect(x: travel.minX + travel.width * x, y: travel.minY + travel.height * y, width: size, height: size)
+    }
+    static func clamp(_ origin: CGPoint, in available: CGSize, fullScreen: Bool) -> CGPoint {
+        let bounds = travel(in: available, fullScreen: fullScreen)
+        return CGPoint(x: min(bounds.maxX, max(bounds.minX, origin.x.isFinite ? origin.x : bounds.minX)),
+                       y: min(bounds.maxY, max(bounds.minY, origin.y.isFinite ? origin.y : bounds.minY)))
+    }
+    static func position(for origin: CGPoint, in available: CGSize, fullScreen: Bool) -> SidebarButtonPosition {
+        let bounds = travel(in: available, fullScreen: fullScreen), point = clamp(origin, in: available, fullScreen: fullScreen)
+        return SidebarButtonPosition(x: bounds.width > 0 && point.x > bounds.minX + 24 ? (point.x - bounds.minX) / bounds.width : 0,
+                                     y: bounds.height > 0 ? (point.y - bounds.minY) / bounds.height : 0)
+    }
+}
+
+// Website policies use exact origins: scheme and non-default port are part of identity.
+enum WebsitePermission: String, Codable, CaseIterable, Identifiable {
+    case camera, microphone, location, notifications, clipboard, popups
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .camera: return "摄像头"
+        case .microphone: return "麦克风"
+        case .location: return "位置"
+        case .notifications: return "通知"
+        case .clipboard: return "读取剪贴板"
+        case .popups: return "弹出窗口"
+        }
+    }
+}
+enum WebsiteOrigin {
+    static func parse(_ input: String) -> String? {
+        guard var parts = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = parts.host?.lowercased(), !host.isEmpty, parts.user == nil, parts.password == nil,
+              parts.port.map({ (0...65535).contains($0) }) != false else { return nil }
+        parts.scheme = scheme; parts.host = host
+        if parts.port == (scheme == "https" ? 443 : 80) { parts.port = nil }
+        parts.path = ""; parts.query = nil; parts.fragment = nil
+        return parts.url?.absoluteString
+    }
+}
+struct WebsitePreferences: Codable, Equatable {
+    var rules: [String: [String: String]] = [:]
+    var defaults: [String: String] = [:]
+    var blockThirdPartyCookies: Bool?
+    var appearance = "system"
+    var languages: [String] = []
+    var recordHistory = true
+    var resetPinnedOnStartup = false
+    init() {}
+    private enum CodingKeys: String, CodingKey { case rules, defaults, blockThirdPartyCookies, appearance, languages, recordHistory, resetPinnedOnStartup }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rules = try c.decodeIfPresent([String: [String: String]].self, forKey: .rules) ?? [:]
+        defaults = try c.decodeIfPresent([String: String].self, forKey: .defaults) ?? [:]
+        blockThirdPartyCookies = try c.decodeIfPresent(Bool.self, forKey: .blockThirdPartyCookies)
+        appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "system"
+        languages = try c.decodeIfPresent([String].self, forKey: .languages) ?? []
+        recordHistory = try c.decodeIfPresent(Bool.self, forKey: .recordHistory) ?? true
+        resetPinnedOnStartup = try c.decodeIfPresent(Bool.self, forKey: .resetPinnedOnStartup) ?? false
+    }
+    var resolvedAppearance: String { ["system", "light", "dark"].contains(appearance) ? appearance : "system" }
+    var resolvedLanguages: [String] {
+        let source = languages.isEmpty ? Locale.preferredLanguages : languages
+        var seen = Set<String>()
+        let result = source.filter { code in
+            let valid = code.range(of: "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$", options: .regularExpression) != nil
+            return valid && seen.insert(code.lowercased()).inserted
+        }
+        return result.isEmpty ? ["en-US"] : Array(result.prefix(10))
+    }
+    func policy(_ kind: WebsitePermission, origin: String? = nil) -> String {
+        if let origin, let valid = WebsiteOrigin.parse(origin), let rule = rules[valid]?[kind.rawValue], ["allow", "block"].contains(rule) { return rule }
+        return defaults[kind.rawValue] == "block" || (kind == .popups && defaults[kind.rawValue] != "allow") ? "block" : kind == .popups ? "allow" : "ask"
+    }
+    mutating func setPolicy(_ policy: String, kind: WebsitePermission, origin: String? = nil) {
+        guard ["allow", "block", "ask", "default"].contains(policy) else { return }
+        if let origin {
+            guard let origin = WebsiteOrigin.parse(origin) else { return }
+            if policy == "default" || policy == "ask" { rules[origin]?[kind.rawValue] = nil }
+            else { rules[origin, default: [:]][kind.rawValue] = policy }
+            if rules[origin]?.isEmpty == true { rules[origin] = nil }
+        } else if kind == .popups || policy != "allow" { defaults[kind.rawValue] = policy }
+    }
+}
+enum BrowsingDataPeriod: String, CaseIterable, Identifiable {
+    case hour, day, week, month, all
+    var id: String { rawValue }
+    var title: String { switch self { case .hour: return "最近一小时"; case .day: return "最近一天"; case .week: return "最近七天"; case .month: return "最近四周"; case .all: return "所有时间" } }
+    func since(now: Date = Date()) -> Date? {
+        let seconds: Double
+        switch self { case .hour: seconds = 3600; case .day: seconds = 86400; case .week: seconds = 604800; case .month: seconds = 2419200; case .all: return nil }
+        return now.addingTimeInterval(-seconds)
+    }
+}

@@ -1,0 +1,804 @@
+#import "SuyeBridge.h"
+#include "include/cef_app.h"
+#include "include/cef_application_mac.h"
+#include "include/cef_browser.h"
+#include "include/cef_client.h"
+#include "include/cef_cookie.h"
+#include "include/cef_request_context.h"
+#include "include/cef_version.h"
+#include "include/cef_process_message.h"
+#include "include/cef_find_handler.h"
+#include "include/cef_devtools_message_observer.h"
+#include "include/cef_request_handler.h"
+#include "include/cef_permission_handler.h"
+#include "include/cef_jsdialog_handler.h"
+#include "include/cef_id_mappers.h"
+#include "include/wrapper/cef_helpers.h"
+#include "include/wrapper/cef_library_loader.h"
+#include "include/views/cef_browser_view.h"
+#include "include/views/cef_fill_layout.h"
+#include "include/views/cef_window.h"
+#include <map>
+#include <memory>
+#include <cmath>
+#include "BookmarkIdentity.h"
+#include "SiteAppearanceScripts.h"
+
+static std::unique_ptr<CefScopedLibraryLoader> loader;
+static std::map<int,CefRefPtr<CefBrowser>> browsers;
+static NSEventModifierFlags linkModifiers = 0;
+static NSTimeInterval linkTime = 0;
+static NSInteger linkWindow = -1;
+static bool quitting = false;
+static bool ready = false;
+static std::map<uint32_t,CefRefPtr<CefDownloadItemCallback>> downloadCallbacks;
+static std::map<uint32_t,std::string> downloadNames;
+static void CancelPendingQuit() {
+  if(!quitting) return;
+  quitting=false;
+  [[NSNotificationCenter defaultCenter] postNotificationName:@"SuyeQuitCancelled" object:nil];
+}
+static std::string extensionPaths;
+static CefRefPtr<CefBrowser> extensionBrowser;
+static CefRefPtr<CefBrowser> bookmarkBrowser;
+static CefRefPtr<CefWindow> bookmarkWindow;
+static bool bookmarkCreating = false;
+static unsigned int bookmarkHostCount = 0;
+static bool bookmarkHostWasVisible = false;
+static bool bookmarkHostWasActive = false;
+static bool bookmarksReady = false;
+static NSUInteger bookmarkSequence = 0;
+static NSMutableDictionary<NSString *, id> *bookmarkCompletions;
+static NSMutableDictionary<NSString *, NSString *> *bookmarkRequests;
+static void BookmarkTrace(const char *event) {
+  if([NSBundle.mainBundle.bundleIdentifier hasSuffix:@".qa"]) fprintf(stderr,"Suye bookmarks: %s\n",event);
+}
+static void CheckBookmarkHost(CefRefPtr<CefWindow> window) {
+  if(!window || window->IsClosed()) return;
+  bookmarkHostWasVisible |= window->IsVisible();
+  bookmarkHostWasActive |= window->IsActive();
+}
+static void SendBookmarkRequest(NSString *json) {
+  if(!bookmarkBrowser || !bookmarksReady) return;
+  auto message=CefProcessMessage::Create("Suye.Bookmarks.Request");
+  message->GetArgumentList()->SetString(0,json.UTF8String);
+  bookmarkBrowser->GetMainFrame()->SendProcessMessage(PID_RENDERER,message);
+}
+static void AwaitBookmarkPage(CefRefPtr<CefBrowser> browser,int remaining) {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{
+    if(quitting || bookmarksReady || !bookmarkBrowser || !bookmarkBrowser->IsSame(browser)) return;
+    if(remaining>0) { browser->Reload(); AwaitBookmarkPage(browser,remaining-1); }
+  });
+}
+class BookmarkClient final : public CefClient, public CefLifeSpanHandler, public CefRequestHandler, public CefLoadHandler {
+ public:
+  CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+  CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+  void OnLoadError(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,ErrorCode code,const CefString&,const CefString&) override {
+    BookmarkTrace("load error");
+    if(frame->IsMain() && code!=ERR_ABORTED) Retry(browser);
+  }
+  void OnLoadEnd(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,int) override {
+    BookmarkTrace("load end");
+    if(frame->IsMain() && !bookmarksReady) Retry(browser);
+  }
+  void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,TerminationStatus,int,const CefString&) override {
+    bookmarksReady=false; retries_=0;
+    NSDictionary *pending=[bookmarkCompletions copy]; [bookmarkCompletions removeAllObjects]; [bookmarkRequests removeAllObjects];
+    for(NSString *key in pending) { void (^reply)(NSDictionary*,NSString*)=pending[key]; reply(nil,@"Bookmark renderer restarted; retry the operation"); }
+    Retry(browser);
+  }
+  void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
+    BookmarkTrace("browser created");
+    bookmarkBrowser=browser; browsers[browser->GetIdentifier()]=browser;
+    AwaitBookmarkPage(browser,30);
+  }
+  void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
+    browsers.erase(browser->GetIdentifier()); bookmarkBrowser=nullptr; bookmarksReady=false;
+    NSDictionary *pending=[bookmarkCompletions copy]; [bookmarkCompletions removeAllObjects]; [bookmarkRequests removeAllObjects];
+    for(NSString *key in pending) { void (^reply)(NSDictionary*,NSString*)=pending[key]; reply(nil,@"Bookmark service closed"); }
+    if(quitting && browsers.empty()) CefQuitMessageLoop();
+  }
+  bool OnBeforeBrowse(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,CefRefPtr<CefRequest> request,bool,bool) override {
+    return frame->IsMain() && request->GetURL().ToString()!=SUYE_BOOKMARK_URL;
+  }
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,CefProcessId source,CefRefPtr<CefProcessMessage> message) override {
+    if(source!=PID_RENDERER || !frame->IsMain() || frame->GetURL().ToString()!=SUYE_BOOKMARK_URL ||
+       !bookmarkBrowser || !bookmarkBrowser->IsSame(browser) || message->GetName()!="Suye.Bookmarks.Reply") return false;
+    NSString *json=[NSString stringWithUTF8String:message->GetArgumentList()->GetString(0).ToString().c_str()];
+    if(!json || json.length>64*1024*1024) return true;
+    id value=[NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    if(![value isKindOfClass:NSDictionary.class]) return true;
+    NSDictionary *reply=value;
+    if([reply[@"event"] isEqual:@"ready"]) {
+      BookmarkTrace("page ready");
+      bookmarksReady=true;
+      CheckBookmarkHost(bookmarkWindow);
+      for(NSString *key in [bookmarkRequests allKeys]) SendBookmarkRequest(bookmarkRequests[key]);
+    } else if([reply[@"event"] isEqual:@"changed"]) {
+      [[NSNotificationCenter defaultCenter] postNotificationName:@"SuyeBookmarksChanged" object:nil];
+    } else if([reply[@"id"] isKindOfClass:NSString.class]) {
+      NSString *key=reply[@"id"]; void (^block)(NSDictionary*,NSString*)=bookmarkCompletions[key];
+      if(block) { [bookmarkCompletions removeObjectForKey:key]; [bookmarkRequests removeObjectForKey:key]; block(reply,[reply[@"error"] isKindOfClass:NSString.class]?reply[@"error"]:nil); }
+      BookmarkTrace("operation replied");
+    }
+    return true;
+  }
+ private:
+  int retries_=0;
+  void Retry(CefRefPtr<CefBrowser> browser) {
+    if(++retries_>30) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/4),dispatch_get_main_queue(),^{
+      if(!quitting && !bookmarksReady && bookmarkBrowser && bookmarkBrowser->IsSame(browser)) browser->Reload();
+    });
+  }
+  IMPLEMENT_REFCOUNTING(BookmarkClient);
+};
+class BookmarkViewDelegate final : public CefBrowserViewDelegate {
+ public:
+  cef_runtime_style_t GetBrowserRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
+ private: IMPLEMENT_REFCOUNTING(BookmarkViewDelegate);
+};
+class BookmarkWindowDelegate final : public CefWindowDelegate {
+ public:
+  explicit BookmarkWindowDelegate(CefRefPtr<CefBrowserView> view): view_(view) {}
+  void OnWindowCreated(CefRefPtr<CefWindow> window) override {
+    ++bookmarkHostCount;
+    CheckBookmarkHost(window);
+    window->SetToFillLayout();
+    window->AddChildView(view_);
+    view_->SetFocusable(false);
+    window->Layout();
+    CheckBookmarkHost(window);
+    // Adding the view creates the Chrome-style browser even while the host
+    // is hidden. Never Show/Activate it: this is a service, not a user window.
+  }
+  void OnWindowActivationChanged(CefRefPtr<CefWindow> window,bool active) override {
+    bookmarkHostWasActive |= active; CheckBookmarkHost(window);
+  }
+  void OnWindowDestroyed(CefRefPtr<CefWindow> window) override {
+    if(bookmarkWindow.get()==window.get()) bookmarkWindow=nullptr;
+    view_=nullptr;
+  }
+  bool CanClose(CefRefPtr<CefWindow>) override {
+    auto browser=view_ ? view_->GetBrowser() : nullptr;
+    return !browser || browser->GetHost()->TryCloseBrowser();
+  }
+  cef_show_state_t GetInitialShowState(CefRefPtr<CefWindow>) override { return CEF_SHOW_STATE_HIDDEN; }
+  CefRect GetInitialBounds(CefRefPtr<CefWindow>) override { return CefRect(0,0,160,120); }
+  bool IsFrameless(CefRefPtr<CefWindow>) override { return true; }
+  bool WithStandardWindowButtons(CefRefPtr<CefWindow>) override { return false; }
+  bool CanResize(CefRefPtr<CefWindow>) override { return false; }
+  bool CanMaximize(CefRefPtr<CefWindow>) override { return false; }
+  bool CanMinimize(CefRefPtr<CefWindow>) override { return false; }
+  cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
+ private:
+  CefRefPtr<CefBrowserView> view_;
+  IMPLEMENT_REFCOUNTING(BookmarkWindowDelegate);
+};
+class EngineApp final : public CefApp, public CefBrowserProcessHandler {
+ public:
+  CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
+  void OnContextInitialized() override { ready=true; [[NSNotificationCenter defaultCenter] postNotificationName:@"SuyeEngineReady" object:nil]; }
+  void OnBeforeCommandLineProcessing(const CefString& type,CefRefPtr<CefCommandLine> command) override {
+    if(!type.empty()) return;
+    if(!extensionPaths.empty()) {
+      command->AppendSwitchWithValue("load-extension",extensionPaths);
+      command->AppendSwitchWithValue("disable-extensions-except",extensionPaths);
+    } else { command->AppendSwitch("disable-extensions"); }
+  }
+ private: IMPLEMENT_REFCOUNTING(EngineApp);
+};
+@interface PBWebView ()
+@property(nonatomic, weak, nullable) NSWindow *closeConfirmationWindow;
+- (void)browserClosed;
+@end
+@protocol SuyeQuitDelegate <NSApplicationDelegate>
+- (BOOL)suyeWillQuit;
+@end
+@interface SuyeApplication : NSApplication <CefAppProtocol>
+@property(nonatomic) BOOL handlingSendEvent;
+@end
+@implementation SuyeApplication
+- (BOOL)isHandlingSendEvent { return _handlingSendEvent; }
+- (void)sendEvent:(NSEvent *)event {
+  if(event.type==NSEventTypeRightMouseDown || event.type==NSEventTypeLeftMouseDown || event.type==NSEventTypeLeftMouseUp || event.type==NSEventTypeOtherMouseUp || event.type==NSEventTypeKeyDown) {
+    linkModifiers=event.modifierFlags; linkTime=NSProcessInfo.processInfo.systemUptime; linkWindow=event.windowNumber;
+  }
+  CefScopedSendingEvent scope; [super sendEvent:event];
+}
+- (void)terminate:(id)sender {
+  if([self.delegate respondsToSelector:@selector(suyeWillQuit)] && ![(id<SuyeQuitDelegate>)self.delegate suyeWillQuit]) return;
+  [PBEngine requestQuit];
+}
+@end
+
+static NSString *String(const CefString& s) { return [NSString stringWithUTF8String:s.ToString().c_str()] ?: @""; }
+#include "WebsitePermissions.h"
+
+class Completion final : public CefCompletionCallback {
+ public:
+  explicit Completion(void (^block)(void)) : block_(block) {}
+  void OnComplete() override { dispatch_async(dispatch_get_main_queue(),block_); }
+ private: void (^block_)(void); IMPLEMENT_REFCOUNTING(Completion);
+};
+class CookieCompletion final : public CefDeleteCookiesCallback {
+ public:
+  explicit CookieCompletion(void (^block)(void)) : block_(block) {}
+  void OnComplete(int) override { dispatch_async(dispatch_get_main_queue(),block_); }
+ private: void (^block_)(void); IMPLEMENT_REFCOUNTING(CookieCompletion);
+};
+class FaviconCompletion final : public CefDownloadImageCallback {
+ public:
+  FaviconCompletion(PBWebView* view,CefRefPtr<CefBrowser> browser) : view_(view),browser_(browser),pageURL_(browser->GetMainFrame()->GetURL()) {}
+  void OnDownloadImageFinished(const CefString&,int,CefRefPtr<CefImage> image) override {
+    PBWebView* view=view_; if(!view || !browser_->IsValid() || !browser_->GetMainFrame() || browser_->GetMainFrame()->GetURL()!=pageURL_ || !image || image->IsEmpty()) return;
+    int width=0,height=0; auto png=image->GetAsPNG(1.0f,true,width,height); if(!png || png->GetSize()>1024*1024) return;
+    NSMutableData* data=[NSMutableData dataWithLength:png->GetSize()]; png->GetData(data.mutableBytes,data.length,0);
+    [view.pageDelegate page:view iconChanged:[[NSImage alloc] initWithData:data]];
+  }
+ private: __weak PBWebView* view_; CefRefPtr<CefBrowser> browser_; CefString pageURL_; IMPLEMENT_REFCOUNTING(FaviconCompletion);
+};
+class ExtensionClient final : public CefClient, public CefLifeSpanHandler {
+ public:
+  CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
+    browsers[browser->GetIdentifier()]=browser;
+    browser->GetHost()->SetAccessibilityState(STATE_ENABLED);
+  }
+  void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
+    browsers.erase(browser->GetIdentifier());
+    if(extensionBrowser && extensionBrowser->IsSame(browser)) extensionBrowser=nullptr;
+    if(quitting && browsers.empty()) CefQuitMessageLoop();
+  }
+ private: IMPLEMENT_REFCOUNTING(ExtensionClient);
+};
+@implementation PBEngine
++ (BOOL)startWithCachePath:(NSString *)path
+                   locale:(NSString *)locale
+               extensions:(NSArray<NSString *> *)extensions
+          keychainAccount:(nullable NSString *)keychainAccount {
+  loader = std::make_unique<CefScopedLibraryLoader>();
+  if (!loader->LoadInMain()) return NO;
+  [SuyeApplication sharedApplication];
+  CefSettings settings;
+  // Leave both defaults in place for profiles encrypted by older builds.
+  if (keychainAccount) {
+    CefString(&settings.keychain_service_name) = "Suye Safe Storage";
+    CefString(&settings.keychain_account_name) = keychainAccount.UTF8String;
+  }
+  settings.no_sandbox = false;
+  CefString(&settings.root_cache_path) = path.UTF8String;
+  CefString(&settings.cache_path) = [path stringByAppendingPathComponent:@"Default"].UTF8String;
+  CefString(&settings.locale) = locale.UTF8String;
+  CefString(&settings.log_file) = [path stringByAppendingPathComponent:@"chromium.log"].UTF8String;
+  settings.log_severity = LOGSEVERITY_WARNING;
+  settings.persist_session_cookies = true;
+  NSMutableArray *paths=[extensions mutableCopy];
+  NSString *adapter=[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"BookmarkAdapter"];
+  if([[NSFileManager defaultManager] fileExistsAtPath:[adapter stringByAppendingPathComponent:@"manifest.json"]]) [paths addObject:adapter];
+  extensionPaths=[paths componentsJoinedByString:@","].UTF8String;
+  auto args = [[NSProcessInfo processInfo] arguments];
+  std::vector<std::string> strings; for(NSString *arg in args) strings.push_back(arg.UTF8String);
+  std::vector<char *> argv; for(auto& arg:strings) argv.push_back(arg.data());
+  return CefInitialize(CefMainArgs((int)argv.size(),argv.data()),settings,new EngineApp,nullptr);
+}
++ (BOOL)openExtensionBrowserWithURL:(NSString *)url title:(NSString *)title {
+  if(!ready) return NO;
+  if(extensionBrowser) {
+    if(extensionBrowser->GetMainFrame()->GetURL().ToString()!=std::string(url.UTF8String)) extensionBrowser->GetMainFrame()->LoadURL(url.UTF8String);
+    NSView* view=(__bridge NSView*)extensionBrowser->GetHost()->GetWindowHandle(); view.window.title=title; [view.window makeKeyAndOrderFront:nil];
+    return YES;
+  }
+  CefWindowInfo info; info.runtime_style=CEF_RUNTIME_STYLE_CHROME; info.bounds=CefRect(80,80,1100,760); CefString(&info.window_name)=title.UTF8String;
+  CefBrowserSettings settings;
+  extensionBrowser=CefBrowserHost::CreateBrowserSync(info,new ExtensionClient,url.UTF8String,settings,nullptr,nullptr);
+  return extensionBrowser && extensionBrowser->GetHost()->GetRuntimeStyle()==CEF_RUNTIME_STYLE_CHROME;
+}
++ (BOOL)handleExtensionCommand:(NSString *)command {
+  for(const auto& entry:browsers) {
+    auto host=entry.second->GetHost(); if(host->GetRuntimeStyle()!=CEF_RUNTIME_STYLE_CHROME) continue;
+    NSView* view=(__bridge NSView*)host->GetWindowHandle();
+    if(view.window && view.window==NSApp.keyWindow) {
+      int identifier=cef_id_for_command_id_name(command.UTF8String);
+      if(identifier>0 && host->CanExecuteChromeCommand(identifier)) host->ExecuteChromeCommand(identifier,CEF_WOD_CURRENT_TAB);
+      return YES;
+    }
+  }
+  return NO;
+}
++ (NSArray<NSString *> *)configureWebsites:(NSDictionary *)preferences { return ConfigureWebsites(preferences); }
++ (void)setWebsitePermission:(NSString *)kind origin:(NSString *)origin policy:(NSString *)policy {
+  if(ready && [SiteOrigin(origin) isEqual:origin] && [@[@"allow",@"block",@"default"] containsObject:policy]) ApplySitePolicy(origin,kind,policy);
+}
++ (NSDictionary *)websiteConfiguration {
+  if(!ready) return @{};
+  auto context=CefRequestContext::GetGlobalContext(); auto value=context->GetPreference("profile.cookie_controls_mode");
+  return @{@"blockThirdPartyCookies": @(value && value->GetInt()==1)};
+}
++ (void)run { CefRunMessageLoop(); }
++ (BOOL)ready { return ready; }
++ (void)bookmarkRequest:(NSDictionary *)request completion:(void (^)(NSDictionary*,NSString*))completion {
+  if(!NSThread.isMainThread) {
+    dispatch_async(dispatch_get_main_queue(),^{ [PBEngine bookmarkRequest:request completion:completion]; }); return;
+  }
+  BookmarkTrace("native request");
+  if(!ready || quitting) { completion(nil,@"Bookmark service unavailable"); return; }
+  if(!bookmarkCompletions) { bookmarkCompletions=[NSMutableDictionary dictionary]; bookmarkRequests=[NSMutableDictionary dictionary]; }
+  NSString *key=[NSString stringWithFormat:@"%lu",(unsigned long)++bookmarkSequence];
+  NSMutableDictionary *payload=[request mutableCopy]; payload[@"id"]=key;
+  NSData *data=[NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+  if(!data) { completion(nil,@"Invalid bookmark request"); return; }
+  NSString *json=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+  bookmarkCompletions[key]=[completion copy]; bookmarkRequests[key]=json;
+  if(!bookmarkBrowser && !bookmarkWindow && !bookmarkCreating) {
+    bookmarkCreating=true;
+    CefBrowserSettings settings;
+    auto view=CefBrowserView::CreateBrowserView(new BookmarkClient,SUYE_BOOKMARK_URL,settings,nullptr,nullptr,new BookmarkViewDelegate);
+    bookmarkWindow=view ? CefWindow::CreateTopLevelWindow(new BookmarkWindowDelegate(view)) : nullptr;
+    bookmarkCreating=false;
+    if(!bookmarkWindow) {
+      [bookmarkCompletions removeObjectForKey:key]; [bookmarkRequests removeObjectForKey:key];
+      completion(nil,@"Cannot initialize bookmark service"); return;
+    }
+  }
+  if(bookmarksReady) SendBookmarkRequest(json);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,120*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+    void (^block)(NSDictionary*,NSString*)=bookmarkCompletions[key];
+    if(block) { [bookmarkCompletions removeObjectForKey:key]; [bookmarkRequests removeObjectForKey:key]; block(nil,@"Bookmark request timed out"); }
+  });
+}
++ (NSDictionary *)bookmarkServiceDiagnostics {
+  CheckBookmarkHost(bookmarkWindow);
+  return @{@"hostCount": @(bookmarkHostCount), @"visible": @(bookmarkWindow && bookmarkWindow->IsVisible()),
+           @"everVisible": @(bookmarkHostWasVisible), @"everActive": @(bookmarkHostWasActive),
+           @"chromeStyle": @(bookmarkBrowser && bookmarkBrowser->GetHost()->GetRuntimeStyle()==CEF_RUNTIME_STYLE_CHROME)};
+}
++ (void)shutdown { downloadCallbacks.clear(); downloadNames.clear(); CefShutdown(); loader.reset(); }
++ (void)requestQuit {
+  quitting=true;
+  if(browsers.empty()) { CefQuitMessageLoop(); return; }
+  auto copy=browsers; for(auto& entry:copy) entry.second->GetHost()->CloseBrowser(false);
+}
++ (void)cancelQuit { CancelPendingQuit(); }
++ (void)cancelDownload:(uint32_t)identifier {
+  auto it=downloadCallbacks.find(identifier);
+  if(it!=downloadCallbacks.end()) it->second->Cancel();
+}
++ (NSString *)version { return [NSString stringWithFormat:@"%d.%d.%d.%d",CHROME_VERSION_MAJOR,CHROME_VERSION_MINOR,CHROME_VERSION_BUILD,CHROME_VERSION_PATCH]; }
++ (void)clearCookies:(void (^)(void))completion { CefCookieManager::GetGlobalManager(nullptr)->DeleteCookies("","",new CookieCompletion(completion)); }
++ (void)clearCache:(void (^)(void))completion { CefRequestContext::GetGlobalContext()->ClearHttpCache(new Completion(completion)); }
+@end
+
+class SuyeClient final : public CefClient, public CefLifeSpanHandler, public CefDisplayHandler,
+ public CefPermissionHandler, public CefLoadHandler, public CefContextMenuHandler, public CefDownloadHandler, public CefFocusHandler, public CefFindHandler, public CefRequestHandler, public CefJSDialogHandler {
+ public:
+  explicit SuyeClient(PBWebView *view, NSString *privateSessionID) : view_(view), privateSessionID_([privateSessionID copy]) {}
+  CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override {return this;}
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override {return this;}
+  CefRefPtr<CefLoadHandler> GetLoadHandler() override {return this;}
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override {return this;}
+  CefRefPtr<CefDownloadHandler> GetDownloadHandler() override {return this;}
+  CefRefPtr<CefFocusHandler> GetFocusHandler() override {return this;}
+  CefRefPtr<CefFindHandler> GetFindHandler() override {return this;}
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override {return this;}
+  CefRefPtr<CefJSDialogHandler> GetJSDialogHandler() override {return this;}
+  CefRefPtr<CefPermissionHandler> GetPermissionHandler() override { return this; }
+  bool OnShowPermissionPrompt(CefRefPtr<CefBrowser> browser,uint64_t prompt,const CefString& origin,uint32_t permissions,CefRefPtr<CefPermissionPromptCallback> callback) override {
+    NSArray *kinds=PermissionKinds(permissions);
+    RequestSitePermissions(view_,browser,String(origin),kinds,prompt,^(int decision) {
+      callback->Continue(decision==1 ? CEF_PERMISSION_RESULT_ACCEPT : decision==2 ? CEF_PERMISSION_RESULT_DENY : CEF_PERMISSION_RESULT_DISMISS);
+    }); return true;
+  }
+  void OnDismissPermissionPrompt(CefRefPtr<CefBrowser> browser,uint64_t prompt,cef_permission_request_result_t) override { CancelSitePrompts(browser->GetIdentifier(),prompt,false); }
+  bool OnRequestMediaAccessPermission(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,const CefString& origin,uint32_t permissions,CefRefPtr<CefMediaAccessCallback> callback) override {
+    // Screen capture requires an OS source picker; never silently grant it here.
+    if(!frame || !frame->IsMain() || (permissions & ~(CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE|CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE))) { callback->Cancel(); return true; }
+    NSMutableArray *kinds=[NSMutableArray array];
+    if(permissions&CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE) [kinds addObject:@"microphone"];
+    if(permissions&CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE) [kinds addObject:@"camera"];
+    RequestSitePermissions(view_,browser,String(origin),kinds,0,^(int decision) { if(decision==1) callback->Continue(permissions); else callback->Cancel(); });
+    return true;
+  }
+  bool previewLink(PBWebView *view, const CefString& address, bool gesture) {
+    if(!view.previewEnabled || !gesture) return false;
+    NSURL *url=[NSURL URLWithString:String(address)];
+    if(!([url.scheme isEqualToString:@"https"] || [url.scheme isEqualToString:@"http"])) return false;
+    NSEventModifierFlags modifier=[view.previewModifier isEqualToString:@"shift"] ? NSEventModifierFlagShift : [view.previewModifier isEqualToString:@"command"] ? NSEventModifierFlagCommand : [view.previewModifier isEqualToString:@"control"] ? NSEventModifierFlagControl : NSEventModifierFlagOption;
+    bool modified=linkWindow==view.window.windowNumber && NSProcessInfo.processInfo.systemUptime-linkTime<1.5 && (linkModifiers&modifier)!=0;
+    return modified;
+  }
+  bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,CefRefPtr<CefRequest> request,bool gesture,bool redirect) override {
+    PBWebView *view=view_;
+    if(frame->IsMain()) {
+      const auto transition=request->GetTransitionType();
+      // Leave initial loads, history traversal and form submissions in Chromium.
+      if(gesture && (transition & TT_SOURCE_MASK)==TT_LINK && !(transition & (TT_DIRECT_LOAD_FLAG|TT_FORWARD_BACK_FLAG))) {
+        const auto url=request->GetURL();
+        if(!redirect && previewLink(view,url,true)) {
+          [view.pageDelegate page:view openURL:String(url) preview:YES]; return true;
+        }
+        if(!redirect && request->GetMethod()=="GET" && [view.pageDelegate page:view routeResidentLink:String(url) newContext:NO background:NO]) return true;
+      }
+      CancelSitePrompts(browser->GetIdentifier());
+    }
+    return false;
+  }
+  bool OnOpenURLFromTab(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,const CefString& url,WindowOpenDisposition disposition,bool gesture) override {
+    if(disposition==CEF_WOD_NEW_FOREGROUND_TAB || disposition==CEF_WOD_NEW_BACKGROUND_TAB || disposition==CEF_WOD_NEW_POPUP || disposition==CEF_WOD_NEW_WINDOW) {
+      PBWebView *view=view_;
+      if(previewLink(view,url,gesture)) {
+        [view.pageDelegate page:view openURL:String(url) preview:YES]; return true;
+      }
+      return [view.pageDelegate page:view routeResidentLink:String(url) newContext:YES background:disposition==CEF_WOD_NEW_BACKGROUND_TAB];
+    }
+    return false;
+  }
+  bool OnBeforeUnloadDialog(CefRefPtr<CefBrowser>,const CefString&,bool,CefRefPtr<CefJSDialogCallback> callback) override {
+    PBWebView *view=view_;
+    NSWindow *window=view.window ?: view.closeConfirmationWindow;
+    if(!window) { view.closeConfirmationWindow=nil; CancelPendingQuit(); [view.pageDelegate pageCloseCancelled:view]; callback->Continue(false,""); return true; }
+    NSBundle *bundle=[NSBundle bundleWithPath:[[NSBundle mainBundle] pathForResource:view.interfaceLanguage ofType:@"lproj"]];
+    auto text=^(NSString *key){ return [bundle localizedStringForKey:key value:key table:nil]; };
+    NSAlert *alert=[NSAlert new]; alert.messageText=text(@"离开此网页？"); alert.informativeText=text(@"所做的更改可能尚未保存。");
+    [alert addButtonWithTitle:text(@"留在此页")]; [alert addButtonWithTitle:text(@"离开")];
+    [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response){
+      view.closeConfirmationWindow=nil;
+      bool leave=response==NSAlertSecondButtonReturn;
+      if(!leave) { CancelPendingQuit(); [view.pageDelegate pageCloseCancelled:view]; }
+      callback->Continue(leave,"");
+    }]; return true;
+  }
+  void OnFindResult(CefRefPtr<CefBrowser>,int identifier,int count,const CefRect&,int ordinal,bool finalUpdate) override {
+    PBWebView *view=view_; [view.pageDelegate page:view findResult:identifier count:count ordinal:ordinal final:finalUpdate];
+  }
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,CefProcessId source,CefRefPtr<CefProcessMessage> message) override {
+    if(source!=PID_RENDERER || !frame->IsMain() || (message->GetName()!="Suye.PageColor" && message->GetName()!="Suye.ContentColor")) return false;
+    NSString* value=String(message->GetArgumentList()->GetString(0));
+    if(value.length==6 && [value rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"] invertedSet]].location==NSNotFound) { PBWebView* view=view_; if(message->GetName()=="Suye.ContentColor") [view.pageDelegate page:view contentColorChanged:value]; else [view.pageDelegate page:view colorChanged:value]; }
+    return true;
+  }
+  void OnFaviconURLChange(CefRefPtr<CefBrowser> browser,const std::vector<CefString>& urls) override {
+    if(!urls.empty()) browser->GetHost()->DownloadImage(urls.back(),true,32,false,new FaviconCompletion(view_,browser));
+  }
+  void OnGotFocus(CefRefPtr<CefBrowser>) override { PBWebView *view=view_; [view.pageDelegate pageFocused:view]; }
+  void OnAfterCreated(CefRefPtr<CefBrowser> browser) override { browsers[browser->GetIdentifier()]=browser; browser->GetHost()->SetAccessibilityState(STATE_ENABLED); }
+  bool DoClose(CefRefPtr<CefBrowser> browser) override {
+    // An Alloy child view must be torn down after unload approval. Returning
+    // false would close the entire native window, including its other tabs.
+    if(closeApproved_) return true;
+    closeApproved_=true;
+    browser->GetHost()->SetAccessibilityState(STATE_DISABLED);
+    NSView *child=(__bridge NSView *)browser->GetHost()->GetWindowHandle();
+    dispatch_async(dispatch_get_main_queue(),^{
+      NSWindow *window=child.window;
+      NSResponder *focused=window.firstResponder;
+      if([focused isKindOfClass:NSView.class] && [(NSView *)focused isDescendantOf:child]) [window makeFirstResponder:nil];
+      // AppKit's focus/accessibility objects may retain the WebContents view.
+      // Detach its children as well, so they cannot keep the CEF host view
+      // alive in a half-closed state after unload has been approved.
+      for(NSView *content in child.subviews.copy) [content removeFromSuperview];
+      [child removeFromSuperview];
+      browser->GetHost()->CloseBrowser(true);
+    });
+    return true;
+  }
+  void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
+    CancelSitePrompts(browser->GetIdentifier());
+    browsers.erase(browser->GetIdentifier());
+    PBWebView *view=view_; [view browserClosed]; [view.pageDelegate pageClosed:view];
+    if(quitting && browsers.empty()) CefQuitMessageLoop();
+  }
+  bool OnBeforePopup(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,int,const CefString& url,const CefString&,
+    WindowOpenDisposition disposition,bool gesture,const CefPopupFeatures&,CefWindowInfo&,CefRefPtr<CefClient>&,
+    CefBrowserSettings&,CefRefPtr<CefDictionaryValue>&,bool*) override {
+    PBWebView *view=view_;
+    const auto background=disposition==CEF_WOD_NEW_BACKGROUND_TAB;
+    if(previewLink(view,url,gesture)) [view.pageDelegate page:view openURL:String(url) preview:YES];
+    else if(![view.pageDelegate page:view routeResidentLink:String(url) newContext:YES background:background])
+      [view.pageDelegate page:view openURL:String(url) background:background];
+    return true;
+  }
+  void OnTitleChange(CefRefPtr<CefBrowser>,const CefString& title) override {
+    PBWebView *view=view_; [view.pageDelegate page:view titleChanged:String(title)];
+  }
+  void OnAddressChange(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,const CefString& url) override {
+    if(frame->IsMain()){ PBWebView *view=view_; [view.pageDelegate page:view addressChanged:String(url)]; }
+  }
+  void OnLoadingStateChange(CefRefPtr<CefBrowser>,bool loading,bool back,bool forward) override {
+    PBWebView *view=view_; [view.pageDelegate page:view loading:loading back:back forward:forward];
+  }
+  void OnLoadError(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,ErrorCode code,const CefString& text,const CefString&) override {
+    if(frame->IsMain() && code!=ERR_ABORTED){ PBWebView *view=view_; [view.pageDelegate page:view loadFailed:String(text)]; }
+  }
+  void OnBeforeContextMenu(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefContextMenuParams> params,CefRefPtr<CefMenuModel> model) override {
+    if(!params->GetLinkUrl().empty()){
+      PBWebView *source=view_;
+      if([source.previewModifier isEqualToString:@"control"] && previewLink(source,params->GetLinkUrl(),true)) {
+        model->Clear(); [source.pageDelegate page:source openURL:String(params->GetLinkUrl()) preview:YES]; return;
+      }
+      PBWebView *view=view_; NSBundle *bundle=[NSBundle bundleWithPath:[[NSBundle mainBundle] pathForResource:view.interfaceLanguage ofType:@"lproj"]];
+      NSString *label=[bundle localizedStringForKey:@"预览链接" value:@"预览链接" table:nil];
+      model->AddSeparator(); model->AddItem(26501,label.UTF8String);
+    }
+  }
+  bool OnContextMenuCommand(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefContextMenuParams> params,int command,EventFlags) override {
+    if(command!=26501)return false; PBWebView *view=view_;
+    [view.pageDelegate page:view openURL:String(params->GetLinkUrl()) preview:YES]; return true;
+  }
+  bool CanDownload(CefRefPtr<CefBrowser>,const CefString& url,const CefString&) override {
+    PBWebView *view=view_;
+    if(previewLink(view,url,true)) { [view.pageDelegate page:view openURL:String(url) preview:YES]; return false; }
+    return true;
+  }
+  bool OnBeforeDownload(CefRefPtr<CefBrowser>,CefRefPtr<CefDownloadItem> item,const CefString& suggested,CefRefPtr<CefBeforeDownloadCallback> callback) override {
+    downloadNames[item->GetId()]=suggested.ToString();
+    PBWebView *view=view_;
+    NSString *name=[String(suggested) lastPathComponent];
+    callback->Continue([view.downloadDirectory stringByAppendingPathComponent:name].UTF8String,view.askDownloadLocation); return true;
+  }
+  void OnDownloadUpdated(CefRefPtr<CefBrowser>,CefRefPtr<CefDownloadItem> item,CefRefPtr<CefDownloadItemCallback> callback) override {
+    if(!item->IsValid()) return;
+    if(item->IsInProgress()) downloadCallbacks[item->GetId()]=callback;
+    else downloadCallbacks.erase(item->GetId());
+    NSString *status=item->IsComplete()?@"complete":item->IsCanceled()?@"cancelled":item->IsInterrupted()?@"failed":@"running";
+    NSString *failure=@"下载失败";
+    switch(item->GetInterruptReason()) {
+      case CEF_DOWNLOAD_INTERRUPT_REASON_FILE_FAILED:
+      case CEF_DOWNLOAD_INTERRUPT_REASON_FILE_TRANSIENT_ERROR: failure=@"无法保存下载文件"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_FILE_NAME_TOO_LONG: failure=@"下载文件名过长"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_FILE_TOO_LARGE: failure=@"下载文件超过磁盘限制"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_FILE_VIRUS_INFECTED:
+      case CEF_DOWNLOAD_INTERRUPT_REASON_FILE_BLOCKED:
+      case CEF_DOWNLOAD_INTERRUPT_REASON_FILE_SECURITY_CHECK_FAILED: failure=@"下载被安全检查阻止"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_FILE_TOO_SHORT:
+      case CEF_DOWNLOAD_INTERRUPT_REASON_FILE_HASH_MISMATCH:
+      case CEF_DOWNLOAD_INTERRUPT_REASON_SERVER_CONTENT_LENGTH_MISMATCH: failure=@"下载文件不完整或校验失败"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_FILE_SAME_AS_SOURCE: failure=@"下载源与目标文件相同"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED: failure=@"下载网络错误"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_NETWORK_INVALID_REQUEST: failure=@"下载请求无效"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_NETWORK_SERVER_DOWN:
+      case CEF_DOWNLOAD_INTERRUPT_REASON_SERVER_FAILED:
+      case CEF_DOWNLOAD_INTERRUPT_REASON_SERVER_UNREACHABLE: failure=@"下载服务器暂时不可用"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_SERVER_NO_RANGE: failure=@"服务器不支持继续下载"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_SERVER_BAD_CONTENT: failure=@"下载响应无效"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_SERVER_CROSS_ORIGIN_REDIRECT: failure=@"下载重定向被拒绝"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_USER_SHUTDOWN:
+      case CEF_DOWNLOAD_INTERRUPT_REASON_CRASH: failure=@"下载因应用退出而中断"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_FILE_NO_SPACE: failure=@"磁盘空间不足"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_FILE_ACCESS_DENIED: failure=@"无法写入下载位置"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_NETWORK_TIMEOUT: failure=@"下载连接超时"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_NETWORK_DISCONNECTED: failure=@"网络连接已断开"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_SERVER_UNAUTHORIZED:
+      case CEF_DOWNLOAD_INTERRUPT_REASON_SERVER_FORBIDDEN: failure=@"服务器拒绝下载，请重新登录或检查权限"; break;
+      case CEF_DOWNLOAD_INTERRUPT_REASON_SERVER_CERT_PROBLEM: failure=@"下载服务器证书无效"; break;
+      default: break;
+    }
+    auto suggested=item->GetSuggestedFileName();
+    if(suggested.empty() && downloadNames.contains(item->GetId())) suggested=downloadNames[item->GetId()];
+    NSDictionary *data=@{@"id":@(item->GetId()),@"url":String(item->GetOriginalUrl()),@"name":String(suggested),
+      @"path":String(item->GetFullPath()),@"received":@(item->GetReceivedBytes()),@"total":@(item->GetTotalBytes()),
+      @"status":status,@"failure":failure,@"privateSession":privateSessionID_ ?: @""};
+    // A download may outlive the tab that started it. Its state belongs to the
+    // app, rather than the weak PBWebView delegate.
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"SuyeDownloadUpdated" object:nil userInfo:data];
+    if(!item->IsInProgress()) downloadNames.erase(item->GetId());
+  }
+ private:
+  bool closeApproved_=false;
+  __weak PBWebView *view_;
+  NSString *privateSessionID_;
+  IMPLEMENT_REFCOUNTING(SuyeClient);
+};
+// Capture the existing compositor surface without navigating, focusing, or
+// moving the browser. Each observer unregisters on completion or timeout.
+class PageImageObserver final : public CefDevToolsMessageObserver {
+ public:
+  explicit PageImageObserver(void (^completion)(NSData *, BOOL)) : completion_([completion copy]) {}
+  CefRefPtr<CefRegistration> registration;
+  void Begin(CefRefPtr<CefBrowserHost> host, bool fullPage, bool thumbnail) {
+    registration=host->AddDevToolsMessageObserver(this);
+    if(fullPage) {
+      measuring_=true;
+      messageID_=host->ExecuteDevToolsMethod(0,"Page.getLayoutMetrics",nullptr);
+    } else RequestImage(host,thumbnail,nullptr);
+    if(!messageID_) Finish(nil);
+  }
+  void Finish(NSData *image, BOOL tooLarge=NO) {
+    if(!completion_) return;
+    auto reply=completion_; completion_=nil; registration=nullptr; reply(image,tooLarge);
+  }
+  void OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser,int message_id,bool success,const void *result,size_t size) override {
+    if(message_id!=messageID_ || !completion_) return;
+    if(!success || !result || !size || size>80*1024*1024) { Finish(nil,size>80*1024*1024); return; }
+    id json=[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:result length:size] options:0 error:nil];
+    if(![json isKindOfClass:NSDictionary.class]) { Finish(nil); return; }
+    if(measuring_) {
+      measuring_=false;
+      id content=json[@"cssContentSize"];
+      if(![content isKindOfClass:NSDictionary.class]) { Finish(nil); return; }
+      auto clip=CefDictionaryValue::Create();
+      for(NSString *key in @[@"x",@"y",@"width",@"height"]) {
+        id value=content[key];
+        if(![value isKindOfClass:NSNumber.class] || !std::isfinite([value doubleValue])) { Finish(nil); return; }
+        clip->SetDouble(key.UTF8String,[value doubleValue]);
+      }
+      const double width=clip->GetDouble("width"), height=clip->GetDouble("height");
+      if(width<1 || height<1) { Finish(nil); return; }
+      // Bound compositor allocation before asking Chromium to render the whole document.
+      if(width>8000 || height>8000 || width*height>8000000) { Finish(nil,YES); return; }
+      clip->SetDouble("scale",1);
+      RequestImage(browser->GetHost(),false,clip);
+      if(!messageID_) Finish(nil);
+      return;
+    }
+    id encoded=json[@"data"];
+    Finish([encoded isKindOfClass:NSString.class] ? [[NSData alloc] initWithBase64EncodedString:encoded options:0] : nil);
+  }
+ private:
+  void RequestImage(CefRefPtr<CefBrowserHost> host,bool thumbnail,CefRefPtr<CefDictionaryValue> clip) {
+    auto params=CefDictionaryValue::Create();
+    params->SetString("format",thumbnail ? "jpeg" : "png");
+    if(thumbnail) params->SetInt("quality",65);
+    params->SetBool("fromSurface",true);
+    params->SetBool("captureBeyondViewport",!!clip);
+    if(clip) params->SetDictionary("clip",clip);
+    messageID_=host->ExecuteDevToolsMethod(0,"Page.captureScreenshot",params);
+  }
+  int messageID_=0;
+  bool measuring_=false;
+  void (^completion_)(NSData *, BOOL);
+  IMPLEMENT_REFCOUNTING(PageImageObserver);
+};
+class SiteElementObserver final : public CefDevToolsMessageObserver {
+ public:
+  explicit SiteElementObserver(void (^completion)(NSString *)) : completion_([completion copy]) {}
+  CefRefPtr<CefRegistration> registration;
+  int messageID = 0;
+  void Finish(NSString *selector) {
+    if(!completion_) return;
+    auto reply=completion_; completion_=nil; registration=nullptr; reply(selector);
+  }
+  void OnDevToolsMethodResult(CefRefPtr<CefBrowser>,int resultID,bool success,const void *result,size_t size) override {
+    if(resultID!=messageID || !completion_) return;
+    if(!success || !result || !size || size>8192) { Finish(nil); return; }
+    id json=[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:result length:size] options:0 error:nil];
+    id remote=[json isKindOfClass:NSDictionary.class] ? json[@"result"] : nil;
+    id value=[remote isKindOfClass:NSDictionary.class] ? remote[@"value"] : nil;
+    Finish([value isKindOfClass:NSString.class] ? value : nil);
+  }
+ private:
+  void (^completion_)(NSString *);
+  IMPLEMENT_REFCOUNTING(SiteElementObserver);
+};
+static std::string SiteScript(const char *script, NSArray *arguments) {
+  NSData *data=[NSJSONSerialization dataWithJSONObject:arguments options:0 error:nil];
+  if(!data) return {};
+  return std::string(script)+"("+std::string(static_cast<const char *>(data.bytes),data.length)+")";
+}
+@interface PBPrivateSession ()
+- (CefRefPtr<CefRequestContext>)requestContext;
+@end
+
+@implementation PBPrivateSession {
+  CefRefPtr<CefRequestContext> _context;
+}
+- (instancetype)init {
+  self=[super init];
+  if(self) {
+    _identifier=NSUUID.UUID.UUIDString;
+    if(ready) {
+      CefRequestContextSettings settings;
+      _context=CefRequestContext::CreateContext(settings,nullptr);
+    }
+  }
+  return self;
+}
+- (CefRefPtr<CefRequestContext>)requestContext { return _context; }
+@end
+
+@implementation PBWebView {
+  CefRefPtr<CefBrowser> _browser;
+  CefRefPtr<SuyeClient> _client;
+  NSString *_websiteAppearance;
+}
+- (instancetype)initWithURL:(NSString *)url {
+  return [self initWithURL:url privateSession:nil];
+}
+- (instancetype)initWithURL:(NSString *)url privateSession:(PBPrivateSession *)session {
+  self=[super initWithFrame:NSMakeRect(0,0,900,700)];
+  if(self){
+    self.wantsLayer=YES; _interfaceLanguage=@"zh-Hans"; _previewModifier=@"alt";
+    _downloadDirectory=[NSHomeDirectory() stringByAppendingPathComponent:@"Downloads"];
+    _askDownloadLocation=YES;
+    CefWindowInfo info; info.SetAsChild((__bridge void *)self,CefRect(0,0,900,700));
+    info.runtime_style=CEF_RUNTIME_STYLE_ALLOY;
+    _privateBrowsing=session!=nil;
+    auto context=session ? [session requestContext] : nullptr;
+    if(session && (!context || context->IsGlobal() || !context->GetCachePath().empty())) return self;
+    _client=new SuyeClient(self,session.identifier); CefBrowserSettings settings;
+    _browser=CefBrowserHost::CreateBrowserSync(info,_client,url.UTF8String,settings,nullptr,context);
+    if(_browser){ NSView *child=(__bridge NSView *)_browser->GetHost()->GetWindowHandle(); child.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable; child.frame=self.bounds; }
+  } return self;
+}
+- (BOOL)isLoading { return _browser && _browser->IsLoading(); }
+- (void)loadURL:(NSString *)url {if(_browser)_browser->GetMainFrame()->LoadURL(url.UTF8String);}
+- (void)downloadURL:(NSString *)url {if(_browser)_browser->GetHost()->StartDownload(url.UTF8String);}
+- (void)goBack {if(_browser)_browser->GoBack();}
+- (void)goForward {if(_browser)_browser->GoForward();}
+- (void)reload {if(_browser)_browser->Reload();}
+- (void)stop {if(_browser)_browser->StopLoad();}
+- (void)closePage {[self closePageWithConfirmationWindow:nil];}
+- (void)closePageWithConfirmationWindow:(NSWindow *)window {
+  self.closeConfirmationWindow=window;
+  if(_browser)_browser->GetHost()->CloseBrowser(false);
+}
+- (void)setPageZoom:(double)factor {if(_browser)_browser->GetHost()->SetZoomLevel(std::log(factor)/std::log(1.2));}
+- (void)setWebsiteAppearance:(NSString *)appearance {
+  if(!_browser || [_websiteAppearance isEqual:appearance]) return;
+  _websiteAppearance=[appearance copy];
+  auto params=CefDictionaryValue::Create(); auto features=CefListValue::Create();
+  if([appearance isEqual:@"light"] || [appearance isEqual:@"dark"]) {
+    auto feature=CefDictionaryValue::Create(); feature->SetString("name","prefers-color-scheme"); feature->SetString("value",appearance.UTF8String); features->SetDictionary(0,feature);
+  }
+  params->SetList("features",features);
+  _browser->GetHost()->ExecuteDevToolsMethod(0,"Emulation.setEmulatedMedia",params);
+}
+- (void)applySiteAppearanceForOrigin:(NSString *)origin css:(NSString *)css {
+  if(!_browser) return;
+  auto frame=_browser->GetMainFrame();
+  auto script=SiteScript(kApplySiteAppearance,@[origin,css]);
+  if(frame && !script.empty()) frame->ExecuteJavaScript(script,frame->GetURL(),0);
+}
+- (void)pickSiteElementForOrigin:(NSString *)origin completion:(void (^)(NSString *))completion {
+  auto script=SiteScript(kPickSiteElement,@[origin]);
+  if(!_browser || script.empty()) { completion(nil); return; }
+  auto host=_browser->GetHost();
+  CefRefPtr<SiteElementObserver> observer=new SiteElementObserver(completion);
+  observer->registration=host->AddDevToolsMessageObserver(observer);
+  auto params=CefDictionaryValue::Create();
+  params->SetString("expression",script);
+  params->SetBool("awaitPromise",true);
+  params->SetBool("returnByValue",true);
+  observer->messageID=host->ExecuteDevToolsMethod(0,"Runtime.evaluate",params);
+  if(!observer->messageID) { observer->Finish(nil); return; }
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,27*NSEC_PER_SEC),dispatch_get_main_queue(),^{ observer->Finish(nil); });
+}
+- (void)cancelSiteElementPick {
+  if(!_browser) return;
+  auto frame=_browser->GetMainFrame();
+  if(frame) frame->ExecuteJavaScript(kCancelSiteElementPick,frame->GetURL(),0);
+}
+- (void)focusPage {if(_browser)_browser->GetHost()->SetFocus(true);}
+- (void)setContentColorTracking:(BOOL)enabled {if(_browser){ auto frame=_browser->GetMainFrame(); if(frame){ auto message=CefProcessMessage::Create("Suye.TrackContentColor"); message->GetArgumentList()->SetBool(0,enabled); frame->SendProcessMessage(PID_RENDERER,message); } }}
+- (void)refreshPageColor {if(_browser){ auto frame=_browser->GetMainFrame(); if(frame)frame->SendProcessMessage(PID_RENDERER,CefProcessMessage::Create("Suye.ReadColor")); }}
+- (void)findText:(NSString *)text forward:(BOOL)forward next:(BOOL)next {if(_browser)_browser->GetHost()->Find(text.UTF8String,forward,false,next);}
+- (void)stopFinding {if(_browser)_browser->GetHost()->StopFinding(true);}
+- (void)printPage {if(_browser)_browser->GetHost()->Print();}
+- (void)showDeveloperTools {if(_browser){ CefWindowInfo info; info.runtime_style=CEF_RUNTIME_STYLE_CHROME; CefBrowserSettings settings; _browser->GetHost()->ShowDevTools(info,new ExtensionClient,settings,CefPoint()); }}
+- (void)setAudioMuted:(BOOL)muted {if(_browser)_browser->GetHost()->SetAudioMuted(muted);}
+- (void)captureThumbnail:(void (^)(NSImage *))completion {
+  if(!_browser || self.bounds.size.width<1 || self.bounds.size.height<1) { completion(nil); return; }
+  CefRefPtr<PageImageObserver> observer=new PageImageObserver(^(NSData *data,BOOL tooLarge) {
+    NSImage *image=data ? [[NSImage alloc] initWithData:data] : nil;
+    if(image && image.size.width>560) {
+      NSSize size=NSMakeSize(560,image.size.height*560/image.size.width);
+      NSImage *thumbnail=[[NSImage alloc] initWithSize:size];
+      [thumbnail lockFocus];
+      [image drawInRect:NSMakeRect(0,0,size.width,size.height) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1];
+      [thumbnail unlockFocus]; image=thumbnail;
+    }
+    completion(image);
+  });
+  observer->Begin(_browser->GetHost(),false,true);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{ observer->Finish(nil); });
+}
+- (void)capturePageImage:(BOOL)fullPage completion:(void (^)(NSData *,BOOL))completion {
+  if(!_browser || self.bounds.size.width<1 || self.bounds.size.height<1) { completion(nil,NO); return; }
+  CefRefPtr<PageImageObserver> observer=new PageImageObserver(completion);
+  observer->Begin(_browser->GetHost(),fullPage,false);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{ observer->Finish(nil); });
+}
+- (void)browserClosed { _browser=nullptr; _client=nullptr; }
+@end

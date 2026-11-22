@@ -1,0 +1,84 @@
+#import <Cocoa/Cocoa.h>
+NS_ASSUME_NONNULL_BEGIN
+@class PBWebView;
+@protocol PBWebViewDelegate <NSObject>
+- (void)page:(PBWebView *)page titleChanged:(NSString *)title;
+- (void)page:(PBWebView *)page addressChanged:(NSString *)address;
+- (void)page:(PBWebView *)page loading:(BOOL)loading back:(BOOL)back forward:(BOOL)forward;
+- (void)page:(PBWebView *)page openURL:(NSString *)url preview:(BOOL)preview;
+- (BOOL)page:(PBWebView *)page routeResidentLink:(NSString *)url newContext:(BOOL)newContext background:(BOOL)background;
+- (void)pageCloseCancelled:(PBWebView *)page;
+- (void)page:(PBWebView *)page openURL:(NSString *)url background:(BOOL)background;
+- (void)pageClosed:(PBWebView *)page;
+- (void)pageFocused:(PBWebView *)page;
+- (void)page:(PBWebView *)page loadFailed:(NSString *)message;
+- (void)page:(PBWebView *)page colorChanged:(NSString *)hex;
+- (void)page:(PBWebView *)page contentColorChanged:(NSString *)hex;
+- (void)page:(PBWebView *)page iconChanged:(NSImage * _Nullable)image;
+- (void)page:(PBWebView *)page download:(NSString *)path complete:(BOOL)complete;
+- (void)page:(PBWebView *)page findResult:(int)identifier count:(int)count ordinal:(int)ordinal final:(BOOL)finalUpdate;
+@end
+@interface PBEngine : NSObject
++ (BOOL)startWithCachePath:(NSString *)path
+                   locale:(NSString *)locale
+               extensions:(NSArray<NSString *> *)extensions
+          keychainAccount:(nullable NSString *)keychainAccount;
++ (BOOL)openExtensionBrowserWithURL:(NSString *)url title:(NSString *)title;
++ (BOOL)handleExtensionCommand:(NSString *)command;
++ (NSArray<NSString *> *)configureWebsites:(NSDictionary *)preferences;
++ (NSDictionary *)websiteConfiguration;
++ (void)setWebsitePermission:(NSString *)kind origin:(NSString *)origin policy:(NSString *)policy;
++ (void)run;
++ (BOOL)ready;
++ (void)bookmarkRequest:(NSDictionary *)request completion:(void (^)(NSDictionary * _Nullable response, NSString * _Nullable error))completion;
++ (NSDictionary *)bookmarkServiceDiagnostics;
++ (void)shutdown;
++ (void)requestQuit;
++ (void)cancelQuit;
++ (void)cancelDownload:(uint32_t)identifier;
++ (NSString *)version;
++ (void)clearCookies:(void (^)(void))completion;
++ (void)clearCache:(void (^)(void))completion;
+@end
+@interface PBPrivateSession : NSObject
+@property(nonatomic, copy, readonly) NSString *identifier;
+@end
+@interface PBWebView : NSView
+@property(nonatomic, weak, nullable) id<PBWebViewDelegate> pageDelegate;
+@property(nonatomic, readonly, getter=isLoading) BOOL loading;
+@property(nonatomic, copy) NSString *downloadDirectory;
+@property(nonatomic) BOOL askDownloadLocation;
+@property(nonatomic) BOOL previewEnabled;
+@property(nonatomic, copy) NSString *previewModifier;
+@property(nonatomic, copy) NSString *interfaceLanguage;
+@property(nonatomic, readonly, getter=isPrivateBrowsing) BOOL privateBrowsing;
+- (instancetype)initWithURL:(NSString *)url;
+- (instancetype)initWithURL:(NSString *)url privateSession:(nullable PBPrivateSession *)session;
+- (void)loadURL:(NSString *)url;
+- (void)downloadURL:(NSString *)url;
+- (void)goBack;
+- (void)goForward;
+- (void)reload;
+- (void)stop;
+- (void)closePage;
+- (void)closePageWithConfirmationWindow:(nullable NSWindow *)window;
+- (void)setPageZoom:(double)factor;
+- (void)setWebsiteAppearance:(NSString *)appearance;
+- (void)applySiteAppearanceForOrigin:(NSString *)origin css:(NSString *)css NS_SWIFT_NAME(applySiteAppearance(origin:css:));
+- (void)pickSiteElementForOrigin:(NSString *)origin completion:(void (^)(NSString * _Nullable selector))completion NS_SWIFT_NAME(pickSiteElement(origin:completion:));
+- (void)cancelSiteElementPick;
+- (void)focusPage;
+- (void)refreshPageColor;
+- (void)setContentColorTracking:(BOOL)enabled;
+- (void)findText:(NSString *)text forward:(BOOL)forward next:(BOOL)next;
+- (void)stopFinding;
+- (void)printPage;
+- (void)showDeveloperTools;
+- (void)setAudioMuted:(BOOL)muted;
+- (void)captureThumbnail:(void (^)(NSImage * _Nullable image))completion;
+- (void)capturePageImage:(BOOL)fullPage completion:(void (^)(NSData * _Nullable image, BOOL tooLarge))completion;
+@end
+FOUNDATION_EXPORT NSArray<NSDictionary *> * _Nullable PBReadBookmarks(NSString *path, NSError * _Nullable * _Nullable error);
+FOUNDATION_EXPORT NSArray<NSDictionary *> * _Nullable PBReadBookmarkItems(NSString *path, NSError * _Nullable * _Nullable error);
+FOUNDATION_EXPORT NSArray<NSDictionary *> * _Nullable PBReadHistory(NSString *path, NSError * _Nullable * _Nullable error);
+NS_ASSUME_NONNULL_END

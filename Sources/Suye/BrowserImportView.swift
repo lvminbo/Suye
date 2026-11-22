@@ -1,0 +1,210 @@
+import SwiftUI
+
+enum BrowserImportIcons {
+    private static var cache: [BrowserImportSource: NSImage] = [:]
+    static func image(_ source: BrowserImportSource) -> NSImage {
+        if let value = cache[source] { return value }
+        let image = source.bundleIDs.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first.map { NSWorkspace.shared.icon(forFile: $0.path) }
+            ?? NSImage(systemSymbolName: source == .safari ? "safari" : "globe", accessibilityDescription: source.title)!
+        cache[source] = image; return image
+    }
+}
+
+struct BrowserImportPanel: View {
+    @ObservedObject var store: BrowserStore
+    var initialSource: BrowserImportSource? = nil
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var source: BrowserImportSource?
+    @State private var profiles: [BrowserImportProfile] = []
+    @State private var accessDenied = false
+    @State private var selectedID: String?
+    @State private var kinds: Set<BrowserImportKind> = []
+    @State private var request = ImportRequestState()
+    @State private var busy = false
+    @State private var preview: BrowserImportPreview?
+    @State private var result: BrowserImportCounts?
+    @State private var error = ""
+    @State private var fileImporting = false
+    private var selected: BrowserImportProfile? { profiles.first { $0.id == selectedID } }
+    private var accent: Color { Color(nsColor: NSColor(suyeHex: scheme == .dark ? "B8C6B8" : "526959")!) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(tr(result == nil ? "从浏览器导入" : "导入完成")).font(.system(size: 25, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                    Text(tr("书签与历史"))
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: result == nil ? "arrow.down.document" : "checkmark.circle").font(.system(size: 26, weight: .light)).foregroundStyle(accent)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let result {
+                        summary(tr("书签"), value: String(result.bookmarks), symbol: "star")
+                        summary(tr("访问历史记录"), value: String(result.history), symbol: "clock")
+                        ForEach((preview?.items ?? []).filter { $0.warning != nil }) { item in
+                            if let warning = item.warning { Text(tr(warning)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                        }
+                        if !error.isEmpty {
+                            Text(tr("部分资料未导入，请重试。") + " " + error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                            Button(tr("重试")) { self.result = nil; commit() }.disabled(busy)
+                        }
+                    } else {
+                        browserChoices
+                        if source != nil {
+                            Divider()
+                            profileChoices
+                        }
+                        if let preview {
+                            Divider()
+                            ForEach(preview.items.filter { $0.error != nil }) { item in
+                                if let error = item.error {
+                                    Text(tr(item.kind.title) + " · " + tr(error)).font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            ForEach(preview.items.filter { $0.warning != nil }) { item in
+                                if let warning = item.warning {
+                                    Text(tr(warning)).font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            if preview.items.contains(where: { $0.error != nil }) {
+                                Text(tr("仅导入成功读取的项目。"))
+                                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                            } else if !preview.hasRecords {
+                                Text(tr("所选项目中没有可导入的记录。")) .font(.system(size: 12)).foregroundStyle(.secondary)
+                            }
+                        }
+                        if !error.isEmpty { Text(tr(error)).font(.system(size: 12)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+                    }
+                }.padding(.vertical, 2).padding(.trailing, 3)
+            }.frame(maxHeight: .infinity)
+            Divider()
+            HStack {
+                if result == nil { Button(tr("从文件导入…")) { fileImporting = true }.disabled(busy) }
+                Spacer()
+                Button(tr(result == nil ? "取消" : "完成")) { dismiss() }
+                if result == nil {
+                    Button(tr(preview == nil ? "预览资料" : "确认导入")) {
+                        if preview == nil { readPreview() } else { commit() }
+                    }.buttonStyle(.borderedProminent).disabled(busy || selected == nil || kinds.isEmpty || (preview != nil && preview?.hasRecords != true))
+                }
+            }
+        }.padding(28).frame(width: 650, height: 520)
+            .background(Color(nsColor: .windowBackgroundColor)).tint(accent)
+            .sheet(isPresented: $fileImporting) { ImportPanel(store: store) }
+            .onAppear { if let initialSource, source == nil { chooseSource(initialSource) } }
+            .onDisappear { request.invalidate() }
+    }
+
+    @ViewBuilder private var profileChoices: some View {
+        if let selected {
+            Text(tr("个人资料")).font(.system(size: 13, weight: .semibold))
+            if profiles.count > 1 {
+                Picker(tr("个人资料"), selection: Binding(get: { selectedID ?? selected.id }, set: { selectProfile($0) })) {
+                    ForEach(profiles) { profile in Text(profileName(profile)).tag(profile.id) }
+                }.labelsHidden().disabled(busy)
+            } else {
+                Text(profileName(selected)).font(.system(size: 13))
+            }
+
+            HStack(spacing: 24) {
+                ForEach(BrowserImportKind.allCases, id: \.self) { kind in
+                    Toggle(kindTitle(kind), isOn: Binding(get: { kinds.contains(kind) }, set: { value in
+                        if value { kinds.insert(kind) } else { kinds.remove(kind) }
+                        resetPreview()
+                    })).disabled(busy || !selected.availableKinds.contains(kind))
+                }
+            }.toggleStyle(.checkbox).font(.system(size: 13))
+        }
+
+        if busy {
+            HStack(spacing: 9) {
+                ProgressView().controlSize(.small)
+                Text(tr(selected == nil ? "正在查找浏览器资料…" : "正在读取资料…")).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+        } else if accessDenied, let source {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(tr("部分浏览器资料需要 macOS 授权。请在系统设置的「文件与文件夹」中允许 Suye 访问所选浏览器。"))
+                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button(tr("打开系统设置…")) {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_FilesAndFolders")!)
+                    }
+                    Button(tr("重新查找")) { chooseSource(source) }
+                }
+            }
+        } else if profiles.isEmpty {
+            Text(tr("未找到可导入的书签或历史。也可以从文件导入。"))
+                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func profileName(_ profile: BrowserImportProfile) -> String {
+        profile.isArcSidebar || profile.source == .safari ? tr(profile.name) : profile.name
+    }
+
+    private var browserChoices: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+            ForEach(BrowserImportSource.allCases) { browser in
+                Button { chooseSource(browser) } label: {
+                    HStack(spacing: 9) {
+                        Image(nsImage: BrowserImportIcons.image(browser)).resizable().frame(width: 26, height: 26)
+                        Text(browser == .chrome ? "Chrome" : browser == .edge ? "Edge" : browser.title).font(.system(size: 11, weight: .medium)).lineLimit(2)
+                        Spacer(minLength: 0)
+                    }.padding(12).frame(maxWidth: .infinity).frame(height: 46)
+                        .background(accent.opacity(source == browser ? 0.16 : 0.035), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(source == browser ? accent : .primary.opacity(0.10), lineWidth: source == browser ? 1.5 : 1))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(busy).accessibilityLabel(browser.title).accessibilityAddTraits(source == browser ? .isSelected : [])
+            }
+        }
+    }
+    private func kindTitle(_ kind: BrowserImportKind) -> String {
+        guard let item = preview?.items.first(where: { $0.kind == kind }) else { return tr(kind.title) }
+        return tr(kind.title) + " · " + (item.error == nil ? String(item.count) : tr("无法读取"))
+    }
+    private func summary(_ title: String, value: String, symbol: String) -> some View {
+        HStack(spacing: 10) { Image(systemName: symbol).foregroundStyle(accent).frame(width: 20); Text(title); Spacer(); Text(value).monospacedDigit().fontWeight(.medium) }.font(.system(size: 13))
+    }
+    private func resetPreview() { request.invalidate(); preview = nil; error = "" }
+    private func selectProfile(_ id: String) {
+        selectedID = id; resetPreview()
+        kinds = selected?.availableKinds ?? []
+    }
+    private func chooseSource(_ value: BrowserImportSource) {
+        source = value; profiles = []; selectedID = nil; accessDenied = false; preview = nil; error = ""; busy = true
+        let token = request.begin(kind: value.rawValue)
+        let home = BrowserImportEnvironment.home
+        DispatchQueue.global(qos: .userInitiated).async {
+            let found = BrowserProfileDiscovery.discover(value, home: home)
+            DispatchQueue.main.async {
+                guard request.accepts(token, kind: value.rawValue), source == value else { return }
+                profiles = found.profiles; accessDenied = found.accessDenied; busy = false
+                if let first = profiles.first { selectProfile(first.id) }
+            }
+        }
+    }
+    private func readPreview() {
+        guard let profile = selected, !kinds.isEmpty else { return }
+        busy = true; error = ""; let selectedKinds = kinds, token = request.begin(kind: profile.id)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = BrowserImportReader.preview(profile, kinds: selectedKinds)
+            DispatchQueue.main.async {
+                guard request.accepts(token, kind: profile.id), selectedID == profile.id, kinds == selectedKinds else { return }
+                preview = data; busy = false
+            }
+        }
+    }
+    private func commit() {
+        guard let preview, preview.profileID == selectedID, preview.kinds == kinds, preview.hasRecords, !busy, result == nil else { return }
+        busy = true
+        store.importLibraryToChromium(bookmarks: preview.bookmarks, history: preview.history) { added in
+            busy = false
+            if let added { result = added; error = store.bookmarkService.error ?? "" }
+            else { error = store.bookmarkService.error ?? "无法保存本地资料" }
+        }
+    }
+}

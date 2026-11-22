@@ -1,0 +1,18 @@
+.vendor/
+.build/
+dist/
+.DS_Store
+*.log
+__pycache__/
+
+# Local credentials and machine-specific configuration.
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.key
+*.pem
+*.mobileprovision
+.codex/
+.agents/

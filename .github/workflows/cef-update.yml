@@ -1,0 +1,115 @@
+name: CEF stable updates
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cef-stable-update
+
+jobs:
+  validate:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: macos-26
+    timeout-minutes: 30
+    outputs:
+      lock: ${{ steps.verified.outputs.lock }}
+      chromium: ${{ steps.verified.outputs.chromium }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Find the latest stable Apple Silicon package
+        id: candidate
+        run: |
+          python3 scripts/update-cef.py --write-candidate Resources/CEF.lock.json
+          if ! git diff --quiet -- Resources/CEF.lock.json; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: steps.candidate.outputs.available == 'true'
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Compile and test the candidate
+        if: steps.candidate.outputs.available == 'true'
+        run: |
+          test "$(uname -m)" = arm64
+          python3 scripts/build.py --check
+          scripts/test.sh
+      - name: Record the verified version lock
+        id: verified
+        if: steps.candidate.outputs.available == 'true'
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import base64
+          import json
+          from pathlib import Path
+          lock = Path('Resources/CEF.lock.json').read_bytes()
+          print('lock=' + base64.b64encode(lock).decode())
+          print('chromium=' + json.loads(lock)['chromium'])
+          PY
+
+  propose:
+    needs: validate
+    if: needs.validate.outputs.lock != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Open or refresh the CEF update pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          VERIFIED_LOCK: ${{ needs.validate.outputs.lock }}
+          CHROMIUM: ${{ needs.validate.outputs.chromium }}
+        run: |
+          branch=automation/cef-stable
+          ref="refs/heads/$branch"
+          lock=Resources/CEF.lock.json
+          title="Update CEF to Chromium $CHROMIUM"
+          body="Verified the official macosarm64 minimal distribution with the native compile and isolated tests."
+          body="$body"$'\n\n'"[Validation run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+          gh auth setup-git
+          git fetch --no-tags origin "refs/heads/$DEFAULT_BRANCH"
+          if [ "$(git rev-parse FETCH_HEAD)" != "$(git rev-parse HEAD)" ]; then
+            echo 'The default branch moved during validation. The next run will validate against its new head.'
+            exit 0
+          fi
+          printf '%s' "$VERIFIED_LOCK" | base64 --decode > "$lock"
+          previous=$(git ls-remote --heads origin "$ref" | cut -f1)
+          if [ -n "$previous" ]; then
+            git fetch --no-tags origin "$ref"
+            if [ "$(git log -1 --format=%ce "$previous")" != '41898282+github-actions[bot]@users.noreply.github.com' ] ||
+               [ "$(git diff-tree --no-commit-id --name-only -r "$previous")" != "$lock" ]; then
+              echo "Refusing to overwrite an unmanaged $branch branch."
+              exit 1
+            fi
+          fi
+          pr=$(gh pr list --base "$DEFAULT_BRANCH" --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$pr" ] && [ -n "$previous" ] &&
+             [ "$(git rev-parse "$previous^")" = "$(git rev-parse HEAD)" ] &&
+             git diff --quiet "$previous" -- "$lock"; then
+            echo "Pull request #$pr already has this lock."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$lock"
+          git commit -m "$title"
+          git push --force-with-lease="$ref:$previous" origin "HEAD:$ref"
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --title "$title" --body "$body"
+          else
+            gh pr create --base "$DEFAULT_BRANCH" --head "$branch" --title "$title" --body "$body"
+          fi

@@ -1,0 +1,390 @@
+import SwiftUI
+
+private final class GitHubRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        let url = request.url
+        completionHandler(url?.scheme == "https" && url?.host == "api.github.com" && url?.port == nil ? request : nil)
+    }
+}
+private let liveFolderSession: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpShouldSetCookies = false
+    configuration.httpCookieStorage = nil
+    configuration.urlCredentialStorage = nil
+    configuration.timeoutIntervalForResource = 20
+    return URLSession(configuration: configuration, delegate: GitHubRedirectPolicy(), delegateQueue: nil)
+}()
+
+extension BrowserStore {
+    func hasSuggestedShortcut(_ site: BrowserShortcut) -> Bool {
+        shortcuts.contains { $0.favoriteRow != true && $0.suggestionKey == site.suggestionKey }
+    }
+    func setSuggestedShortcut(_ site: BrowserShortcut, selected: Bool) {
+        if selected {
+            guard !hasSuggestedShortcut(site) else { return }
+            // Preserve the visible order before adding a newly selected tile.
+            for shortcut in shortcuts where shortcut.favoriteRow != true && !residentOrder.contains(.shortcut(shortcut.id)) {
+                residentOrder.append(.shortcut(shortcut.id))
+            }
+            var shortcut = site
+            shortcut.id = UUID(); shortcut.openedTabID = nil
+            shortcuts.append(shortcut); residentOrder.append(.shortcut(shortcut.id))
+            restoreShortcutTabs()
+        } else {
+            let ids = Set(shortcuts.filter { $0.favoriteRow != true && $0.suggestionKey == site.suggestionKey }.map(\.id))
+            guard !ids.isEmpty else { return }
+            // Removing an entry leaves its open page and all user data intact.
+            shortcuts.removeAll { ids.contains($0.id) }
+            residentOrder.removeAll { if case .shortcut(let id) = $0 { return ids.contains(id) }; return false }
+        }
+        scheduleSave()
+    }
+    func residentItems(in window: BrowserWindowState) -> [ResidentReference] {
+        let available = shortcuts.filter { $0.favoriteRow != true }.map { ResidentReference.shortcut($0.id) } + window.ids.filter { tabs[$0]?.pinned == true && tabs[$0]?.favoriteID == nil && residentShortcut(for: $0) == nil }.map { .tab($0) }
+        let valid = Set(available)
+        var seen = Set<ResidentReference>()
+        return (residentOrder + available).filter { valid.contains($0) && seen.insert($0).inserted }
+    }
+    func residentTitle(_ item: ResidentReference) -> String {
+        switch item {
+        case .shortcut(let id): return shortcuts.first { $0.id == id }?.title ?? ""
+        case .tab(let id): return tabs[id]?.displayTitle ?? ""
+        }
+    }
+    func residentIcon(_ item: ResidentReference) -> ResidentIcon? {
+        switch item {
+        case .shortcut(let id): return shortcuts.first { $0.id == id }?.customIcon
+        case .tab(let id): return tabs[id]?.customIcon
+        }
+    }
+    @discardableResult
+    func editResident(_ item: ResidentReference, title: String, icon: ResidentIcon?) -> Bool {
+        let name = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+        guard !name.isEmpty else { return false }
+        if let icon {
+            switch icon {
+            case .symbol(let value): guard !value.isEmpty, value.count <= 100 else { return false }
+            case .text(let value): guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, value.count <= 4 else { return false }
+            case .image(let data): guard !data.isEmpty, data.count <= 512 * 1024, NSImage(data: data) != nil else { return false }
+            }
+        }
+        switch item {
+        case .shortcut(let id):
+            guard let index = shortcuts.firstIndex(where: { $0.id == id }) else { return false }
+            shortcuts[index].title = name; shortcuts[index].customIcon = icon
+        case .tab(let id):
+            guard let tab = tabs[id] else { return false }
+            tab.customTitle = name; tab.customIcon = icon; updateFavoriteMetadata(id)
+        }
+        objectWillChange.send(); scheduleSave(); return true
+    }
+    func removeResident(_ item: ResidentReference) {
+        switch item {
+        case .shortcut(let id): shortcuts.removeAll { $0.id == id }; residentOrder.removeAll { $0 == item }; scheduleSave()
+        case .tab(let id): setPinned(id, false)
+        }
+    }
+    func canDropResident(_ item: ResidentReference, in windowID: UUID, before: ResidentReference?) -> Bool {
+        guard let window = windows.first(where: { $0.id == windowID && !$0.closing }), before != item,
+              before == nil || residentItems(in: window).contains(before!) else { return false }
+        switch item {
+        case .shortcut(let id): return shortcuts.contains { $0.id == id }
+        case .tab(let id): return tabs[id]?.url != "about:blank" && owner(of: id).map { !$0.closing } == true
+        }
+    }
+    @discardableResult
+    func dropResident(_ item: ResidentReference, in windowID: UUID, before: ResidentReference?) -> Bool {
+        guard canDropResident(item, in: windowID, before: before), let window = windows.first(where: { $0.id == windowID }) else { return false }
+        var changed = false
+        if case .tab(let id) = item {
+            guard let tab = tabs[id], let source = owner(of: id) else { return false }
+            let originalURL = tab.pinnedURL
+            let selectsTab = !tab.pinned || source !== window
+            if source !== window {
+                guard applyDrop(id, action: .tab(window: windowID, before: nil)) else { return false }
+                changed = true
+            }
+            if tab.favoriteID != nil { removeFavoriteDefinition(for: id); changed = true }
+            if !tab.pinned { setPinned(id, true); changed = true }
+            if let originalURL { tab.pinnedURL = originalURL }
+            if selectsTab { window.active = id; window.showCommand = false }
+        }
+        // Materialize the old visible order before editing, so legacy profiles
+        // and default shortcuts can be interleaved with new pinned tabs.
+        var order = residentOrder
+        let visible = residentItems(in: window)
+        for reference in visible where !order.contains(reference) { order.append(reference) }
+        let previous = order
+        order.removeAll { $0 == item }
+        if let before, let index = order.firstIndex(of: before) { order.insert(item, at: index) }
+        else if let last = visible.last(where: { $0 != item }), let index = order.firstIndex(of: last) { order.insert(item, at: index + 1) }
+        else { order.append(item) }
+        changed = changed || order != previous
+        residentOrder = order
+        scheduleSave(); return changed
+    }
+    func moveResident(_ item: ResidentReference, by offset: Int, in window: BrowserWindowState) {
+        let items = residentItems(in: window)
+        guard let current = items.firstIndex(of: item) else { return }
+        let target = current + offset
+        guard items.indices.contains(target) else { return }
+        let before = offset < 0 ? items[target] : (target + 1 < items.count ? items[target + 1] : nil)
+        dropResident(item, in: window.id, before: before)
+    }
+    func shortcutTab(_ shortcut: BrowserShortcut) -> BrowserTab? {
+        guard let id = shortcut.openedTabID, let tab = tabs[id], tab.favoriteID == nil,
+              let window = owner(of: id), !window.closing else { return nil }
+        return tab
+    }
+    func residentShortcut(for id: UUID) -> BrowserShortcut? {
+        shortcuts.first { $0.favoriteRow != true && $0.openedTabID == id && shortcutTab($0) != nil }
+    }
+    func isResidentTab(_ id: UUID) -> Bool {
+        tabs[id]?.pinned == true || residentShortcut(for: id) != nil
+    }
+    private func matchingShortcutTab(_ shortcut: BrowserShortcut, in window: BrowserWindowState? = nil) -> BrowserTab? {
+        // Use window/list order, never Dictionary order, when old sessions have duplicates.
+        let ids = (window?.ids ?? []) + windows.filter { !$0.closing }.flatMap(\.ids)
+        return ids.compactMap { tabs[$0] }.first {
+            $0.favoriteID == nil && residentShortcut(for: $0.id) == nil && BrowserTab.sameResidentAddress($0.pinnedURL ?? $0.url, shortcut.url)
+        }
+    }
+    func restoreShortcutTabs() {
+        // Migrate legacy sessions whose shortcut pages also appeared in the normal list.
+        for index in shortcuts.indices where shortcuts[index].favoriteRow != true {
+            if shortcutTab(shortcuts[index]) == nil {
+                shortcuts[index].openedTabID = matchingShortcutTab(shortcuts[index])?.id
+            }
+        }
+    }
+    func openShortcut(_ shortcut: BrowserShortcut, in window: BrowserWindowState) {
+        guard !window.closing, let index = shortcuts.firstIndex(where: { $0.id == shortcut.id && $0.favoriteRow != true }) else { return }
+        let current = shortcuts[index]
+        let tab: BrowserTab
+        if let existing = shortcutTab(current) ?? matchingShortcutTab(current, in: window) { tab = existing }
+        else {
+            newTab(url: current.url, in: window)
+            guard let id = window.active, let created = tabs[id] else { return }
+            tab = created
+        }
+        shortcuts[index].openedTabID = tab.id
+        openResidentTab(tab.id)
+    }
+    func openResidentTab(_ id: UUID) {
+        guard tabs[id]?.residentAddress != nil, let window = owner(of: id), !window.closing else { return }
+        if window.active == id, preferences.values.browsing.enabled(.resetPinnedOnOpen) { resetPinned(id) }
+        selectTab(id)
+    }
+    func replacePinnedAddress(_ id: UUID) {
+        guard let tab = tabs[id], let previous = tab.residentAddress,
+              !tab.url.isEmpty, tab.url != "about:blank",
+              !BrowserTab.sameResidentAddress(tab.url, previous) else { return }
+        let shortcutID = residentShortcut(for: id)?.id ?? tab.favoriteID
+        if let index = shortcuts.firstIndex(where: { $0.id == shortcutID }) {
+            shortcuts[index].url = tab.url
+        }
+        if tab.pinned { tab.pinnedURL = tab.url }
+        scheduleSave()
+    }
+    @discardableResult
+    func openResidentLink(_ url: String, from id: UUID, newContext: Bool, background: Bool = false) -> Bool {
+        guard !isQuitting, let tab = tabs[id], let address = tab.residentAddress,
+              let window = owner(of: id), !window.closing else { return false }
+        let target = url.isEmpty && newContext ? "about:blank" : url
+        if !newContext {
+            // A legitimate redirect on entry load can establish a different current host.
+            let source = SiteSuggestions.site(for: tab.url) ?? SiteSuggestions.site(for: address)
+            guard let destination = SiteSuggestions.site(for: target), destination != source else { return false }
+            if preferences.values.peek, preferences.values.browsing.enabled(.previewPinnedLinks) {
+                openPreview(target, from: id)
+                return true
+            }
+        }
+        newTab(url: target, in: window, activate: !background && preferences.values.browsing.enabled(.foregroundLinks))
+        return true
+    }
+}
+
+extension BrowserStore {
+    var favoriteDefinitions: [BrowserShortcut] {
+        let entries = shortcuts.filter { $0.favoriteRow == true }
+        let byID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<UUID>()
+        return (residentOrder.compactMap { item -> UUID? in if case .shortcut(let id) = item { return id }; return nil } + entries.map(\.id))
+            .compactMap { id in guard seen.insert(id).inserted else { return nil }; return byID[id] }
+    }
+    var favoriteTabIDs: [UUID] {
+        favoriteDefinitions.compactMap { entry in tabs.values.first { $0.favoriteID == entry.id && owner(of: $0.id) != nil }?.id }
+    }
+    func favoriteFolderID(for tabID: UUID) -> UUID? {
+        guard let favoriteID = tabs[tabID]?.favoriteID else { return nil }
+        return shortcuts.first { $0.id == favoriteID }?.folderID
+    }
+    func favoriteFolderPath(_ folderID: UUID?) -> [String] {
+        var path: [String] = []
+        var current = folderID
+        while let id = current, path.count < FavoriteFolder.maximumDepth,
+              let folder = favoriteFolders.first(where: { $0.id == id }) {
+            path.insert(folder.title, at: 0)
+            current = folder.parentID
+        }
+        return path
+    }
+    func canEditFavoriteFolder(_ request: FavoriteFolderEditorRequest, title: String, in window: BrowserWindowState, repository: GitHubRepository? = nil) -> Bool {
+        guard !isPrivate, !isQuitting, !window.closing, !title.isEmpty, title.count <= 80 else { return false }
+        if request.isLive && repository == nil { return false }
+        if let folderID = request.folderID {
+            guard favoriteFolders.contains(where: {
+                $0.id == folderID && $0.parentID == request.parentID && ($0.githubRepository != nil) == request.isLive
+            }) else { return false }
+        } else if let parentID = request.parentID {
+            let depth = favoriteFolderPath(parentID).count
+            guard depth > 0, depth < FavoriteFolder.maximumDepth,
+                  favoriteFolders.contains(where: { $0.id == parentID && $0.githubRepository == nil }) else { return false }
+        }
+        if let tabID = request.tabID, !canDropFavorite(tabID, in: window.id, before: nil) { return false }
+        return !favoriteFolders.contains {
+            $0.id != request.folderID && $0.parentID == request.parentID && $0.title.caseInsensitiveCompare(title) == .orderedSame
+        }
+    }
+    @discardableResult
+    func editFavoriteFolder(_ request: FavoriteFolderEditorRequest, title: String, in window: BrowserWindowState, repository: GitHubRepository? = nil) -> Bool {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canEditFavoriteFolder(request, title: name, in: window, repository: repository) else { return false }
+        let source = request.isLive ? repository?.path : nil
+        if let index = favoriteFolders.firstIndex(where: { $0.id == request.folderID }) {
+            favoriteFolders[index].title = name
+            if favoriteFolders[index].githubRepository != source {
+                favoriteFolders[index].githubRepository = source
+                liveFolderContent[favoriteFolders[index].id] = nil
+            }
+        } else {
+            let folder = FavoriteFolder(title: name, parentID: request.parentID, githubRepository: source)
+            favoriteFolders.append(folder)
+            if let tabID = request.tabID, !dropFavorite(tabID, in: window.id, before: nil, folder: folder.id) {
+                favoriteFolders.removeAll { $0.id == folder.id }
+                return false
+            }
+        }
+        scheduleSave()
+        return true
+    }
+    func toggleFavoriteFolder(_ id: UUID) {
+        guard let index = favoriteFolders.firstIndex(where: { $0.id == id }) else { return }
+        favoriteFolders[index].collapsed.toggle()
+        scheduleSave()
+    }
+    func dissolveFavoriteFolder(_ id: UUID) {
+        guard let folder = favoriteFolders.first(where: { $0.id == id }) else { return }
+        for index in shortcuts.indices where shortcuts[index].folderID == id { shortcuts[index].folderID = folder.parentID }
+        for index in favoriteFolders.indices where favoriteFolders[index].parentID == id {
+            favoriteFolders[index].parentID = folder.parentID
+        }
+        favoriteFolders.removeAll { $0.id == id }
+        liveFolderContent[id] = nil
+        scheduleSave()
+    }
+    @MainActor func refreshLiveFolder(_ id: UUID, manually: Bool = false) async {
+        guard !isPrivate, !isQuitting, let folder = favoriteFolders.first(where: { $0.id == id }),
+              let repo = folder.githubRepository.flatMap(GitHubRepository.init) else { return }
+        var content = liveFolderContent[id] ?? LiveFolderContent()
+        let now = Date()
+        guard !content.loading, now.timeIntervalSince(content.lastAttempt ?? .distantPast) >= (manually ? 10 : 300) else { return }
+        if let retry = liveFolderRetryAfter, retry > now {
+            content.status = "GitHub 限流，稍后再试"
+            liveFolderContent[id] = content
+            return
+        }
+        content.loading = true
+        content.lastAttempt = now
+        liveFolderContent[id] = content
+        do {
+            let (data, response) = try await liveFolderSession.data(for: repo.request)
+            content.accept(data, response: response)
+            if let retry = content.retryAfter, retry > Date() { liveFolderRetryAfter = retry }
+        } catch {
+            if Task.isCancelled {
+                content.lastAttempt = nil
+            } else {
+                content.status = "暂时无法获取拉取请求"
+            }
+        }
+        guard !isQuitting, liveFolderContent[id]?.lastAttempt == now,
+              favoriteFolders.contains(where: { $0.id == id && $0.githubRepository == repo.path }) else { return }
+        content.loading = false
+        liveFolderContent[id] = content
+    }
+    // Definitions survive closing windows and starting with an empty session.
+    // Their tab objects are cheap and do not create a browser until selected.
+    func ensureFavoriteTabs(in window: BrowserWindowState) {
+        guard !window.closing, !window.isQuickLink, !isQuitting else { return }
+        for entry in favoriteDefinitions {
+            guard !tabs.values.contains(where: { $0.favoriteID == entry.id && owner(of: $0.id) != nil }) else { continue }
+            let tab = BrowserTab(url: entry.url, title: entry.title)
+            tab.store = self; tab.pinned = true; tab.pinnedURL = entry.url; tab.favoriteID = entry.id
+            tab.customTitle = entry.title; tab.customIcon = entry.customIcon
+            tabs[tab.id] = tab; window.groups.append(.page(tab.id))
+        }
+    }
+    func canDropFavorite(_ id: UUID, in windowID: UUID, before: UUID?, folder: UUID? = nil) -> Bool {
+        guard let tab = tabs[id], tab.url != "about:blank", let source = owner(of: id), !source.closing,
+              windows.contains(where: { $0.id == windowID && !$0.closing }), before != id else { return false }
+        if let folder, isPrivate || !favoriteFolders.contains(where: { $0.id == folder && $0.githubRepository == nil }) { return false }
+        if let before { return favoriteTabIDs.contains(before) && favoriteFolderID(for: before) == folder }
+        return true
+    }
+    @discardableResult func dropFavorite(_ id: UUID, in windowID: UUID, before: UUID?, folder: UUID? = nil) -> Bool {
+        guard canDropFavorite(id, in: windowID, before: before, folder: folder), let tab = tabs[id], let source = owner(of: id),
+              let destination = windows.first(where: { $0.id == windowID }) else { return false }
+        let shouldSelect = tab.favoriteID == nil || source !== destination
+        if source !== destination { guard applyDrop(id, action: .tab(window: windowID, before: nil), preserveFavorite: true) else { return false } }
+        let fid: UUID
+        if let current = tab.favoriteID, shortcuts.contains(where: { $0.id == current && $0.favoriteRow == true }) { fid = current }
+        else {
+            let baseURL = tab.pinnedURL ?? tab.url
+            let definition = BrowserShortcut(title: tab.displayTitle, url: baseURL, mark: "globe", customIcon: tab.customIcon, favoriteRow: true, folderID: folder)
+            shortcuts.append(definition); fid = definition.id
+        }
+        if !tab.pinned { setPinned(id, true) }
+        tab.favoriteID = fid; residentOrder.removeAll { $0 == .tab(id) }
+        var order = residentOrder
+        for entry in favoriteDefinitions where !order.contains(.shortcut(entry.id)) { order.append(.shortcut(entry.id)) }
+        order.removeAll { $0 == .shortcut(fid) }
+        if let before, let targetID = tabs[before]?.favoriteID, let index = order.firstIndex(of: .shortcut(targetID)) { order.insert(.shortcut(fid), at: index) }
+        else { order.append(.shortcut(fid)) }
+        residentOrder = order
+        if let index = shortcuts.firstIndex(where: { $0.id == fid }) { shortcuts[index].folderID = folder }
+        var ancestor = folder
+        while let id = ancestor, let index = favoriteFolders.firstIndex(where: { $0.id == id }) {
+            if favoriteFolders[index].collapsed { favoriteFolders[index].collapsed = false }
+            ancestor = favoriteFolders[index].parentID
+        }
+        if shouldSelect { destination.active = id; destination.showCommand = false }
+        tab.applyPreferences(); objectWillChange.send(); scheduleSave(); return true
+    }
+    func removeFavoriteDefinition(for id: UUID) {
+        guard let tab = tabs[id], let fid = tab.favoriteID else { return }
+        tab.favoriteID = nil
+        shortcuts.removeAll { $0.id == fid && $0.favoriteRow == true }
+        residentOrder.removeAll { $0 == .shortcut(fid) }
+    }
+    func updateFavoriteMetadata(_ id: UUID) {
+        guard let tab = tabs[id], let fid = tab.favoriteID, let index = shortcuts.firstIndex(where: { $0.id == fid }) else { return }
+        shortcuts[index].title = tab.displayTitle; shortcuts[index].customIcon = tab.customIcon
+    }
+    func closeFavoritePage(_ id: UUID) {
+        guard let tab = tabs[id], tab.favoriteID != nil, let window = owner(of: id) else { return }
+        let previousActive = window.active
+        let siblings = window.groups.first { $0.ids.contains(id) }?.ids.filter { $0 != id } ?? []
+        if (window.groups.first { $0.ids.contains(id) }?.ids.count ?? 0) > 1 {
+            guard applyDrop(id, action: .tab(window: window.id, before: nil), preserveFavorite: true) else { return }
+        }
+        if previousActive != id, let previousActive { window.active = previousActive }
+        if window.active == id {
+            if let next = (siblings + window.recentIDs + window.ids).first(where: { $0 != id && tabs[$0] != nil }) { selectTab(next) }
+            else { openAddress(in: window, newTab: true) }
+        }
+        tab.suspend()
+    }
+}

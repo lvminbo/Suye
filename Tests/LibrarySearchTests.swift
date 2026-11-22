@@ -1,0 +1,121 @@
+import Foundation
+
+@main struct LibrarySearchTests {
+    static func main() {
+        let service = LibrarySearchService()
+        let bookmarks = [Bookmark(title: "Suye shared bookmark", url: "https://example.test/shared", folder: "资料"), Bookmark(title: "Suye bookmark", url: "https://example.test/bookmark", folder: "资料")]
+        let history = [HistoryEntry(title: "Suye older visit", url: "https://example.test/shared", date: Date(timeIntervalSince1970: 1)), HistoryEntry(title: "Suye latest visit", url: "https://example.test/recent", date: Date(timeIntervalSince1970: 20)), HistoryEntry(title: "Suye shared visit", url: "https://example.test/shared", date: Date(timeIntervalSince1970: 10))]
+        func search(_ query: String, bookmarksEnabled: Bool = true, historyEnabled: Bool = true, limit: Int = 40, historyFirst: Bool = true) -> LibrarySearchPage {
+            var result: LibrarySearchPage?
+            service.search(query, revision: .init(bookmarks: 1, history: 1), bookmarks: bookmarks, history: history, includeBookmarks: bookmarksEnabled, includeHistory: historyEnabled, limit: limit, uniqueURLs: true, historyFirst: historyFirst) { result = $0 }
+            let deadline = Date().addingTimeInterval(5)
+            while result == nil && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+            precondition(result != nil, "Search must finish asynchronously")
+            return result!
+        }
+        let empty = search("")
+        precondition(empty.rows.map(\.title) == ["Suye latest visit", "Suye shared visit", "Suye bookmark"])
+        precondition(empty.rows[1].date != nil && empty.rows[2].date == nil, "History wins a shared URL before bookmark deduplication")
+        let matching = search("SUYE")
+        precondition(matching.rows.map(\.url) == empty.rows.map(\.url))
+        let capped = search("Suye", limit: 2)
+        precondition(capped.rows.map(\.url) == Array(empty.rows.prefix(2)).map(\.url) && capped.hasMore)
+        precondition(search("Suye", bookmarksEnabled: false).rows.count == 2)
+        precondition(search("Suye", historyEnabled: false).rows.map(\.title) == bookmarks.map(\.title))
+        precondition(search("Suye", bookmarksEnabled: false, historyEnabled: false).rows.isEmpty)
+        precondition(search("Suye", historyFirst: false).rows.first?.title == "Suye shared bookmark", "Existing bookmark-first callers retain their ordering")
+        precondition(search("not-present").rows.isEmpty)
+        print("PASS: empty and typed history-first suggestions, newest visit ordering, cross-source deduplication, limits and source switches")
+
+        // This lands exactly on a wall-clock half-hour boundary. The reloads
+        // below straddle it and must still count as one visit.
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func visit(_ url: String, days: Double, title: String = "VIA") -> HistoryEntry {
+            HistoryEntry(title: title, url: url, date: now.addingTimeInterval(-days * 86400))
+        }
+        let visits = [visit("https://via.example/work", days: 1), visit("https://via.example/work", days: 2),
+                      visit("https://www.via.example/other?x=1", days: 3), visit("http://via.example:80/work#section", days: 4),
+                      visit("https://via.example/new?x=2", days: 0.01), visit("https://recent.example/", days: 0),
+                      visit("https://old.example/", days: 91), visit("https://future.example/", days: -3),
+                      visit("file:///tmp/check.html", days: 0)]
+            + (0..<50).map { visit("https://reload.example/\($0)", days: Double($0) / 86400) }
+        func recommendations(_ query: String = "", enabled: Bool = true, limit: Int = 5) -> LibrarySearchPage {
+            var result: LibrarySearchPage?
+            // A new revision checks invalidation, not just the first cached index.
+            service.search(query, revision: .init(bookmarks: 1, history: 2), bookmarks: bookmarks, history: visits,
+                           includeBookmarks: true, includeHistory: enabled, limit: limit,
+                           uniqueURLs: true, historyFirst: true, recommendSites: true, now: now) { result = $0 }
+            let deadline = Date().addingTimeInterval(5)
+            while result == nil && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+            precondition(result != nil)
+            return result!
+        }
+        let sites = recommendations()
+        precondition(sites.rows.map(\.id) == ["site:via.example", "site:recent.example", "site:reload.example"],
+                     "Repeat visits beat a one-off latest page; reload bursts count once and old/future/internal pages are omitted")
+        precondition(sites.rows.first?.url == "https://via.example/work", "Open the most used actual page, not the newest deep link or a fabricated root")
+        precondition(Set(sites.rows.map(\.id)).count == sites.rows.count && sites.rows[0].id == "site:via.example")
+        precondition(recommendations(enabled: false).rows.isEmpty, "Disabling history cannot leak default sites through bookmarks")
+        let limitedSites = recommendations(limit: 2)
+        precondition(limitedSites.rows.count == 2 && limitedSites.hasMore)
+        let typed = recommendations("via.example")
+        precondition(typed.rows.count == 4 && Set(typed.rows.map(\.title)) == ["VIA"], "Typing retains specific page titles and paths rather than site grouping")
+        precondition(SiteSuggestions.site(for: "https://WWW.Example.com.:443/a?q=1") == "example.com")
+        precondition(SiteSuggestions.site(for: "https://example.com:8443/a") == "example.com:8443")
+        precondition(SiteSuggestions.site(for: "https://team.example.com") == "team.example.com")
+        precondition(SiteSuggestions.site(for: "about:blank") == nil)
+        precondition(SiteSuggestions.displayAddress("https://name:password@via.example/work?a=2") == "via.example/work?a=2",
+                     "Visible destination details must omit embedded credentials")
+        let decayed = SiteSuggestions.rank((0..<20).map {
+            LibrarySearchRow(id: "old\($0)", title: "Old", url: "https://old.example/", folder: "", date: now.addingTimeInterval(-Double(65 + $0) * 86400))
+        } + [LibrarySearchRow(id: "new", title: "New", url: "https://new.example/", folder: "", date: now)], now: now)
+        precondition(decayed.first?.id == "site:new.example", "Long-unused sites decay below recent use")
+        let named = SiteSuggestions.rank([
+            LibrarySearchRow(id: "loading", title: "https://named.example/docs", url: "https://named.example/docs", folder: "", date: now),
+            LibrarySearchRow(id: "named", title: "  使用指南 · 示例网站  ", url: "https://named.example/docs", folder: "", date: now.addingTimeInterval(-3600)),
+            LibrarySearchRow(id: "other", title: "Other page", url: "https://named.example/other", folder: "", date: now.addingTimeInterval(-7200)),
+            LibrarySearchRow(id: "blank", title: " \n ", url: "https://blank.example/", folder: "", date: now),
+            LibrarySearchRow(id: "host", title: "www.host.example", url: "https://www.host.example/", folder: "", date: now)
+        ], now: now)
+        precondition(named.first?.title == "使用指南 · 示例网站" && named.first?.url == "https://named.example/docs",
+                     "Use a real title from the same destination, including when the latest visit only saved its address")
+        precondition(named.first(where: { $0.id == "site:blank.example" })?.title == "blank.example")
+        precondition(named.first(where: { $0.id == "site:host.example" })?.title == "host.example")
+        print("PASS: frequent sites display page names, preserve destinations and fall back safely for missing/loading titles")
+        precondition(SiteSuggestions.rank([], now: now).isEmpty)
+        var cleared: LibrarySearchPage?
+        service.search("", revision: .init(bookmarks: 1, history: 3), bookmarks: bookmarks, history: [], includeBookmarks: true, includeHistory: true,
+                       limit: 5, recommendSites: true, now: now) { cleared = $0 }
+        let deadline = Date().addingTimeInterval(5)
+        while cleared == nil && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+        precondition(cleared?.rows.isEmpty == true, "Clearing history invalidates site suggestions and does not substitute bookmarks")
+        print("PASS: frequent sites combine frequency/recency, collapse www/path/query variants, suppress reload bursts, select real destinations and respect limits/source toggles")
+        print("PASS: recommendation expiry/decay, stable identity, distinct subdomains/ports, credential-free address labels, typed page search and cleared-history invalidation")
+
+        let emptyQuery = CommandSuggestionState.Query(text: "", includeBookmarks: true, includeHistory: true)
+        var panel = CommandSuggestionState()
+        let initial = panel.begin(emptyQuery)
+        precondition(panel.rows(for: emptyQuery).isEmpty)
+        panel.complete(sites, request: initial)
+        precondition(panel.rows(for: emptyQuery).map(\.id) == sites.rows.map(\.id))
+        let refresh = panel.begin(emptyQuery)
+        precondition(panel.rows(for: emptyQuery).count == sites.rows.count, "Keep matching results during refresh")
+        precondition(!panel.complete(LibrarySearchPage(rows: [], hasMore: false), request: initial), "An earlier callback must not clear the current suggestions")
+        panel.complete(sites, request: refresh)
+        let typedQuery = CommandSuggestionState.Query(text: "new query", includeBookmarks: true, includeHistory: true)
+        precondition(panel.rows(for: typedQuery).isEmpty, "Old rows must be unusable even before SwiftUI dispatches the text change")
+        let typedRequest = panel.begin(typedQuery)
+        precondition(panel.rows(for: typedQuery).isEmpty)
+        panel.complete(typed, request: typedRequest)
+        let disabledQuery = CommandSuggestionState.Query(text: "new query", includeBookmarks: true, includeHistory: false)
+        let disabled = panel.begin(disabledQuery)
+        precondition(panel.rows(for: disabledQuery).isEmpty, "Disabling a source removes its actions immediately")
+        panel.invalidate()
+        precondition(!panel.complete(typed, request: disabled), "Closing the popup rejects in-flight callbacks")
+        var noHistory = CommandSuggestionState()
+        let noHistoryRequest = noHistory.begin(emptyQuery)
+        noHistory.complete(LibrarySearchPage(rows: [], hasMore: false), request: noHistoryRequest)
+        precondition(noHistory.rows(for: emptyQuery).isEmpty)
+        print("PASS: stable command suggestions, stale-query/source rejection and dismiss invalidation")
+    }
+}

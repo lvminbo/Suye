@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""Build the native arm64 application. Only official CEF binaries are fetched."""
+import argparse
+import atexit
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import platform
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.parse
+import urllib.request
+from signing import SigningError, resolve_identity, save_identity
+
+APP_NAME = 'SUYE'
+APP_DISPLAY_NAME = 'Suye'
+HELPER_NAME = f'{APP_NAME} Helper'
+
+parser = argparse.ArgumentParser(description=__doc__)
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument('--prepare-only', action='store_true', help='Download the pinned CEF and build its wrapper')
+mode.add_argument('--check', action='store_true', help='Compile and link native sources and build icons without making an app bundle')
+parser.add_argument('--export-cef-inputs', type=Path, metavar='DIR', help='Export the pinned CEF path and a wrapper copy to an empty test directory')
+parser.add_argument('--qa', action='store_true')
+parser.add_argument('--gesture-qa', action='store_true')
+parser.add_argument('--bookmark-qa', action='store_true')
+parser.add_argument('--zip', action='store_true')
+parser.add_argument('--notarize', metavar='KEYCHAIN_PROFILE', help='Build, notarize, verify and package a Developer ID release')
+parser.add_argument('--notarize-app', type=Path, metavar='APP',
+                    help='Use an existing Developer ID candidate with --notarize')
+parser.add_argument('--build-number', type=int, default=4, help='Set the integer bundle build number')
+parser.add_argument('--development', action='store_true', help='Use incremental, unoptimized Swift compilation for local iteration')
+parser.add_argument('--reuse-icon-cache', action='store_true')
+options = parser.parse_args()
+if options.export_cef_inputs and not options.prepare_only:
+    parser.error('--export-cef-inputs requires --prepare-only.')
+if (options.prepare_only or options.check) and (options.zip or options.qa or options.gesture_qa or options.bookmark_qa):
+    parser.error('Dependency preparation and compilation checks cannot be combined with app packaging options.')
+if options.notarize is not None and (not options.notarize.strip() or options.prepare_only or options.check or options.qa or options.gesture_qa or options.bookmark_qa or options.development):
+    parser.error('--notarize requires a nonempty notarytool keychain profile and a production build.')
+if options.notarize_app is not None and not options.notarize:
+    parser.error('--notarize-app requires --notarize.')
+if options.build_number < 1:
+    parser.error('--build-number must be a positive integer.')
+if sys.platform != 'darwin' or platform.machine() != 'arm64':
+    sys.exit(f'{APP_NAME} currently requires macOS on Apple Silicon, using a native arm64 Python and toolchain.')
+
+ROOT = Path(__file__).resolve().parents[1]
+os.chdir(ROOT)
+BUILD = ROOT / '.build'
+BUILD.mkdir(exist_ok=True)
+NATIVE = Path(tempfile.mkdtemp(prefix='suye-native-'))
+atexit.register(shutil.rmtree, NATIVE, ignore_errors=True)
+if not (options.prepare_only or options.check or options.notarize_app):
+    try:
+        signing_identity = resolve_identity(BUILD)
+    except SigningError as error:
+        sys.exit(str(error))
+    if options.notarize and not signing_identity['name'].startswith('Developer ID Application: '):
+        sys.exit('Notarized release builds require a Developer ID Application signing identity.')
+    signer = signing_identity['sha1']
+    developer_id = signing_identity['name'].startswith('Developer ID Application: ')
+    print(f"Signing with: {signing_identity['name']} ({signer})", flush=True)
+LOCK = json.loads((ROOT / 'Resources/CEF.lock.json').read_text())
+VENDOR = ROOT / '.vendor'
+DISTRIBUTION = LOCK['archive'].removesuffix('.tar.bz2')
+CEF = VENDOR / DISTRIBUTION
+CEF_BUILD = BUILD / 'cef-versions' / DISTRIBUTION
+MIN_MACOS = '14.0'
+
+def run(*args):
+    subprocess.run([str(a) for a in args], check=True)
+
+def build_icons(resources, sdk):
+    resources.mkdir(exist_ok=True)
+    for icon in ('SuyeDusk', 'SuyeMist'):
+        source_icon = ROOT / 'Resources/AppIcons' / (icon + '.png')
+        packaged_icon = ROOT / 'Resources/AppIcons' / (icon + '.icns')
+        output_icon = resources / (icon + '.icns')
+        # Preserve the packaged artwork when the original PNG is unavailable.
+        if not source_icon.exists() and packaged_icon.exists():
+            shutil.copyfile(packaged_icon, output_icon)
+            continue
+        reuse_icons = options.reuse_icon_cache and not source_icon.exists()
+        iconset = (BUILD if reuse_icons else NATIVE) / (icon + '.iconset')
+        if reuse_icons:
+            print(f'Using existing approved icon cache: {iconset}', flush=True)
+        else:
+            run('xcrun', 'swift', '-sdk', sdk, '-module-cache-path', NATIVE / 'modules',
+                ROOT / 'scripts/make-icon.swift', source_icon, iconset)
+        chunks = []
+        for tag, name in ((b'icp4', 'icon_16x16.png'), (b'icp5', 'icon_32x32.png'),
+                          (b'icp6', 'icon_32x32@2x.png'), (b'ic07', 'icon_128x128.png'),
+                          (b'ic08', 'icon_256x256.png'), (b'ic09', 'icon_512x512.png'),
+                          (b'ic10', 'icon_512x512@2x.png'), (b'ic11', 'icon_16x16@2x.png'),
+                          (b'ic12', 'icon_32x32@2x.png'), (b'ic13', 'icon_128x128@2x.png'),
+                          (b'ic14', 'icon_256x256@2x.png')):
+            if reuse_icons and tag == b'ic10' and not (iconset / name).exists():
+                continue  # Older caches may lack the 1024 px variant.
+            image = (iconset / name).read_bytes()
+            chunks.append(tag + struct.pack('>I', len(image) + 8) + image)
+        payload = b''.join(chunks)
+        output_icon.write_bytes(b'icns' + struct.pack('>I', len(payload) + 8) + payload)
+    # The selected default icon is the dark blue-violet one.
+    shutil.copyfile(resources / 'SuyeDusk.icns', resources / 'AppIcon.icns')
+
+def clean_signing_metadata(path):
+    for attribute in ('com.apple.FinderInfo', 'com.apple.ResourceFork'):
+        run('xattr', '-dr', attribute, path)
+
+def tool(name, bundled):
+    result = os.environ.get(name.upper()) or shutil.which(name)
+    if result: return result
+    path = Path('/Applications/CLion.app/Contents/bin') / bundled
+    if path.exists(): return str(path)
+    sys.exit(f'{name} is required. Install it or set {name.upper()} to its path.')
+
+def sha1(path):
+    value = hashlib.sha1()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            value.update(chunk)
+    return value.hexdigest()
+
+def package(app, archive):
+    run('ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app, archive)
+
+def verify_release_app(app):
+    info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
+    if (info.get('CFBundleIdentifier') != 'app.pace.browser' or 'LSEnvironment' in info
+            or info.get('CFBundleExecutable') != APP_NAME or info.get('SuyeChromiumVersion') != LOCK['chromium']):
+        sys.exit(f'Expected a production Suye bundle with Chromium {LOCK["chromium"]}: {app}')
+    requirement = ('anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists '
+                   'and identifier "app.pace.browser"')
+    run('codesign', '--verify', '--deep', '--strict', '-R', '=' + requirement, app)
+    return info
+
+def notarized_release(app, keychain_profile):
+    release_dir = ROOT / 'dist'
+    info = verify_release_app(app)
+    basename = f"{APP_NAME}-{info['CFBundleShortVersionString']}-{info['CFBundleVersion']}-arm64-notarized.zip"
+    archive = release_dir / basename
+    checksum = release_dir / (basename + '.sha256')
+    if archive.exists() or checksum.exists():
+        sys.exit(f'Release artifacts already exist: {basename}. Use a new build number.')
+    submitted = NATIVE / 'submission.zip'
+    package(app, submitted)
+    receipt = json.loads(subprocess.check_output(['xcrun', 'notarytool', 'submit', str(submitted),
+        '--keychain-profile', keychain_profile, '--wait', '--output-format', 'json'], text=True))
+    if receipt.get('status') != 'Accepted':
+        sys.exit(f"Notarization {receipt.get('status', 'failed')}. Submission ID: {receipt.get('id', 'unavailable')}")
+    print(f"Notarization accepted. Submission ID: {receipt['id']}", flush=True)
+    run('xcrun', 'stapler', 'staple', app)
+    run('xcrun', 'stapler', 'validate', app)
+    run('codesign', '--verify', '--deep', '--strict', app)
+    run('spctl', '--assess', '--type', 'execute', app)
+    release_dir.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='suye-release-', dir=release_dir) as staged:
+        staged_archive = Path(staged) / basename
+        package(app, staged_archive)
+        unpacked = NATIVE / 'verify-zip'
+        run('ditto', '-x', '-k', staged_archive, unpacked)
+        unpacked_app = unpacked / app.name
+        verify_release_app(unpacked_app)
+        run('xcrun', 'stapler', 'validate', unpacked_app)
+        run('spctl', '--assess', '--type', 'execute', unpacked_app)
+        digest = hashlib.sha256()
+        with staged_archive.open('rb') as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                digest.update(chunk)
+        staged_checksum = Path(staged) / checksum.name
+        staged_checksum.write_text(f'{digest.hexdigest()}  {basename}\n', encoding='ascii')
+        # A hard link commits the archive without replacing an existing release.
+        os.link(staged_archive, archive)
+        try:
+            os.link(staged_checksum, checksum)
+        except OSError:
+            archive.unlink()
+            raise
+    print(f'Verified notarized release: {archive}\nSHA-256: {checksum}')
+
+if options.notarize_app:
+    source_app = options.notarize_app.resolve()
+    verify_release_app(source_app)
+    staged_app = NATIVE / f'{APP_NAME}.app'
+    run('ditto', source_app, staged_app)
+    notarized_release(staged_app, options.notarize)
+    sys.exit(0)
+
+# Build and test processes can share the downloads, including during an upgrade.
+VENDOR.mkdir(exist_ok=True)
+with (VENDOR / f'{DISTRIBUTION}.lock').open('a') as dependency_lock:
+    fcntl.flock(dependency_lock, fcntl.LOCK_EX)
+    if not CEF.exists():
+        archive = VENDOR / LOCK['archive']
+        offline_archive = VENDOR / 'cef.tar.bz2'
+        if not archive.exists() and offline_archive.is_file() and sha1(offline_archive) == LOCK['sha1']:
+            archive = offline_archive
+        if not archive.exists() or sha1(archive) != LOCK['sha1']:
+            print('Downloading the pinned official CEF distribution…', flush=True)
+            download = archive.with_suffix('.part')
+            try:
+                url = LOCK['source'] + urllib.parse.quote(LOCK['archive'], safe='')
+                with urllib.request.urlopen(url, timeout=60) as source, download.open('wb') as output:
+                    shutil.copyfileobj(source, output, 1024 * 1024)
+                if sha1(download) != LOCK['sha1']:
+                    sys.exit('CEF archive checksum mismatch. Retry with the pinned official download.')
+                download.replace(archive)
+            finally:
+                download.unlink(missing_ok=True)
+        with tempfile.TemporaryDirectory(prefix='cef-extract-', dir=VENDOR) as staging:
+            with tarfile.open(archive) as source:
+                for member in source.getmembers():
+                    if member.name.startswith('/') or '..' in Path(member.name).parts:
+                        sys.exit('Unsafe archive path.')
+                source.extractall(staging)
+            (Path(staging) / DISTRIBUTION).replace(CEF)
+
+    version_header = CEF / 'include/cef_version.h'
+    expected_version = '#define CEF_VERSION "' + LOCK['version'] + '"'
+    if not version_header.exists() or expected_version not in version_header.read_text().splitlines():
+        sys.exit(f'CEF cache does not match Resources/CEF.lock.json. Recreate the generated directory {CEF}.')
+
+    framework_binary = CEF / 'Release/Chromium Embedded Framework.framework/Chromium Embedded Framework'
+    run('xcrun', 'lipo', '-verify_arch', 'arm64', framework_binary)
+    build_info = subprocess.check_output(['xcrun', 'vtool', '-arch', 'arm64', '-show-build', str(framework_binary)], text=True)
+    minimum = re.search(r'(?m)^\s*minos\s+(\d+\.\d+(?:\.\d+)?)\s*$', build_info)
+    if not minimum or tuple(map(int, minimum[1].split('.'))) > (14, 0, 0):
+        sys.exit(f'CEF must support macOS {MIN_MACOS}. Framework build metadata:\n{build_info}')
+    if (CEF / 'LICENSE.txt').read_text() != (ROOT / 'Resources/CEF-LICENSE.txt').read_text():
+        sys.exit('The upstream CEF license changed. Review and update Resources/CEF-LICENSE.txt.')
+
+    cmake = tool('cmake', 'cmake/mac/aarch64/bin/cmake')
+    ninja = tool('ninja', 'ninja/mac/aarch64/ninja')
+    run(cmake, '-S', CEF, '-B', CEF_BUILD, '-G', 'Ninja', f'-DCMAKE_MAKE_PROGRAM={ninja}', '-DPROJECT_ARCH=arm64', '-DCMAKE_BUILD_TYPE=Release', '-DUSE_SANDBOX=ON')
+    run(cmake, '--build', CEF_BUILD, '--target', 'libcef_dll_wrapper', '-j', '6')
+    wrapper = NATIVE / 'libcef_dll_wrapper.a'
+    shutil.copyfile(CEF_BUILD / 'libcef_dll_wrapper/libcef_dll_wrapper.a', wrapper)
+
+if options.prepare_only:
+    if options.export_cef_inputs:
+        (options.export_cef_inputs / 'cef').symlink_to(CEF.resolve(), target_is_directory=True)
+        shutil.copyfile(wrapper, options.export_cef_inputs / 'wrapper.a')
+    print('Pinned CEF and wrapper are ready.', flush=True)
+    sys.exit(0)
+sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
+sdk_override = os.environ.get('SUYE_SDK') or os.environ.get('PACE_SDK')
+previous_sdk = Path('/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk')
+if previous_sdk.exists() and not sdk_override:
+    # The 27.2 command-line SDK exposes a SwiftUI macro whose plugin ships only with full Xcode.
+    sdk = str(previous_sdk)
+sdk = sdk_override or sdk
+objects = []
+for name in ('SuyeBridge', 'Import'):
+    obj = NATIVE / (name + '.o')
+    run('xcrun', 'clang++', '-std=c++20', '-fobjc-arc', '-DCEF_USE_SANDBOX', '-I', CEF, '-I', Path(sdk) / 'usr/include/libxml2', '-mmacosx-version-min=14.0', '-c', ROOT / f'Sources/CEFBridge/{name}.mm', '-o', obj)
+    objects.append(obj)
+run('xcrun', 'clang++', '-std=c++20', '-DCEF_USE_SANDBOX', '-I', CEF, '-mmacosx-version-min=14.0', ROOT / 'Sources/CEFBridge/Helper.cc', wrapper, '-framework', 'Cocoa', '-framework', 'IOSurface', '-o', NATIVE / HELPER_NAME)
+
+gesture_qa = options.gesture_qa
+bookmark_qa = options.bookmark_qa
+qa = options.qa or gesture_qa or bookmark_qa
+qa_suffix = ' Bookmarks QA' if bookmark_qa else ' Drag QA' if gesture_qa else ' QA' if qa else ''
+app_display_name = APP_DISPLAY_NAME + qa_suffix
+profile = BUILD / ('qa-bookmarks-profile' if bookmark_qa else 'qa-drag-only-profile' if gesture_qa else 'qa-gestures-profile')
+app_override = os.environ.get('SUYE_APP_PATH') or os.environ.get('PACE_APP_PATH')
+app = Path(app_override).expanduser().resolve() if app_override else (BUILD if qa else ROOT / 'dist') / f'{APP_NAME}{qa_suffix}.app'
+if options.notarize:
+    app = NATIVE / f'{APP_NAME}.app'
+# Keep the original production identity for macOS permissions and upgrades.
+bundle_id = 'app.suye.browser.bookmarks.qa' if bookmark_qa else 'app.suye.browser.drag.qa' if gesture_qa else 'app.suye.browser.qa' if qa else 'app.pace.browser'
+contents = app / 'Contents'
+if not options.check:
+    existing_plist = contents / 'Info.plist'
+    if existing_plist.exists() and plistlib.loads(existing_plist.read_bytes()).get('CFBundleExecutable') != APP_NAME:
+        sys.exit(f'Choose a clean SUYE_APP_PATH. The existing bundle is from another build: {app}')
+    for path in ('MacOS', 'Resources', 'Frameworks'):
+        (contents / path).mkdir(parents=True, exist_ok=True)
+executable = (NATIVE if options.check else contents / 'MacOS') / APP_NAME
+swift = sorted((ROOT / 'Sources/Suye').glob('*.swift'))
+bridge_header = ROOT / 'Sources/CEFBridge/SuyeBridge.h'
+swift_driver = ('xcrun', 'swiftc', '-sdk', sdk, '-target', 'arm64-apple-macos14.0')
+swift_options = ('-swift-version', '5', '-parse-as-library', '-import-objc-header', bridge_header)
+link_options = (*objects, wrapper, '-Xlinker', '-lc++', '-framework', 'Cocoa', '-framework', 'SwiftUI', '-framework', 'IOSurface', '-lxml2', '-lsqlite3', '-o', executable)
+if options.development:
+    compiler_version = subprocess.check_output(['xcrun', 'swiftc', '--version'])
+    sdk_configuration = Path(sdk) / 'SDKSettings.json'
+    cache_key = hashlib.sha256(compiler_version + str(sdk).encode() + LOCK['archive'].encode() + bridge_header.read_bytes())
+    # Swift dependencies and precompiled modules embed absolute cache paths.
+    cache_key.update(os.fsencode(ROOT))
+    if sdk_configuration.is_file():
+        cache_key.update(sdk_configuration.read_bytes())
+    swift_cache = BUILD / 'swift-development' / cache_key.hexdigest()[:20]
+    swift_cache.mkdir(parents=True, exist_ok=True)
+    output_map = {'': {'swift-dependencies': str(swift_cache / 'master.swiftdeps')}}
+    for source in swift:
+        stem = source.stem
+        output_map[str(source)] = {
+            'object': str(swift_cache / (stem + '.o')),
+            'swift-dependencies': str(swift_cache / (stem + '.swiftdeps')),
+            'dependencies': str(swift_cache / (stem + '.d')),
+        }
+    with (swift_cache / 'build.lock').open('a') as swift_lock:
+        fcntl.flock(swift_lock, fcntl.LOCK_EX)
+        output_path = swift_cache / 'output-file-map.json'
+        config = json.dumps(output_map, sort_keys=True, indent=2) + '\n'
+        if not output_path.exists() or output_path.read_text() != config:
+            output_path.write_text(config)
+        run(*swift_driver, *swift_options, '-module-cache-path', swift_cache / 'modules',
+            '-module-name', 'Suye', '-Onone', '-incremental', '-enable-batch-mode', '-output-file-map', output_path, '-c', *swift)
+        run(*swift_driver, *(output_map[str(source)]['object'] for source in swift), *link_options)
+else:
+    run(*swift_driver, *swift_options, '-module-cache-path', NATIVE / 'modules', '-O', *swift, *link_options)
+build_icons((NATIVE if options.check else contents) / 'Resources', sdk)
+if options.check:
+    print('Native sources compiled and linked, and app icons prepared successfully.', flush=True)
+    sys.exit(0)
+
+def plist(path, values):
+    with open(path, 'wb') as file: plistlib.dump(values, file)
+
+plist(contents / 'Info.plist', {
+    'CFBundleName': app_display_name, 'CFBundleDisplayName': app_display_name, 'CFBundleExecutable': APP_NAME,
+    'CFBundleIdentifier': bundle_id, 'CFBundlePackageType': 'APPL',
+    'CFBundleShortVersionString': '0.1.2', 'CFBundleVersion': str(options.build_number),
+    'SuyeChromiumVersion': LOCK['chromium'],
+    **({'LSEnvironment': {'SUYE_PROFILE_DIR': str(profile)}} if qa else {}),
+    'CFBundleIconFile': 'AppIcon',
+    'CFBundleDevelopmentRegion': 'zh-Hans', 'CFBundleLocalizations': ['zh-Hans', 'en'],
+    'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True,
+    'NSPrincipalClass': 'SuyeApplication', 'NSSupportsAutomaticGraphicsSwitching': True,
+    'CFBundleURLTypes': [{'CFBundleURLName': 'Web URLs', 'CFBundleURLSchemes': ['http', 'https'], 'CFBundleTypeRole': 'Viewer'}],
+    'NSCameraUsageDescription': 'Websites can request camera access after your permission.',
+    'NSMicrophoneUsageDescription': 'Websites can request microphone access after your permission.',
+    'NSLocationWhenInUseUsageDescription': 'Websites can request your location after your permission.'
+})
+catalog_path = ROOT / 'Resources/Localizable.xcstrings'
+shutil.copytree(ROOT / 'Resources/BookmarkAdapter', contents / 'Resources/BookmarkAdapter', dirs_exist_ok=True)
+catalog = json.loads(catalog_path.read_text()) if catalog_path.exists() else None
+localized_name = json.dumps(app_display_name)
+for language in ('zh-Hans', 'en'):
+    directory = contents / 'Resources' / (language + '.lproj')
+    directory.mkdir(exist_ok=True)
+    (directory / 'InfoPlist.strings').write_text(f'CFBundleName = {localized_name};\nCFBundleDisplayName = {localized_name};\n', encoding='utf-8')
+    if catalog is not None:
+        lines = []
+        for key, entry in catalog['strings'].items():
+            value = entry.get('localizations', {}).get(language, {}).get('stringUnit', {}).get('value', key)
+            lines.append(json.dumps(key, ensure_ascii=False) + ' = ' + json.dumps(value, ensure_ascii=False) + ';')
+        (directory / 'Localizable.strings').write_text('\n'.join(lines), encoding='utf-8')
+framework = contents / 'Frameworks/Chromium Embedded Framework.framework'
+if framework.exists():
+    shutil.rmtree(framework)
+# Match the versioned framework layout created by CEF's COPY_MAC_FRAMEWORK.
+shutil.copytree(CEF / 'Release' / framework.name, framework / 'Versions/A',
+                symlinks=True, copy_function=shutil.copyfile)
+(framework / 'Versions/Current').symlink_to('A')
+for entry in ('Chromium Embedded Framework', 'Libraries', 'Resources'):
+    (framework / entry).symlink_to(Path('Versions/Current') / entry)
+# Finder/iCloud metadata on generated bundle copies invalidates codesign. Keep
+# source files and quarantine attributes intact; remove only signing detritus.
+clean_signing_metadata(app)
+timestamp = ('--timestamp',) if developer_id else ()
+for library in sorted((framework / 'Versions/A/Libraries').rglob('*.dylib')):
+    if not library.is_symlink():
+        run('codesign', '--force', '--sign', signer, *timestamp, library)
+run('codesign', '--force', '--sign', signer, *timestamp, framework)
+legacy_entitlements = ROOT / 'Resources/entitlements.plist'
+for suffix in ('', ' (Renderer)', ' (GPU)', ' (Plugin)', ' (Alerts)'):
+    name = HELPER_NAME + suffix
+    helper = contents / 'Frameworks' / (name + '.app') / 'Contents'
+    (helper / 'MacOS').mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(NATIVE / HELPER_NAME, helper / 'MacOS' / name)
+    os.chmod(helper / 'MacOS' / name, 0o755)
+    plist(helper / 'Info.plist', {'CFBundleName': name, 'CFBundleDisplayName': f'{APP_DISPLAY_NAME} Helper{suffix}', 'CFBundleExecutable': name, 'CFBundleIdentifier': bundle_id + '.helper' + suffix.lower().replace(' (', '.').replace(')', ''), 'CFBundlePackageType': 'APPL', 'LSUIElement': True})
+    clean_signing_metadata(helper.parent)
+    helper_entitlements = ('--entitlements', legacy_entitlements)
+    if developer_id:
+        helper_entitlements = ('--entitlements', ROOT / 'Resources/entitlements-cef-jit.plist') if suffix in (' (Renderer)', ' (GPU)') else ()
+    run('codesign', '--force', '--sign', signer, '--options', 'runtime', *timestamp, *helper_entitlements, helper.parent)
+shutil.copyfile(ROOT / 'LICENSE', contents / 'Resources' / f'{APP_NAME}-LICENSE.txt')
+shutil.copyfile(ROOT / 'Resources/CEF-LICENSE.txt', contents / 'Resources/CEF-LICENSE.txt')
+shutil.copyfile(CEF / 'CREDITS.html', contents / 'Resources/Chromium-Credits.html')
+clean_signing_metadata(app)
+app_entitlements = ROOT / 'Resources/entitlements-app.plist' if developer_id else legacy_entitlements
+run('codesign', '--force', '--sign', signer, '--options', 'runtime', *timestamp, '--entitlements', app_entitlements, app)
+run('codesign', '--verify', '--deep', '--strict', app)
+save_identity(BUILD, signing_identity)
+if options.notarize:
+    notarized_release(app, options.notarize)
+else:
+    print(f'\nBuilt: {app}\nSigned build without notarization.')
+if options.zip and not options.notarize:
+    archive = ROOT / 'dist' / f'{APP_NAME}-0.1.2-arm64.zip'
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    package(app, archive)
+    print(f'Packaged: {archive}')

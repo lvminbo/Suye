@@ -1,0 +1,89 @@
+import Foundation
+
+enum BrowserCommand: String, CaseIterable, Identifiable {
+    case settings, newWindow, restoreClosed, clearTabs, restoreCleared, toggleSidebar, splitRight, splitBottom, unsplit, detach
+    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite
+    case copyURL, copyCleanURL, copySplitLinks, pin, resetPinned, mute, find, printPage, zoomIn, zoomOut, resetZoom, history, bookmarks, downloads, developerTools
+    var id: String { rawValue }
+    var titleKey: String {
+        switch self {
+        case .copyURL: return "复制网址"
+        case .copyCleanURL: return "复制净化链接"
+        case .copySplitLinks: return "复制分屏链接"
+        case .capturePage: return "截取网页…"
+        case .archive: return "已归档的标签"
+        case .settings: return "打开设置"
+        case .newWindow: return "新建窗口"
+        case .restoreClosed: return "恢复最近关闭的标签"
+        case .clearTabs: return "清理普通标签"
+        case .deduplicateTabs: return "去重标签页"
+        case .restoreDeduplicated: return "恢复上次去重关闭的标签"
+        case .restoreCleared: return "恢复上次清理的标签"
+        case .toggleSidebar: return "显示或隐藏侧栏"
+        case .splitRight: return "新建右侧分屏"
+        case .splitBottom: return "新建下方分屏"
+        case .unsplit: return "移出分屏"
+        case .detach: return "移到新窗口"
+        case .pin: return "切换标签置顶"
+        case .toggleFavorite: return KeyboardAction.toggleFavorite.title
+        case .resetPinned: return "回到固定网址"
+        case .mute: return "切换标签静音"
+        case .find: return "在网页中查找"
+        case .printPage: return "打印网页…"
+        case .zoomIn: return "放大网页"
+        case .zoomOut: return "缩小网页"
+        case .resetZoom: return "实际大小"
+        case .history: return "访问历史记录"
+        case .bookmarks: return "管理书签…"
+        case .downloads: return "下载"
+        case .developerTools: return "开发者工具"
+        }
+    }
+    var aliases: String {
+        switch self {
+        case .copyURL: return "copy url link address 复制 网址 链接"
+        case .copyCleanURL: return "copy clean url link tracking 复制 净化 去跟踪 网址 链接"
+        case .copySplitLinks: return "copy split links share 复制 分享 分屏 网页 链接"
+        case .capturePage: return "capture screenshot image 截图 截取 网页"
+        case .archive: return "archive archived tabs 归档 归档库 标签"
+        case .settings: return "settings preferences 设置 偏好"
+        case .newWindow: return "new window 新窗口"
+        case .restoreClosed: return "reopen restore closed tab undo close 恢复 误关"
+        case .clearTabs: return "clear tabs clean 清理 清空 标签"
+        case .deduplicateTabs: return "deduplicate duplicate tabs tidy 去重 重复 合并 标签"
+        case .restoreDeduplicated: return "restore deduplicate duplicate tabs undo 恢复 去重 撤销"
+        case .restoreCleared: return "restore clear tabs undo 恢复 清理 撤销"
+        case .toggleSidebar: return "focus hide show sidebar 专注 侧栏"
+        case .splitRight: return "split right 分屏 右侧"
+        case .splitBottom: return "split bottom 分屏 下方"
+        case .unsplit: return "unsplit remove split 移出分屏"
+        case .detach: return "detach move window 独立窗口"
+        case .pin: return "pin unpin tab 固定 置顶"
+        case .toggleFavorite: return "favorite unfavorite add remove favorites 移到收藏区 移出收藏区"
+        case .resetPinned: return "reset pinned url 固定 重置 置顶"
+        case .mute: return "mute unmute audio sound 静音 声音"
+        case .find: return "find search page 查找 页面"
+        case .printPage: return "print 打印"
+        case .zoomIn: return "zoom in 放大"
+        case .zoomOut: return "zoom out 缩小"
+        case .resetZoom: return "reset zoom actual size 缩放 实际大小"
+        case .history: return "history 历史"
+        case .bookmarks: return "bookmarks favorites 书签 收藏"
+        case .downloads: return "downloads 下载"
+        case .developerTools: return "developer devtools inspector 开发 检查"
+        }
+    }
+    func matches(_ query: String) -> Bool {
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().split(whereSeparator: { $0.isWhitespace })
+        let haystack = (titleKey + " " + aliases).lowercased()
+        return words.allSatisfy { haystack.contains($0) }
+    }
+}
+struct CommandResult: Identifiable {
+    enum Target { case navigate, tab(UUID), url(String), search(String), command(BrowserCommand) }
+    var id: String
+    var title: String
+    var subtitle: String
+    var symbol: String
+    var target: Target
+}

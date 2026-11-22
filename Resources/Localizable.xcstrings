@@ -1,0 +1,8473 @@
+{
+  "sourceLanguage": "zh-Hans",
+  "version": "1.0",
+  "strings": {
+    "窗口边框": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Window Border" } } }
+    },
+    "顶部全宽拖动区": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Full-Width Top Drag Area" } } }
+    },
+    "收起侧栏或隐藏边框时也可使用。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Available with the sidebar or window border hidden." } } }
+    },
+    "显示窗口边框": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Show Window Border" } } }
+    },
+    "边框宽度": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Border Width" } } }
+    },
+    "边框颜色": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Border Color" } } }
+    },
+    "跟随侧栏主题": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Match Sidebar Theme" } } }
+    },
+    "新建动态文件夹…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Live Folder…"
+          }
+        }
+      }
+    },
+    "新建动态文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Live Folder"
+          }
+        }
+      }
+    },
+    "编辑动态文件夹…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Live Folder…"
+          }
+        }
+      }
+    },
+    "编辑动态文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Live Folder"
+          }
+        }
+      }
+    },
+    "移除动态文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Live Folder"
+          }
+        }
+      }
+    },
+    "刷新拉取请求": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh Pull Requests"
+          }
+        }
+      }
+    },
+    "正在等待刷新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting to refresh"
+          }
+        }
+      }
+    },
+    "正在加载拉取请求": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading pull requests"
+          }
+        }
+      }
+    },
+    "GitHub 公开仓库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Public GitHub Repository"
+          }
+        }
+      }
+    },
+    "目录名称（可选）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder Name (Optional)"
+          }
+        }
+      }
+    },
+    "展开后会显示这个仓库最近更新的打开的拉取请求。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand to see the most recently updated open pull requests in this repository."
+          }
+        }
+      }
+    },
+    "找不到公开仓库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Public repository not found"
+          }
+        }
+      }
+    },
+    "暂无打开的拉取请求": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No open pull requests"
+          }
+        }
+      }
+    },
+    "GitHub 限流，稍后再试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub rate limit reached. Try again later."
+          }
+        }
+      }
+    },
+    "暂时无法获取拉取请求": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load pull requests"
+          }
+        }
+      }
+    },
+    "站点外观": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Site Appearance"
+          }
+        }
+      }
+    },
+    "站点外观…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Site Appearance…"
+          }
+        }
+      }
+    },
+    "原始配色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original Colors"
+          }
+        }
+      }
+    },
+    "网页配色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page Colors"
+          }
+        }
+      }
+    },
+    "点选要隐藏的元素": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click an element to hide it"
+          }
+        }
+      }
+    },
+    "隐藏的元素": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hidden Elements"
+          }
+        }
+      }
+    },
+    "选择网页元素…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select Page Element…"
+          }
+        }
+      }
+    },
+    "恢复元素": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Element"
+          }
+        }
+      }
+    },
+    "恢复原样": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset to Original"
+          }
+        }
+      }
+    },
+    "正在加载网页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading page"
+          }
+        }
+      }
+    },
+    "常用网站": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frequent"
+          }
+        }
+      }
+    },
+    "通用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "General"
+          }
+        }
+      }
+    },
+    "外观": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appearance"
+          }
+        }
+      }
+    },
+    "搜索": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search"
+          }
+        }
+      }
+    },
+    "隐私与安全": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy & Security"
+          }
+        }
+      }
+    },
+    "下载": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads"
+          }
+        }
+      }
+    },
+    "快捷键": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard Shortcuts"
+          }
+        }
+      }
+    },
+    "关于": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About"
+          }
+        }
+      }
+    },
+    "界面语言": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interface language"
+          }
+        }
+      }
+    },
+    "用于菜单、设置和提示，不翻译网页内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used for menus, settings, and messages. Webpages stay unchanged."
+          }
+        }
+      }
+    },
+    "启动时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On startup"
+          }
+        }
+      }
+    },
+    "继续上次的网页和布局": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue where you left off"
+          }
+        }
+      }
+    },
+    "打开地址输入框": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the address input"
+          }
+        }
+      }
+    },
+    "默认浏览器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default browser"
+          }
+        }
+      }
+    },
+    "通过 macOS 系统设置确认。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm your choice in macOS System Settings."
+          }
+        }
+      }
+    },
+    "打开系统设置…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open System Settings…"
+          }
+        }
+      }
+    },
+    "浏览器资料": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser data"
+          }
+        }
+      }
+    },
+    "从导出的书签文件或历史数据库导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import from an exported bookmarks file or history database."
+          }
+        }
+      }
+    },
+    "导入…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import…"
+          }
+        }
+      }
+    },
+    "界面语言立即生效；Chromium 内置提示的语言在重启后生效。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The interface updates immediately. Restart to update Chromium's built-in messages."
+          }
+        }
+      }
+    },
+    "外观模式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Color scheme"
+          }
+        }
+      }
+    },
+    "跟随系统": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System"
+          }
+        }
+      }
+    },
+    "浅色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
+          }
+        }
+      }
+    },
+    "深色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark"
+          }
+        }
+      }
+    },
+    "默认网页缩放": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default page zoom"
+          }
+        }
+      }
+    },
+    "侧栏宽度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidebar width"
+          }
+        }
+      }
+    },
+    "侧栏显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show sidebar"
+          }
+        }
+      }
+    },
+    "专注模式可临时隐藏侧栏。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus mode can hide the sidebar temporarily."
+          }
+        }
+      }
+    },
+    "拖动创建分屏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to create split views"
+          }
+        }
+      }
+    },
+    "拖到网页边缘，同窗最多四页。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop at a page edge to split, up to four pages."
+          }
+        }
+      }
+    },
+    "链接预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link previews"
+          }
+        }
+      }
+    },
+    "右键点击网页中的链接，选择预览。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right-click a link on a webpage and choose Peek."
+          }
+        }
+      }
+    },
+    "未打开的标签按需加载，避免启动时同时加载所有网页。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restored tabs load when opened, instead of loading every page at startup."
+          }
+        }
+      }
+    },
+    "默认搜索引擎": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default search engine"
+          }
+        }
+      }
+    },
+    "仅在确认搜索后向所选搜索引擎发送查询；不发送在线输入建议。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queries are sent only when you confirm a search. No online typing suggestions."
+          }
+        }
+      }
+    },
+    "资料存储": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data storage"
+          }
+        }
+      }
+    },
+    "浏览资料仅保存在本机。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsing data stays on this Mac."
+          }
+        }
+      }
+    },
+    "在访达中显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Finder"
+          }
+        }
+      }
+    },
+    "清除浏览数据": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear browsing data"
+          }
+        }
+      }
+    },
+    "选择历史记录、Cookie 或网页缓存。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose browsing history, cookies, or cached files."
+          }
+        }
+      }
+    },
+    "清除…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear…"
+          }
+        }
+      }
+    },
+    "首版无需 Suye 账号，不提供云同步。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Suye account or cloud sync in this release."
+          }
+        }
+      }
+    },
+    "保存位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save files to"
+          }
+        }
+      }
+    },
+    "每次下载前询问保存位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask where to save each file"
+          }
+        }
+      }
+    },
+    "新标签页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New tab"
+          }
+        }
+      }
+    },
+    "访问地址栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus address bar"
+          }
+        }
+      }
+    },
+    "新建窗口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New window"
+          }
+        }
+      }
+    },
+    "打开设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        }
+      }
+    },
+    "显示或隐藏侧栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show or hide sidebar"
+          }
+        }
+      }
+    },
+    "关闭标签页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close tab"
+          }
+        }
+      }
+    },
+    "撤销布局更改": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo layout change"
+          }
+        }
+      }
+    },
+    "收藏当前网页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Bookmark…"
+          }
+        }
+      }
+    },
+    "内核": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine"
+          }
+        }
+      }
+    },
+    "仅本地": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local only"
+          }
+        }
+      }
+    },
+    "开源许可": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open source licenses"
+          }
+        }
+      }
+    },
+    "查看许可…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View licenses…"
+          }
+        }
+      }
+    },
+    "此版本用于早期试用，暂需手动更新。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is an early preview. Updates are installed manually."
+          }
+        }
+      }
+    },
+    "Suye 设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suye Settings"
+          }
+        }
+      }
+    },
+    "设置…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings…"
+          }
+        }
+      }
+    },
+    "关于 Suye": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About Suye"
+          }
+        }
+      }
+    },
+    "隐藏 Suye": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Suye"
+          }
+        }
+      }
+    },
+    "退出 Suye": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit Suye"
+          }
+        }
+      }
+    },
+    "文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File"
+          }
+        }
+      }
+    },
+    "编辑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        }
+      }
+    },
+    "撤销": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo"
+          }
+        }
+      }
+    },
+    "剪切": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cut"
+          }
+        }
+      }
+    },
+    "复制": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        }
+      }
+    },
+    "粘贴": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste"
+          }
+        }
+      }
+    },
+    "全选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select all"
+          }
+        }
+      }
+    },
+    "显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View"
+          }
+        }
+      }
+    },
+    "窗口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Window"
+          }
+        }
+      }
+    },
+    "搜索或输入网址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search or enter a URL"
+          }
+        }
+      }
+    },
+    "显示侧栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show sidebar"
+          }
+        }
+      }
+    },
+    "收起侧栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide sidebar"
+          }
+        }
+      }
+    },
+    "后退": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        }
+      }
+    },
+    "前进": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forward"
+          }
+        }
+      }
+    },
+    "停止加载": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop loading"
+          }
+        }
+      }
+    },
+    "刷新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload"
+          }
+        }
+      }
+    },
+    "地址栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Address bar"
+          }
+        }
+      }
+    },
+    "收藏夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmarks"
+          }
+        }
+      }
+    },
+    "暂无下载记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No downloads yet"
+          }
+        }
+      }
+    },
+    "浏览器菜单": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser menu"
+          }
+        }
+      }
+    },
+    "在右侧分屏打开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in split view on the right"
+          }
+        }
+      }
+    },
+    "在下方分屏打开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in split view below"
+          }
+        }
+      }
+    },
+    "移出分屏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from split"
+          }
+        }
+      }
+    },
+    "移到新窗口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to new window"
+          }
+        }
+      }
+    },
+    "操作菜单": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions"
+          }
+        }
+      }
+    },
+    "整理为四宫格": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrange in a grid"
+          }
+        }
+      }
+    },
+    "切换标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to tab"
+          }
+        }
+      }
+    },
+    "转为标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open as tab"
+          }
+        }
+      }
+    },
+    "关闭预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close preview"
+          }
+        }
+      }
+    },
+    "暂无资料": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No items yet"
+          }
+        }
+      }
+    },
+    "同一窗口的分屏最多四页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A split view can contain up to four pages."
+          }
+        }
+      }
+    },
+    "空间不足，请放大窗口或调整分屏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough space. Enlarge the window or resize the split."
+          }
+        }
+      }
+    },
+    "无法保存本地资料": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to save local data"
+          }
+        }
+      }
+    },
+    "好": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "导入浏览器资料": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import browser data"
+          }
+        }
+      }
+    },
+    "导入完成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import complete"
+          }
+        }
+      }
+    },
+    "已添加资料数量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New records added"
+          }
+        }
+      }
+    },
+    "选择你从其他浏览器导出的文件，原文件不会被修改。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a file from another browser. The original file stays unchanged."
+          }
+        }
+      }
+    },
+    "资料类型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data type"
+          }
+        }
+      }
+    },
+    "书签与收藏夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmarks"
+          }
+        }
+      }
+    },
+    "访问历史记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsing history"
+          }
+        }
+      }
+    },
+    "支持书签 HTML 和 Chromium Bookmarks JSON。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports bookmarks HTML and Chromium Bookmarks JSON."
+          }
+        }
+      }
+    },
+    "支持 Chromium History、Firefox／Zen places.sqlite 和 Safari History.db。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports Chromium History, Firefox/Zen places.sqlite, and Safari History.db."
+          }
+        }
+      }
+    },
+    "选择文件…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose file…"
+          }
+        }
+      }
+    },
+    "尚未选择文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No file selected"
+          }
+        }
+      }
+    },
+    "可导入记录数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Records available to import"
+          }
+        }
+      }
+    },
+    "取消": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "完成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        }
+      }
+    },
+    "确认导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import selected data"
+          }
+        }
+      }
+    },
+    "已清除所选数据": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected data cleared"
+          }
+        }
+      }
+    },
+    "时间范围：所有时间。此操作无法撤销，现有标签会保留。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time range: all time. This cannot be undone. Open tabs will stay."
+          }
+        }
+      }
+    },
+    "Cookie 与网站数据": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cookies and site data"
+          }
+        }
+      }
+    },
+    "缓存的图片和文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cached images and files"
+          }
+        }
+      }
+    },
+    "确认清除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear selected data"
+          }
+        }
+      }
+    },
+    "无法打开此网页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to open this page"
+          }
+        }
+      }
+    },
+    "重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try again"
+          }
+        }
+      }
+    },
+    "预览链接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peek Link"
+          }
+        }
+      }
+    },
+    "松开以新建窗口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release to create a new window"
+          }
+        }
+      }
+    },
+    "拖动分屏已关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag-to-split is turned off"
+          }
+        }
+      }
+    },
+    "应用图标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Icon"
+          }
+        }
+      }
+    },
+    "深蓝紫": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dusk Violet"
+          }
+        }
+      }
+    },
+    "浅雾紫": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lilac Mist"
+          }
+        }
+      }
+    },
+    "已选择": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected"
+          }
+        }
+      }
+    },
+    "未选择": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not selected"
+          }
+        }
+      }
+    },
+    "立即更新程序坞图标，并记住你的选择。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates the Dock icon immediately and remembers your choice."
+          }
+        }
+      }
+    },
+    "重命名…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename…"
+          }
+        }
+      }
+    },
+    "恢复网页标题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Page Title"
+          }
+        }
+      }
+    },
+    "取消置顶": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpin Tab"
+          }
+        }
+      }
+    },
+    "置顶标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin Tab"
+          }
+        }
+      }
+    },
+    "取消收藏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Bookmark…"
+          }
+        }
+      }
+    },
+    "收藏标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Bookmark…"
+          }
+        }
+      }
+    },
+    "重命名标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename Tab"
+          }
+        }
+      }
+    },
+    "标签名称": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab name"
+          }
+        }
+      }
+    },
+    "保存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
+    "复制网址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy URL"
+          }
+        }
+      }
+    },
+    "选中复制": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Selection"
+          }
+        }
+      }
+    },
+    "移除常用网站": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Shortcut"
+          }
+        }
+      }
+    },
+    "设置标签栏…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab Sidebar Settings…"
+          }
+        }
+      }
+    },
+    "自定义侧栏背景…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Customize Sidebar…"
+          }
+        }
+      }
+    },
+    "侧栏背景": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidebar Background"
+          }
+        }
+      }
+    },
+    "恢复默认": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset"
+          }
+        }
+      }
+    },
+    "背景颜色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background color"
+          }
+        }
+      }
+    },
+    "自定义颜色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom color"
+          }
+        }
+      }
+    },
+    "不透明度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacity"
+          }
+        }
+      }
+    },
+    "背景透明度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transparency"
+          }
+        }
+      }
+    },
+    "颗粒强度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grain"
+          }
+        }
+      }
+    },
+    "跟随网页主色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow Page Color"
+          }
+        }
+      }
+    },
+    "优先使用网页主题色，否则提取可见区域的背景主色。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the site’s theme color, or sample visible background colors."
+          }
+        }
+      }
+    },
+    "仅改变浏览器侧栏和窗口边缘，不改变网站内容。系统减少透明度设置优先。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applies to the sidebar and window edges. Site content stays as designed. Respects Reduce Transparency."
+          }
+        }
+      }
+    },
+    "把空间留给网页。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make room for the web."
+          }
+        }
+      }
+    },
+    "标签栏宽度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidebar Width"
+          }
+        }
+      }
+    },
+    "标签之间的间隔": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab Spacing"
+          }
+        }
+      }
+    },
+    "始终显示关闭按钮": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always Show Close Buttons"
+          }
+        }
+      }
+    },
+    "关闭时仅悬停显示，也可以右键关闭。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When off, close buttons appear on hover. You can also close from the context menu."
+          }
+        }
+      }
+    },
+    "扩展": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extensions"
+          }
+        }
+      }
+    },
+    "在独立的扩展浏览窗口中运行 Chrome 扩展。主浏览窗口继续使用原生侧栏与分屏。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run Chrome extensions in a separate extension window. The main window keeps the native sidebar and split view."
+          }
+        }
+      }
+    },
+    "从 Chrome 迁移扩展…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrate Chrome Extensions…"
+          }
+        }
+      }
+    },
+    "打开扩展管理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Extension Manager"
+          }
+        }
+      }
+    },
+    "扩展配置已保存，重启后生效。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extension changes are saved and take effect after restarting."
+          }
+        }
+      }
+    },
+    "重启 Suye": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart Suye"
+          }
+        }
+      }
+    },
+    "尚未迁移扩展。选择 Chrome 的 Extensions 文件夹，或一个已解压的 Manifest V3 扩展文件夹。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No extensions migrated yet. Choose Chrome’s Extensions folder or an unpacked Manifest V3 extension folder."
+          }
+        }
+      }
+    },
+    "权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions"
+          }
+        }
+      }
+    },
+    "仅迁移扩展程序文件。登录、授权、付费资格和扩展私有数据不保证迁移；Manifest V2 不支持。部分扩展可能仍需原作者适配。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only program files are migrated. Sign-ins, licenses and private extension data may not transfer. Manifest V2 is unsupported. Some extensions may need updates from their authors."
+          }
+        }
+      }
+    },
+    "迁移 Chrome 扩展": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrate Chrome Extensions"
+          }
+        }
+      }
+    },
+    "已迁移扩展数量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extensions migrated"
+          }
+        }
+      }
+    },
+    "扩展文件已复制到 Suye，重启后可以运行。源浏览器的资料不会修改。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extension files have been copied to Suye. Restart to run them. Source browser data stays unchanged."
+          }
+        }
+      }
+    },
+    "选择 Chrome 的 Extensions 文件夹或单个扩展目录。确认名称和权限后再迁移；重启后所选扩展将获得这些权限。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Chrome’s Extensions folder or an individual extension. Review names and permissions before migrating. Selected extensions receive these permissions after restart."
+          }
+        }
+      }
+    },
+    "选择扩展文件夹…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Extension Folder…"
+          }
+        }
+      }
+    },
+    "无额外权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No additional permissions"
+          }
+        }
+      }
+    },
+    "当前仅支持 Manifest V3 扩展。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only Manifest V3 extensions are supported."
+          }
+        }
+      }
+    },
+    "确认迁移并授权": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorize and Migrate"
+          }
+        }
+      }
+    },
+    "无法打开扩展浏览窗口。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not open the extension window."
+          }
+        }
+      }
+    },
+    "在独立窗口中使用扩展": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use extensions in a separate window"
+          }
+        }
+      }
+    },
+    "管理与迁移扩展…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage and Migrate Extensions…"
+          }
+        }
+      }
+    },
+    "未找到有效的扩展 manifest.json。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No valid extension manifest.json found."
+          }
+        }
+      }
+    },
+    "扩展包含符号链接，无法安全迁移。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This extension contains symbolic links and cannot be migrated safely."
+          }
+        }
+      }
+    },
+    "扩展超过迁移大小或文件数量限制。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This extension exceeds the migration size or file count limit."
+          }
+        }
+      }
+    },
+    "恢复最近关闭的标签": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复最近关闭的标签"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reopen Closed Tab"
+          }
+        }
+      }
+    },
+    "切换最近使用的标签": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换最近使用的标签"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch Recent Tabs"
+          }
+        }
+      }
+    },
+    "回到固定网址": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回到固定网址"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset to Pinned URL"
+          }
+        }
+      }
+    },
+    "将当前页面设为固定网址": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将当前页面设为固定网址"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Current Page as Pinned URL"
+          }
+        }
+      }
+    },
+    "切换标签静音": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换标签静音"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle Tab Mute"
+          }
+        }
+      }
+    },
+    "静音标签": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静音标签"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mute Tab"
+          }
+        }
+      }
+    },
+    "取消静音": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消静音"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unmute Tab"
+          }
+        }
+      }
+    },
+    "在网页中查找": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在网页中查找"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find in Page"
+          }
+        }
+      }
+    },
+    "匹配结果": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匹配结果"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matches"
+          }
+        }
+      }
+    },
+    "上一个匹配": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一个匹配"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous Match"
+          }
+        }
+      }
+    },
+    "下一个匹配": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一个匹配"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next Match"
+          }
+        }
+      }
+    },
+    "关闭查找": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭查找"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Find"
+          }
+        }
+      }
+    },
+    "查找": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find"
+          }
+        }
+      }
+    },
+    "打印网页…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打印网页…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Print Page…"
+          }
+        }
+      }
+    },
+    "放大网页": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放大网页"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoom In"
+          }
+        }
+      }
+    },
+    "缩小网页": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缩小网页"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoom Out"
+          }
+        }
+      }
+    },
+    "实际大小": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实际大小"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actual Size"
+          }
+        }
+      }
+    },
+    "开发者工具": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发者工具"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer Tools"
+          }
+        }
+      }
+    },
+    "新建右侧分屏": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建右侧分屏"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Split on Right"
+          }
+        }
+      }
+    },
+    "新建下方分屏": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建下方分屏"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Split Below"
+          }
+        }
+      }
+    },
+    "搜索或访问": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索或访问"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search or Visit"
+          }
+        }
+      }
+    },
+    "回车确认": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回车确认"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press Return to Confirm"
+          }
+        }
+      }
+    },
+    "浏览器命令": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览器命令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser Command"
+          }
+        }
+      }
+    },
+    "↑ ↓ 选择 · 回车打开 · > 搜索命令": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "↑ ↓ 选择 · 回车打开 · > 搜索命令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "↑ ↓ Select · Return to Open · > Search Commands"
+          }
+        }
+      }
+    },
+    "搜索标题或网址": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索标题或网址"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search Titles or URLs"
+          }
+        }
+      }
+    },
+    "命令栏支持方向键选择、回车执行；输入 > 查看浏览器命令。快捷键暂不支持改绑。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令栏支持方向键选择、回车执行；输入 > 查看浏览器命令。快捷键暂不支持改绑。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use arrow keys and Return in the command bar. Type > to browse commands. Shortcut customization is not available yet."
+          }
+        }
+      }
+    },
+    "切换标签置顶": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle Pinned Tab"
+          }
+        }
+      }
+    },
+    "关闭窗口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Window"
+          }
+        }
+      }
+    },
+    "编辑名称与图标…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Name and Icon…"
+          }
+        }
+      }
+    },
+    "向前移动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Earlier"
+          }
+        }
+      }
+    },
+    "向后移动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Later"
+          }
+        }
+      }
+    },
+    "移出常驻区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from Pinned Area"
+          }
+        }
+      }
+    },
+    "松开以常驻": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to Pin"
+          }
+        }
+      }
+    },
+    "编辑常驻项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Pinned Item"
+          }
+        }
+      }
+    },
+    "名称": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
+    "图标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icon"
+          }
+        }
+      }
+    },
+    "选择图标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Icon"
+          }
+        }
+      }
+    },
+    "输入表情或文字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter Emoji or Text"
+          }
+        }
+      }
+    },
+    "选择图片…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Image…"
+          }
+        }
+      }
+    },
+    "恢复默认图标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Icon"
+          }
+        }
+      }
+    },
+    "此项目已不可用，请重新打开。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This item is no longer available. Please open it again."
+          }
+        }
+      }
+    },
+    "无法读取这张图片，请选择其他图片。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This image could not be opened. Please choose another."
+          }
+        }
+      }
+    },
+    "调整侧栏宽度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resize Sidebar"
+          }
+        }
+      }
+    },
+    "地球": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Globe"
+          }
+        }
+      }
+    },
+    "星标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Star"
+          }
+        }
+      }
+    },
+    "爱心": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heart"
+          }
+        }
+      }
+    },
+    "主页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home"
+          }
+        }
+      }
+    },
+    "书本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Book"
+          }
+        }
+      }
+    },
+    "公文包": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Briefcase"
+          }
+        }
+      }
+    },
+    "代码": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code"
+          }
+        }
+      }
+    },
+    "闪电": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightning"
+          }
+        }
+      }
+    },
+    "音乐": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Music"
+          }
+        }
+      }
+    },
+    "视频": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video"
+          }
+        }
+      }
+    },
+    "星芒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sparkles"
+          }
+        }
+      }
+    },
+    "树叶": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leaf"
+          }
+        }
+      }
+    },
+    "鼠标中键关闭标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close tabs with the middle mouse button"
+          }
+        }
+      }
+    },
+    "双击关闭标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Double-click to close tabs"
+          }
+        }
+      }
+    },
+    "新标签先打开输入框": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the address input before creating a tab"
+          }
+        }
+      }
+    },
+    "按 Esc 返回当前网页，不留下空白标签。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press Esc to return to the page without leaving an empty tab."
+          }
+        }
+      }
+    },
+    "新标签插在列表顶部": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert new tabs at the top"
+          }
+        }
+      }
+    },
+    "新标签插在当前标签之后": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert new tabs after the current tab"
+          }
+        }
+      }
+    },
+    "开启列表顶部插入时优先使用顶部。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top insertion takes priority when enabled."
+          }
+        }
+      }
+    },
+    "切换到链接打开的新标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to tabs opened from links"
+          }
+        }
+      }
+    },
+    "鼠标中键打开的后台标签仍留在后台。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Middle-clicked links still open in the background."
+          }
+        }
+      }
+    },
+    "在标签中打开弹出窗口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open popup windows in tabs"
+          }
+        }
+      }
+    },
+    "按最近使用顺序切换标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cycle tabs in recently used order"
+          }
+        }
+      }
+    },
+    "关闭后，Control + Tab 按列表顺序切换。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When off, Control + Tab follows the tab list order."
+          }
+        }
+      }
+    },
+    "切换时跳过未加载和休眠标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip unloaded and sleeping tabs when cycling"
+          }
+        }
+      }
+    },
+    "切换时跳过常驻标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip pinned tabs when cycling"
+          }
+        }
+      }
+    },
+    "关闭后切换到最近使用的标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select the most recently used tab after closing"
+          }
+        }
+      }
+    },
+    "无后退历史时关闭标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the tab when there is no back history"
+          }
+        }
+      }
+    },
+    "关闭常驻标签时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When closing a pinned tab"
+          }
+        }
+      }
+    },
+    "重置、休眠并切换": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset, unload and switch"
+          }
+        }
+      }
+    },
+    "休眠并切换": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unload and switch"
+          }
+        }
+      }
+    },
+    "重置并切换": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset and switch"
+          }
+        }
+      }
+    },
+    "仅切换标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only switch tabs"
+          }
+        }
+      }
+    },
+    "仅重置网址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only reset the address"
+          }
+        }
+      }
+    },
+    "再次选中常驻标签时回到固定网址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset pinned tabs when selected again"
+          }
+        }
+      }
+    },
+    "常驻标签的站外链接使用预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview external links from pinned tabs"
+          }
+        }
+      }
+    },
+    "预览链接修饰键": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link preview modifier"
+          }
+        }
+      }
+    },
+    "按住修饰键点击链接，在当前页面上方预览。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold the modifier and click a link to preview it above the current page."
+          }
+        }
+      }
+    },
+    "隐藏侧栏时移到左边缘临时显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reveal a hidden sidebar at the left edge"
+          }
+        }
+      }
+    },
+    "隐藏侧栏时切换标签短暂显示侧栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Briefly reveal the hidden sidebar when switching tabs"
+          }
+        }
+      }
+    },
+    "未打开的标签按需加载。右键可休眠后台标签；重新选中会载入保存的网址，网页表单可阻止休眠。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unopened tabs load on demand. Right-click to unload background tabs; selecting one reloads its saved URL. Pages can block unloading when changes are unsaved."
+          }
+        }
+      }
+    },
+    "展示完整链接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the full URL"
+          }
+        }
+      }
+    },
+    "地址栏显示协议、路径及参数；长链接自动换行。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the protocol, path and parameters. Long URLs wrap automatically."
+          }
+        }
+      }
+    },
+    "保留未提交的地址输入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remember unsubmitted address input"
+          }
+        }
+      }
+    },
+    "地址栏搜索已打开的标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search open tabs in the address bar"
+          }
+        }
+      }
+    },
+    "地址栏搜索书签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search bookmarks in the address bar"
+          }
+        }
+      }
+    },
+    "地址栏搜索历史记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search history in the address bar"
+          }
+        }
+      }
+    },
+    "自定义搜索引擎": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom search engines"
+          }
+        }
+      }
+    },
+    "输入关键词、空格和查询，例如 gh Swift。网址模板中的 %s 会替换为查询内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a keyword, a space and a query, such as gh Swift. The URL template uses %s for the query."
+          }
+        }
+      }
+    },
+    "编辑搜索引擎": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Search Engine"
+          }
+        }
+      }
+    },
+    "关键词": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyword"
+          }
+        }
+      }
+    },
+    "HTTPS 搜索网址，包含 %s": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTPS search URL containing %s"
+          }
+        }
+      }
+    },
+    "关键词已被其他搜索引擎使用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This keyword is already used by another search engine."
+          }
+        }
+      }
+    },
+    "使用 HTTPS 网址，并用 %s 标记查询位置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use an HTTPS URL with %s marking the query position."
+          }
+        }
+      }
+    },
+    "移除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        }
+      }
+    },
+    "复制标签页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate Tab"
+          }
+        }
+      }
+    },
+    "休眠标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unload Tab"
+          }
+        }
+      }
+    },
+    "重新加载标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload Tab"
+          }
+        }
+      }
+    },
+    "复制为 Markdown 链接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy as Markdown Link"
+          }
+        }
+      }
+    },
+    "关闭其他普通标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Other Unpinned Tabs"
+          }
+        }
+      }
+    },
+    "关闭后面的普通标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Following Unpinned Tabs"
+          }
+        }
+      }
+    },
+    "离开此网页？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave this page?"
+          }
+        }
+      }
+    },
+    "所做的更改可能尚未保存。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes you made may not be saved."
+          }
+        }
+      }
+    },
+    "留在此页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stay on Page"
+          }
+        }
+      }
+    },
+    "离开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave"
+          }
+        }
+      }
+    },
+    "系统与编辑快捷键": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System and editing shortcuts"
+          }
+        }
+      }
+    },
+    "快捷键已用于": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcut already used for"
+          }
+        }
+      }
+    },
+    "快捷键冲突": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcut Conflict"
+          }
+        }
+      }
+    },
+    "恢复所有默认快捷键": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore All Default Shortcuts"
+          }
+        }
+      }
+    },
+    "修改快捷键": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change shortcut"
+          }
+        }
+      }
+    },
+    "按下快捷键…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press a shortcut…"
+          }
+        }
+      }
+    },
+    "点击快捷键后按下新组合。冲突的组合不会保存；Escape 取消。Command + 1…8 选择标签，Command + 9 选择最后一个标签。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click a shortcut and press a new combination. Conflicting shortcuts are not saved; Escape cancels. Command + 1–8 selects a tab; Command + 9 selects the last tab."
+          }
+        }
+      }
+    },
+    "添加…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add…"
+          }
+        }
+      }
+    },
+    "编辑…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit…"
+          }
+        }
+      }
+    },
+    "剪贴板网址建议": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggest a URL from the clipboard"
+          }
+        }
+      }
+    },
+    "最近搜索建议": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggest recent searches"
+          }
+        }
+      }
+    },
+    "仅在打开地址框时读取剪贴板中的 HTTP／HTTPS 网址，不向网站发送。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read HTTP/HTTPS clipboard URLs only when opening the address input. Nothing is sent to a website."
+          }
+        }
+      }
+    },
+    "清除最近搜索": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Recent Searches"
+          }
+        }
+      }
+    },
+    "最近搜索": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent search"
+          }
+        }
+      }
+    },
+    "剪贴板网址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clipboard URL"
+          }
+        }
+      }
+    },
+    "侧栏与分屏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidebar and split view"
+          }
+        }
+      }
+    },
+    "侧栏密度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidebar density"
+          }
+        }
+      }
+    },
+    "保留常用入口，分别决定关闭和再次选中时的行为。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep frequent destinations and choose what happens when you close or revisit them."
+          }
+        }
+      }
+    },
+    "先选择一种风格，也可以逐项微调尺寸与间隔。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a style, then fine-tune sizes and spacing."
+          }
+        }
+      }
+    },
+    "关闭标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closing tabs"
+          }
+        }
+      }
+    },
+    "切换顺序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switching order"
+          }
+        }
+      }
+    },
+    "只显示你需要的来源，所有建议先在本机匹配。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the sources you need. Suggestions are matched locally."
+          }
+        }
+      }
+    },
+    "右侧": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right"
+          }
+        }
+      }
+    },
+    "地址与输入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Address and input"
+          }
+        }
+      }
+    },
+    "地址显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Address display"
+          }
+        }
+      }
+    },
+    "地址框里的建议": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Address bar suggestions"
+          }
+        }
+      }
+    },
+    "大小与位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Size and position"
+          }
+        }
+      }
+    },
+    "宽度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Width"
+          }
+        }
+      }
+    },
+    "宽松舒适": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comfortable"
+          }
+        }
+      }
+    },
+    "密度与布局": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Density & Layout"
+          }
+        }
+      }
+    },
+    "寻找下一个标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finding the next tab"
+          }
+        }
+      }
+    },
+    "居中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Center"
+          }
+        }
+      }
+    },
+    "左侧": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left"
+          }
+        }
+      }
+    },
+    "已复制": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
+          }
+        }
+      }
+    },
+    "常驻标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned tabs"
+          }
+        }
+      }
+    },
+    "常驻标签的生命周期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned tab behavior"
+          }
+        }
+      }
+    },
+    "常驻标签间隔": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned tile spacing"
+          }
+        }
+      }
+    },
+    "常驻标签高度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned tile height"
+          }
+        }
+      }
+    },
+    "应用与侧栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App and sidebar"
+          }
+        }
+      }
+    },
+    "底部": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bottom"
+          }
+        }
+      }
+    },
+    "按最近使用或列表顺序切换，保留适合自己的浏览节奏。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cycle in recent or list order to suit your browsing rhythm."
+          }
+        }
+      }
+    },
+    "控制输入、新标签位置和链接打开后的焦点。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the input flow, tab position and focus for new links."
+          }
+        }
+      }
+    },
+    "搜索引擎": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search engines"
+          }
+        }
+      }
+    },
+    "搜索快捷键": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search shortcuts"
+          }
+        }
+      }
+    },
+    "搜索服务与关键词": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search providers and keywords"
+          }
+        }
+      }
+    },
+    "搜索来源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestion sources"
+          }
+        }
+      }
+    },
+    "新建与关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open & Close"
+          }
+        }
+      }
+    },
+    "新标签的打开方式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening new tabs"
+          }
+        }
+      }
+    },
+    "标签行高": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab row height"
+          }
+        }
+      }
+    },
+    "浅雾": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light mist"
+          }
+        }
+      }
+    },
+    "深夜": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Midnight"
+          }
+        }
+      }
+    },
+    "窗口空间不足时自动缩小，面板始终保留在窗口内。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panels shrink to fit the available window and stay within its edges."
+          }
+        }
+      }
+    },
+    "精致紧凑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact"
+          }
+        }
+      }
+    },
+    "系统开启减少透明度时，面板自动使用不透明背景。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panels use an opaque background when Reduce Transparency is enabled."
+          }
+        }
+      }
+    },
+    "网页背景压暗": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dim the page behind"
+          }
+        }
+      }
+    },
+    "背景与层次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background and depth"
+          }
+        }
+      }
+    },
+    "自定义": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom"
+          }
+        }
+      }
+    },
+    "语言与启动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language and startup"
+          }
+        }
+      }
+    },
+    "调整大小、位置、背景与透明度。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjust the size, position, background and opacity."
+          }
+        }
+      }
+    },
+    "资料与系统": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data and system"
+          }
+        }
+      }
+    },
+    "透明度只调整面板背景，文字和网页内容保持清晰。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacity affects the panel background. Text and page content stay clear."
+          }
+        }
+      }
+    },
+    "面板位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panel position"
+          }
+        }
+      }
+    },
+    "面板背景": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panel background"
+          }
+        }
+      }
+    },
+    "顶部": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top"
+          }
+        }
+      }
+    },
+    "高度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Height"
+          }
+        }
+      }
+    },
+    "标签颜色跟随网页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match tab colors to webpages"
+          }
+        }
+      }
+    },
+    "每个标签使用各自网页的背景色，文字自动保持清晰。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use each webpage’s background color for its tab, with readable text."
+          }
+        }
+      }
+    },
+    "移出收藏区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move out of favorites"
+          }
+        }
+      }
+    },
+    "改为常驻方块": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to pinned tiles"
+          }
+        }
+      }
+    },
+    "移到横线上方收藏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to favorites above divider"
+          }
+        }
+      }
+    },
+    "关闭网页，保留收藏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close page, keep favorite"
+          }
+        }
+      }
+    },
+    "从书签移除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove bookmark"
+          }
+        }
+      }
+    },
+    "部分本地资料读取失败，已保留原文件并尝试恢复备份": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some local data could not be read. Originals were preserved and backup recovery was attempted"
+          }
+        }
+      }
+    },
+    "调整分屏比例": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resize split panes"
+          }
+        }
+      }
+    },
+    "加载更多": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load more"
+          }
+        }
+      }
+    },
+    "下载完成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download complete"
+          }
+        }
+      }
+    },
+    "已取消": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelled"
+          }
+        }
+      }
+    },
+    "下载失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download failed"
+          }
+        }
+      }
+    },
+    "下载因应用退出而中断": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download interrupted when Suye closed"
+          }
+        }
+      }
+    },
+    "磁盘空间不足": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough disk space"
+          }
+        }
+      }
+    },
+    "无法写入下载位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot write to the download location"
+          }
+        }
+      }
+    },
+    "下载连接超时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download connection timed out"
+          }
+        }
+      }
+    },
+    "网络连接已断开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network connection lost"
+          }
+        }
+      }
+    },
+    "服务器拒绝下载，请重新登录或检查权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server refused the download. Sign in again or check permissions"
+          }
+        }
+      }
+    },
+    "下载服务器证书无效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The download server certificate is invalid"
+          }
+        }
+      }
+    },
+    "无法保存下载文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to save the downloaded file"
+          }
+        }
+      }
+    },
+    "下载文件名过长": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The download filename is too long"
+          }
+        }
+      }
+    },
+    "下载文件超过磁盘限制": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The download exceeds the filesystem size limit"
+          }
+        }
+      }
+    },
+    "下载被安全检查阻止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The download was blocked by a security check"
+          }
+        }
+      }
+    },
+    "下载文件不完整或校验失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The downloaded file is incomplete or failed verification"
+          }
+        }
+      }
+    },
+    "下载源与目标文件相同": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The download source and destination are the same"
+          }
+        }
+      }
+    },
+    "下载网络错误": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A network error interrupted the download"
+          }
+        }
+      }
+    },
+    "下载请求无效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The download request is invalid"
+          }
+        }
+      }
+    },
+    "下载服务器暂时不可用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The download server is temporarily unavailable"
+          }
+        }
+      }
+    },
+    "服务器不支持继续下载": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server does not support resuming this download"
+          }
+        }
+      }
+    },
+    "下载响应无效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server returned an invalid download response"
+          }
+        }
+      }
+    },
+    "下载重定向被拒绝": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The download redirect was refused"
+          }
+        }
+      }
+    },
+    "显示浮动侧栏按钮": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show floating sidebar button"
+          }
+        }
+      }
+    },
+    "侧栏收起后显示可拖动的小按钮，靠近左侧时吸附。默认关闭，仍可通过菜单或快捷键恢复侧栏。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show a draggable button when the sidebar is hidden. It snaps near the left edge. Off by default; menus and keyboard shortcuts can still restore the sidebar."
+          }
+        }
+      }
+    },
+    "点击显示侧栏；拖动调整位置，靠近左侧吸附。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to show the sidebar. Drag to move; release near the left edge to snap."
+          }
+        }
+      }
+    },
+    "吸附到左侧": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snap to left edge"
+          }
+        }
+      }
+    },
+    "清新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pastel"
+          }
+        }
+      }
+    },
+    "鲜亮": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vivid"
+          }
+        }
+      }
+    },
+    "中性": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neutral"
+          }
+        }
+      }
+    },
+    "纯黑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pure black"
+          }
+        }
+      }
+    },
+    "炭黑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charcoal"
+          }
+        }
+      }
+    },
+    "铅灰": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Graphite gray"
+          }
+        }
+      }
+    },
+    "午夜蓝": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Midnight blue"
+          }
+        }
+      }
+    },
+    "黑莓": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blackberry"
+          }
+        }
+      }
+    },
+    "墨绿": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forest ink"
+          }
+        }
+      }
+    },
+    "浅藤": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wisteria"
+          }
+        }
+      }
+    },
+    "樱花": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cherry blossom"
+          }
+        }
+      }
+    },
+    "蜜桃": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peach"
+          }
+        }
+      }
+    },
+    "杏橙": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apricot"
+          }
+        }
+      }
+    },
+    "奶油黄": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Butter"
+          }
+        }
+      }
+    },
+    "青柠": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lime"
+          }
+        }
+      }
+    },
+    "薄荷": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mint"
+          }
+        }
+      }
+    },
+    "晴空": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sky"
+          }
+        }
+      }
+    },
+    "鸢尾": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iris"
+          }
+        }
+      }
+    },
+    "莓果": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berry"
+          }
+        }
+      }
+    },
+    "珊瑚": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coral"
+          }
+        }
+      }
+    },
+    "蜜橘": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tangerine"
+          }
+        }
+      }
+    },
+    "向日葵": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunflower"
+          }
+        }
+      }
+    },
+    "嫩绿": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spring green"
+          }
+        }
+      }
+    },
+    "碧海": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turquoise"
+          }
+        }
+      }
+    },
+    "湖蓝": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Azure"
+          }
+        }
+      }
+    },
+    "暖白": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warm white"
+          }
+        }
+      }
+    },
+    "云雾": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud"
+          }
+        }
+      }
+    },
+    "冰川": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glacier"
+          }
+        }
+      }
+    },
+    "雾蓝": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Misty blue"
+          }
+        }
+      }
+    },
+    "岩蓝": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slate blue"
+          }
+        }
+      }
+    },
+    "暮色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Twilight"
+          }
+        }
+      }
+    },
+    "石墨": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Graphite"
+          }
+        }
+      }
+    },
+    "墨夜": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ink"
+          }
+        }
+      }
+    },
+    "网站菜单": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Site menu"
+          }
+        }
+      }
+    },
+    "从网址栏取消固定": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpin from address bar"
+          }
+        }
+      }
+    },
+    "固定到网址栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin to address bar"
+          }
+        }
+      }
+    },
+    "已固定": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned"
+          }
+        }
+      }
+    },
+    "未固定": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpinned"
+          }
+        }
+      }
+    },
+    "添加扩展…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add extension…"
+          }
+        }
+      }
+    },
+    "添加扩展": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add extension"
+          }
+        }
+      }
+    },
+    "点按图钉，将扩展固定到网址栏。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click a pin to keep an extension in the address bar."
+          }
+        }
+      }
+    },
+    "打开网址": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开网址"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Website"
+          }
+        }
+      }
+    },
+    "欢迎使用 Suye…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to Suye…"
+          }
+        }
+      }
+    },
+    "欢迎": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome"
+          }
+        }
+      }
+    },
+    "导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import"
+          }
+        }
+      }
+    },
+    "启程": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready"
+          }
+        }
+      }
+    },
+    "把浏览，\n交还给自己。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The internet.\nAt your pace."
+          }
+        }
+      }
+    },
+    "为 Suye\n选个喜欢的颜色。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make room\nfor your style."
+          }
+        }
+      }
+    },
+    "好奇心，\n从这里出发。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow your\ncuriosity."
+          }
+        }
+      }
+    },
+    "熟悉的一切，\n一起带过来。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A fresh start.\nFamiliar places."
+          }
+        }
+      }
+    },
+    "准备好了，\n按你的节奏。 ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All set.\nFind your pace."
+          }
+        }
+      }
+    },
+    "欢迎来到 Suye。\n把空间留给网页。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to Suye.\nMake room for the web."
+          }
+        }
+      }
+    },
+    "选一个舒服的外观。\n现在看到的，就是以后陪伴你的样子。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find a look that feels like you.\nA little preview of your everyday browser."
+          }
+        }
+      }
+    },
+    "选一个顺手的搜索引擎。\n输入问题，或直接前往你想去的网站。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose where your questions begin.\nSearch for an idea, or go straight to a website."
+          }
+        }
+      }
+    },
+    "把书签与访问历史留在身边。\n你也可以先出发，之后再从设置中导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep your bookmarks and history close.\nOr start fresh and import later in Settings."
+          }
+        }
+      }
+    },
+    "标签在侧边，网页在眼前。\n拖动即可分屏，收起侧栏就能专注。 ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tabs to the side. Room for the web.\nDrag to split, or tuck the sidebar away to focus."
+          }
+        }
+      }
+    },
+    "稍后设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set up later"
+          }
+        }
+      }
+    },
+    "无需账号，资料只保存在本机。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No account. Your browsing data stays on this Mac."
+          }
+        }
+      }
+    },
+    "之后可在设置中随时更改。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can change this anytime in Settings."
+          }
+        }
+      }
+    },
+    "选择资料文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a file"
+          }
+        }
+      }
+    },
+    "书签 HTML / JSON · 历史数据库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmark HTML / JSON · History databases"
+          }
+        }
+      }
+    },
+    "仅在你选择并确认后导入，原文件保持不变。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import only what you choose and confirm. Source files stay unchanged."
+          }
+        }
+      }
+    },
+    "本机资料": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local library"
+          }
+        }
+      }
+    },
+    "偏好已保存，随时可以在设置中调整。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your preferences are saved. Fine-tune them in Settings."
+          }
+        }
+      }
+    },
+    "上一步": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        }
+      }
+    },
+    "开始设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get started"
+          }
+        }
+      }
+    },
+    "开始浏览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start browsing"
+          }
+        }
+      }
+    },
+    "下一步": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        }
+      }
+    },
+    "继续": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        }
+      }
+    },
+    "留一点空间，给自己。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A little room for yourself."
+          }
+        }
+      }
+    },
+    "新建标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New tab"
+          }
+        }
+      }
+    },
+    "前往任何地方": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go anywhere"
+          }
+        }
+      }
+    },
+    "收起侧栏，进入专注": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide the sidebar. Find focus."
+          }
+        }
+      }
+    },
+    "拖动标签到网页边缘，即可分屏。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag a tab to the edge of a page to split the view."
+          }
+        }
+      }
+    },
+    "熟悉的收藏，全新的起点。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your favorite places. A fresh perspective."
+          }
+        }
+      }
+    },
+    "一个输入框，通往整个互联网。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One search bar. A world to explore."
+          }
+        }
+      }
+    },
+    "为 Suye 选个喜欢的外观。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a look for Suye."
+          }
+        }
+      }
+    },
+    "浏览器外观预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser appearance preview"
+          }
+        }
+      }
+    },
+    "设为默认浏览器…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set as default browser…"
+          }
+        }
+      }
+    },
+    "在 macOS 系统设置中确认，也可以稍后再做。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm in macOS System Settings, or leave it for later."
+          }
+        }
+      }
+    },
+    "书签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmarks"
+          }
+        }
+      }
+    },
+    "历史记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "history entries"
+          }
+        }
+      }
+    },
+    "标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tabs"
+          }
+        }
+      }
+    },
+    "标签外观": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab appearance"
+          }
+        }
+      }
+    },
+    "打开与切换": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening & switching"
+          }
+        }
+      }
+    },
+    "分屏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split view"
+          }
+        }
+      }
+    },
+    "新标签位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New tab position"
+          }
+        }
+      }
+    },
+    "列表末尾": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End of the list"
+          }
+        }
+      }
+    },
+    "当前标签之后": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After the current tab"
+          }
+        }
+      }
+    },
+    "列表顶部": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top of the list"
+          }
+        }
+      }
+    },
+    "高级设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Advanced settings"
+          }
+        }
+      }
+    },
+    "尺寸与间距、侧栏行为及更多标签规则。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sizes, spacing, sidebar behavior, and more tab rules."
+          }
+        }
+      }
+    },
+    "尺寸与间距": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sizes & spacing"
+          }
+        }
+      }
+    },
+    "侧栏行为": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidebar behavior"
+          }
+        }
+      }
+    },
+    "打开与关闭细则": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening & closing details"
+          }
+        }
+      }
+    },
+    "切换细则": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switching details"
+          }
+        }
+      }
+    },
+    "已展开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expanded"
+          }
+        }
+      }
+    },
+    "已收起": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapsed"
+          }
+        }
+      }
+    },
+    "颜色与侧栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colors & sidebar"
+          }
+        }
+      }
+    },
+    "从浏览器导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import from a browser"
+          }
+        }
+      }
+    },
+    "资料已带过来": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your browsing, brought along"
+          }
+        }
+      }
+    },
+    "选择浏览器与个人资料，再确认要带过来的内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a browser and profile, then confirm what to bring along."
+          }
+        }
+      }
+    },
+    "你的资料已保存在 Suye，源浏览器保持不变。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your data is saved in Suye. The source browser is unchanged."
+          }
+        }
+      }
+    },
+    "重复资料会自动跳过，以上为本次新增数量。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicates are skipped. These counts show newly added records."
+          }
+        }
+      }
+    },
+    "个人资料": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profile"
+          }
+        }
+      }
+    },
+    "默认个人资料": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default profile"
+          }
+        }
+      }
+    },
+    "Arc 侧栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arc sidebar"
+          }
+        }
+      }
+    },
+    "正在查找浏览器资料…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finding browser data…"
+          }
+        }
+      }
+    },
+    "部分浏览器资料需要 macOS 授权。请在系统设置的「文件与文件夹」中允许 Suye 访问所选浏览器。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS restricted access to some browser data. In System Settings under Files & Folders, allow Suye to access the selected browser."
+          }
+        }
+      }
+    },
+    "重新查找": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan again"
+          }
+        }
+      }
+    },
+    "正在读取资料…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading your data…"
+          }
+        }
+      }
+    },
+    "选择来源后才查找资料，确认导入后才保存到 Suye。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profiles are located only after you choose a source. Data is saved to Suye only when you confirm."
+          }
+        }
+      }
+    },
+    "导入预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import preview"
+          }
+        }
+      }
+    },
+    "重新预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview again"
+          }
+        }
+      }
+    },
+    "无法读取": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable"
+          }
+        }
+      }
+    },
+    "可继续导入已成功读取的项目，失败项目不会计入完成数量。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can import the items that were read successfully. Failed items are excluded from the completion counts."
+          }
+        }
+      }
+    },
+    "所选项目中没有可导入的记录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No records were found in the selected items."
+          }
+        }
+      }
+    },
+    "从文件导入…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import from a file…"
+          }
+        }
+      }
+    },
+    "预览资料": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview data"
+          }
+        }
+      }
+    },
+    "仅导入书签与历史；密码、Cookie 和扩展需另行迁移。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imports bookmarks and history. Passwords, cookies and extensions need separate migration."
+          }
+        }
+      }
+    },
+    "请先退出源浏览器，再点击预览。Suye 不会替你关闭其他浏览器。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit the source browser, then preview again. Suye will leave your other browsers open."
+          }
+        }
+      }
+    },
+    "源资料正在变化，请退出源浏览器后重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source data changed. Quit the source browser and try again."
+          }
+        }
+      }
+    },
+    "资料文件过大，请改用导出文件分批导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is too large. Import smaller exported files instead."
+          }
+        }
+      }
+    },
+    "未找到这项资料，或 macOS 尚未允许访问。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This data was not found, or macOS has not granted access."
+          }
+        }
+      }
+    },
+    "无法读取这项资料，请检查授权或使用文件导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This data could not be read. Check access or import an exported file."
+          }
+        }
+      }
+    },
+    "从其他浏览器直接导入，或选择导出文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import directly from another browser, or choose an exported file."
+          }
+        }
+      }
+    },
+    "支持书签 HTML、Chromium JSON、Safari Bookmarks.plist 和 Firefox／Zen places.sqlite。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports bookmark HTML, Chromium JSON, Safari Bookmarks.plist and Firefox / Zen places.sqlite."
+          }
+        }
+      }
+    },
+    "也可选择 Arc Data Export.md，将链接导入书签文件夹。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Arc Data Export.md to import its links into bookmark folders."
+          }
+        }
+      }
+    },
+    "Chrome、Safari、Arc、Edge 等": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chrome, Safari, Arc, Edge and more"
+          }
+        }
+      }
+    },
+    "或从文件导入…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Or import from a file…"
+          }
+        }
+      }
+    },
+    "选择个人资料、预览后确认导入，源浏览器保持不变。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a profile, preview and confirm. Your source browser stays unchanged."
+          }
+        }
+      }
+    },
+    "雾松": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Misty pine"
+          }
+        }
+      }
+    },
+    "砂岩": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sandstone"
+          }
+        }
+      }
+    },
+    "Cannot open browser database. Check access and quit the source browser before retrying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法打开浏览器资料，请检查访问权限并退出源浏览器后重试。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot open browser database. Check access and quit the source browser before retrying."
+          }
+        }
+      }
+    },
+    "Cannot create import snapshot.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法创建导入副本。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot create import snapshot."
+          }
+        }
+      }
+    },
+    "Browser data is busy or unreadable. Quit the source browser and retry.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览器资料忙碌或无法读取，请退出源浏览器后重试。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser data is busy or unreadable. Quit the source browser and retry."
+          }
+        }
+      }
+    },
+    "This bookmarks database is not supported.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚不支持此书签数据库格式。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This bookmarks database is not supported."
+          }
+        }
+      }
+    },
+    "Cannot read Firefox or Zen bookmarks.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 Firefox 或 Zen 书签。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot read Firefox or Zen bookmarks."
+          }
+        }
+      }
+    },
+    "Bookmarks reading failed; no records were imported.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "书签读取失败，没有导入记录。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmarks reading failed; no records were imported."
+          }
+        }
+      }
+    },
+    "No supported bookmarks found. Choose an exported bookmarks HTML file or a Chromium Bookmarks JSON file.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到支持的书签，请选择正确的书签文件。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No supported bookmarks found. Choose an exported bookmarks HTML file or a Chromium Bookmarks JSON file."
+          }
+        }
+      }
+    },
+    "This history format is not supported.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚不支持此历史记录格式。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This history format is not supported."
+          }
+        }
+      }
+    },
+    "History reading failed; no records were imported.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "历史记录读取失败，没有导入记录。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History reading failed; no records were imported."
+          }
+        }
+      }
+    },
+    "Bookmark file exceeds 100 MB.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "书签文件超过 100 MB，请分批导入。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmark file exceeds 100 MB."
+          }
+        }
+      }
+    },
+    "海盐蓝": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sea blue"
+          }
+        }
+      }
+    },
+    "鼠尾草": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sage"
+          }
+        }
+      }
+    },
+    "杏桃": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apricot"
+          }
+        }
+      }
+    },
+    "暮紫": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dusk"
+          }
+        }
+      }
+    },
+    "欢迎来到\nSuye。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to\nSuye."
+          }
+        }
+      }
+    },
+    "选个喜欢的\n外观。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make it\nyours."
+          }
+        }
+      }
+    },
+    "从哪里\n开始搜索？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where will\nyou search?"
+          }
+        }
+      }
+    },
+    "带上你的\n收藏。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bring your\nfavorites."
+          }
+        }
+      }
+    },
+    "一切就绪。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You’re all set."
+          }
+        }
+      }
+    },
+    "导入书签与历史。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import bookmarks and history."
+          }
+        }
+      }
+    },
+    "更多浏览器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More browsers"
+          }
+        }
+      }
+    },
+    "已导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported"
+          }
+        }
+      }
+    },
+    "开始": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get started"
+          }
+        }
+      }
+    },
+    "跳过": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip"
+          }
+        }
+      }
+    },
+    "书签与历史": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmarks and history"
+          }
+        }
+      }
+    },
+    "未找到可导入的书签或历史。也可以从文件导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No bookmarks or history found. You can also import from a file."
+          }
+        }
+      }
+    },
+    "仅导入成功读取的项目。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only readable items will be imported."
+          }
+        }
+      }
+    },
+    "书签栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmarks Bar"
+          }
+        }
+      }
+    },
+    "其他书签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other Bookmarks"
+          }
+        }
+      }
+    },
+    "移动书签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mobile Bookmarks"
+          }
+        }
+      }
+    },
+    "未命名文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untitled Folder"
+          }
+        }
+      }
+    },
+    "所有书签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Bookmarks"
+          }
+        }
+      }
+    },
+    "搜索书签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search bookmarks"
+          }
+        }
+      }
+    },
+    "关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "返回": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        }
+      }
+    },
+    "无法读取或保存书签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load or save bookmarks"
+          }
+        }
+      }
+    },
+    "这里还没有书签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No bookmarks here yet"
+          }
+        }
+      }
+    },
+    "没有匹配的书签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching bookmarks"
+          }
+        }
+      }
+    },
+    "从浏览器导入…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import from Browser…"
+          }
+        }
+      }
+    },
+    "添加当前网页书签…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmark Current Page…"
+          }
+        }
+      }
+    },
+    "管理书签…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Bookmarks…"
+          }
+        }
+      }
+    },
+    "添加书签…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Bookmark…"
+          }
+        }
+      }
+    },
+    "新建文件夹…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Folder…"
+          }
+        }
+      }
+    },
+    "添加": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        }
+      }
+    },
+    "移动到…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to…"
+          }
+        }
+      }
+    },
+    "删除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        }
+      }
+    },
+    "删除所选书签？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete selected bookmarks?"
+          }
+        }
+      }
+    },
+    "文件夹中的书签也会删除。已打开的网页和收藏不受影响。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmarks inside selected folders will also be deleted. Open pages and Favorites are unaffected."
+          }
+        }
+      }
+    },
+    "打开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        }
+      }
+    },
+    "在后台标签页打开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Background Tab"
+          }
+        }
+      }
+    },
+    "加入收藏区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to Favorites"
+          }
+        }
+      }
+    },
+    "打开文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Folder"
+          }
+        }
+      }
+    },
+    "上移": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Up"
+          }
+        }
+      }
+    },
+    "下移": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Down"
+          }
+        }
+      }
+    },
+    "删除书签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Bookmark"
+          }
+        }
+      }
+    },
+    "编辑书签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Bookmark"
+          }
+        }
+      }
+    },
+    "编辑书签…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Bookmark…"
+          }
+        }
+      }
+    },
+    "网址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL"
+          }
+        }
+      }
+    },
+    "文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder"
+          }
+        }
+      }
+    },
+    "请输入有效的 http、https 或 file 网址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a valid http, https or file URL"
+          }
+        }
+      }
+    },
+    "请输入名称": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a name"
+          }
+        }
+      }
+    },
+    "书签位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmark Location"
+          }
+        }
+      }
+    },
+    "保存到另一个位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save to Another Location"
+          }
+        }
+      }
+    },
+    "收藏或取消收藏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add or Remove Favorite"
+          }
+        }
+      }
+    },
+    "移到收藏区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to Favorites"
+          }
+        }
+      }
+    },
+    "书签服务尚未就绪，请稍后重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmarks are not ready yet. Please try again shortly."
+          }
+        }
+      }
+    },
+    "收藏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favorites"
+          }
+        }
+      }
+    },
+    "部分资料未导入，请重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some items were not imported. Please try again."
+          }
+        }
+      }
+    },
+    "已打开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        }
+      }
+    },
+    "当前网页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current page"
+          }
+        }
+      }
+    },
+    "未打开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not open"
+          }
+        }
+      }
+    },
+    "关闭网页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close page"
+          }
+        }
+      }
+    },
+    "电光蓝": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Electric blue"
+          }
+        }
+      }
+    },
+    "鸢尾紫": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iris purple"
+          }
+        }
+      }
+    },
+    "湖水青": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lagoon teal"
+          }
+        }
+      }
+    },
+    "青柠绿": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lime green"
+          }
+        }
+      }
+    },
+    "落日橙": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunset orange"
+          }
+        }
+      }
+    },
+    "珊瑚红": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coral red"
+          }
+        }
+      }
+    },
+    "莓果紫": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berry purple"
+          }
+        }
+      }
+    },
+    "琥珀金": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Amber gold"
+          }
+        }
+      }
+    },
+    "森林绿": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forest green"
+          }
+        }
+      }
+    },
+    "侧栏主题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidebar theme"
+          }
+        }
+      }
+    },
+    "精确颜色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precise color"
+          }
+        }
+      }
+    },
+    "主题颜色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theme color"
+          }
+        }
+      }
+    },
+    "左右调整饱和度，上下调整明度。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use left and right to adjust saturation, up and down to adjust brightness."
+          }
+        }
+      }
+    },
+    "颗粒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grain"
+          }
+        }
+      }
+    },
+    "正在跟随网页主色，选色后切回自定主题。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Following the page color. Pick a color to use your own theme."
+          }
+        }
+      }
+    },
+    "仅改变侧栏和窗口边缘，系统减少透明度设置优先。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applies to the sidebar and window edges. Respects Reduce Transparency."
+          }
+        }
+      }
+    },
+    "隐藏书签图标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Bookmarks Icon"
+          }
+        }
+      }
+    },
+    "显示书签图标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Bookmarks Icon"
+          }
+        }
+      }
+    },
+    "收藏当前页面…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmark Current Page…"
+          }
+        }
+      }
+    },
+    "编辑当前页面书签…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Current Page Bookmark…"
+          }
+        }
+      }
+    },
+    "保存到长期书签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save to Bookmarks"
+          }
+        }
+      }
+    },
+    "书签浏览方式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browse Bookmarks"
+          }
+        }
+      }
+    },
+    "按文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folders"
+          }
+        }
+      }
+    },
+    "Chrome 的书签受保护，无法直接读取。请在 Chrome 的书签管理器中导出 HTML，再从文件导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chrome bookmarks are protected and cannot be read directly. Export bookmarks as HTML in Chrome, then import the file."
+          }
+        }
+      }
+    },
+    "检测到受保护的书签文件；当前只能读取部分资料。完整书签请在 Chrome 导出 HTML 后导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protected bookmark files were detected. Only readable items can be imported. For the complete collection, export HTML from Chrome and import the file."
+          }
+        }
+      }
+    },
+    "饱和度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saturation"
+          }
+        }
+      }
+    },
+    "明度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brightness"
+          }
+        }
+      }
+    },
+    "清空搜索": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear search"
+          }
+        }
+      }
+    },
+    "展开文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开文件夹"
+          }
+        }
+      }
+    },
+    "收起文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起文件夹"
+          }
+        }
+      }
+    },
+    "主题样式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theme style"
+          }
+        }
+      }
+    },
+    "纯色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solid"
+          }
+        }
+      }
+    },
+    "渐变": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gradient"
+          }
+        }
+      }
+    },
+    "起点色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start color"
+          }
+        }
+      }
+    },
+    "终点色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End color"
+          }
+        }
+      }
+    },
+    "交换颜色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swap colors"
+          }
+        }
+      }
+    },
+    "渐变方向": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gradient direction"
+          }
+        }
+      }
+    },
+    "手势": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestures"
+          }
+        }
+      }
+    },
+    "拖一下，\n就会了。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A little drag.\nA lot of room."
+          }
+        }
+      }
+    },
+    "带上书签与历史，也可以稍后在设置中导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bring your bookmarks and history. You can also import them later in Settings."
+          }
+        }
+      }
+    },
+    "选个喜欢的颜色，侧栏会即时预览。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick a color you like. See it on your sidebar right away."
+          }
+        }
+      }
+    },
+    "选择默认搜索引擎，之后随时可以更改。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose your default search engine. You can change it any time."
+          }
+        }
+      }
+    },
+    "用示例练习三个手势，随时跳过，不影响你的网页。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try three gestures with sample pages. Skip any time; your own tabs stay as they are."
+          }
+        }
+      }
+    },
+    "从其他应用打开链接时，也可以使用 Suye。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can use Suye for links opened from other apps, too."
+          }
+        }
+      }
+    },
+    "直接开始浏览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start browsing now"
+          }
+        }
+      }
+    },
+    "暂不导入，继续": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip import for now"
+          }
+        }
+      }
+    },
+    "下一项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next gesture"
+          }
+        }
+      }
+    },
+    "跳过手势引导": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip gestures"
+          }
+        }
+      }
+    },
+    "拖动分屏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to split"
+          }
+        }
+      }
+    },
+    "拖出窗口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag out a window"
+          }
+        }
+      }
+    },
+    "拖回合并": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag back to merge"
+          }
+        }
+      }
+    },
+    "按住左侧 MDN 标签，拖到网页右边缘。看到落点后松手。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the MDN tab from the left sidebar to the right edge of the page. Release when the target appears."
+          }
+        }
+      }
+    },
+    "按住左侧 MDN 标签，拖到右侧窗口外的虚线区域，再松手。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the MDN tab outside the window, into the dashed area on the right. Then release."
+          }
+        }
+      }
+    },
+    "把右侧窗口的 MDN 标签拖回左侧栏，或拖到网页右边缘形成分屏。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the MDN tab from the right window back to the left sidebar, or to the page edge to split."
+          }
+        }
+      }
+    },
+    "手势练习 · 示例网页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gesture practice · Sample pages"
+          }
+        }
+      }
+    },
+    "按住示例标签开始。也可以播放演示，或直接继续。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the sample tab to try it. Or play a demo and continue whenever you like."
+          }
+        }
+      }
+    },
+    "播放演示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play demo"
+          }
+        }
+      }
+    },
+    "松手放到这里": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release here"
+          }
+        }
+      }
+    },
+    "继续拖到虚线区域": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to the dashed area"
+          }
+        }
+      }
+    },
+    "示例": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sample"
+          }
+        }
+      }
+    },
+    "可拖动的 MDN 示例标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draggable MDN sample tab"
+          }
+        }
+      }
+    },
+    "独立窗口示意": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separate window preview"
+          }
+        }
+      }
+    },
+    "双页分屏示意": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two-page split preview"
+          }
+        }
+      }
+    },
+    "主窗口示意": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Main window preview"
+          }
+        }
+      }
+    },
+    "没有放到目标区域，示例已回到原位。再试一次。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That was outside the target. The sample is back where it started. Try again."
+          }
+        }
+      }
+    },
+    "演示完成。可以继续，也可以重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo complete. Continue, or try dragging it yourself."
+          }
+        }
+      }
+    },
+    "完成了！松手后才应用新布局。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done! The layout changes only after you release."
+          }
+        }
+      }
+    },
+    "点击添加颜色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to add a color"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击添加颜色"
+          }
+        }
+      }
+    },
+    "添加颜色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add color"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加颜色"
+          }
+        }
+      }
+    },
+    "移除颜色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove color"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除颜色"
+          }
+        }
+      }
+    },
+    "切换配色关系": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change color harmony"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换配色关系"
+          }
+        }
+      }
+    },
+    "上一组颜色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous color group"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一组颜色"
+          }
+        }
+      }
+    },
+    "下一组颜色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next color group"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一组颜色"
+          }
+        }
+      }
+    },
+    "浅色单色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light colors"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浅色单色"
+          }
+        }
+      }
+    },
+    "浅色渐变": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light gradients"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浅色渐变"
+          }
+        }
+      }
+    },
+    "深色单色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark colors"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色单色"
+          }
+        }
+      }
+    },
+    "深色渐变": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark gradients"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色渐变"
+          }
+        }
+      }
+    },
+    "黑白灰": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grayscale"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "黑白灰"
+          }
+        }
+      }
+    },
+    "应用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用"
+          }
+        }
+      }
+    },
+    "语言": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language"
+          }
+        }
+      }
+    },
+    "选择你的\n语言。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose your\nlanguage."
+          }
+        }
+      }
+    },
+    "选择 Suye 的界面语言，之后随时可以在设置中更改。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the language for Suye. You can change it later in Settings."
+          }
+        }
+      }
+    },
+    "把常用网站\n放在手边。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep your favorites\nclose by."
+          }
+        }
+      }
+    },
+    "选中后立即保存，之后可在侧栏右键移除或调整。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your choices are saved immediately. Right-click a sidebar tile to edit or remove it later."
+          }
+        }
+      }
+    },
+    "哔哩哔哩": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilibili"
+          }
+        }
+      }
+    },
+    "飞书": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feishu"
+          }
+        }
+      }
+    },
+    "知乎": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zhihu"
+          }
+        }
+      }
+    },
+    "悬停预览标签页": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "悬停预览标签页"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show tab previews on hover"
+          }
+        }
+      }
+    },
+    "鼠标停留片刻后显示网页小窗，不会切换标签或加载休眠网页。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鼠标停留片刻后显示网页小窗，不会切换标签或加载休眠网页。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hover briefly to preview a page without switching tabs or loading sleeping pages."
+          }
+        }
+      }
+    },
+    "标签页已休眠": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标签页已休眠"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab is sleeping"
+          }
+        }
+      }
+    },
+    "标签页尚未加载": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标签页尚未加载"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab has not loaded"
+          }
+        }
+      }
+    },
+    "预览暂不可用": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览暂不可用"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview unavailable"
+          }
+        }
+      }
+    },
+    "清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        }
+      }
+    },
+    "清理普通标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Unpinned Tabs"
+          }
+        }
+      }
+    },
+    "恢复上次清理的标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Last Cleared Tabs"
+          }
+        }
+      }
+    },
+    "关闭当前窗口的普通标签，可整批恢复": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close ordinary tabs in this window; restore them together later"
+          }
+        }
+      }
+    },
+    "已清理 %ld 个标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared %ld tabs"
+          }
+        }
+      }
+    },
+    "选中的网站会放在左侧栏的地址栏下方、普通标签上方。可以多选，也可以全部取消。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your websites appear in the left sidebar, below the address bar and above your tabs. Select a few, or leave them all unchecked."
+          }
+        }
+      }
+    },
+    "选中后显示在这里": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your choices appear here"
+          }
+        }
+      }
+    },
+    "选择右侧网站，在这里预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose sites on the right to preview them here"
+          }
+        }
+      }
+    },
+    "常用网站位置预览：左侧栏地址栏下方，普通标签上方。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website tiles preview: in the left sidebar, below the address bar and above your tabs."
+          }
+        }
+      }
+    },
+    "实时预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live preview"
+          }
+        }
+      }
+    },
+    "新标签与地址输入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New tabs and address input"
+          }
+        }
+      }
+    },
+    "新建标签时先输入网址或搜索，提交后创建标签；编辑当前地址时也使用此输入弹层。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a URL or search before creating a tab. The same input panel is used to edit the current address."
+          }
+        }
+      }
+    },
+    "输入弹层外观": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input panel appearance"
+          }
+        }
+      }
+    },
+    "预览网页链接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview webpage links"
+          }
+        }
+      }
+    },
+    "在当前网页上方打开链接浮窗，关闭后继续原来的浏览；也可转为标签或加入分屏。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open a link in a floating webpage preview. Close it to continue browsing, or move it to a tab or split view."
+          }
+        }
+      }
+    },
+    "启用链接预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable link previews"
+          }
+        }
+      }
+    },
+    "按住修饰键点击网页链接，或从链接右键菜单打开预览。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold the modifier key while clicking a link, or preview it from the link’s context menu."
+          }
+        }
+      }
+    },
+    "浮窗外观": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview window appearance"
+          }
+        }
+      }
+    },
+    "恢复输入弹层默认外观": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore input panel appearance"
+          }
+        }
+      }
+    },
+    "恢复预览浮窗默认外观": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore preview window appearance"
+          }
+        }
+      }
+    },
+    "调整输入弹层的大小、位置、背景与透明度。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjust the input panel’s size, position, background and opacity."
+          }
+        }
+      }
+    },
+    "前往标签设置…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open tab settings…"
+          }
+        }
+      }
+    },
+    "网站设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website settings"
+          }
+        }
+      }
+    },
+    "网站权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website permissions"
+          }
+        }
+      }
+    },
+    "摄像头": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera"
+          }
+        }
+      }
+    },
+    "麦克风": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microphone"
+          }
+        }
+      }
+    },
+    "位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location"
+          }
+        }
+      }
+    },
+    "通知": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications"
+          }
+        }
+      }
+    },
+    "读取剪贴板": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read clipboard"
+          }
+        }
+      }
+    },
+    "弹出窗口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pop-up windows"
+          }
+        }
+      }
+    },
+    "先询问": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask first"
+          }
+        }
+      }
+    },
+    "阻止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Block"
+          }
+        }
+      }
+    },
+    "允许": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow"
+          }
+        }
+      }
+    },
+    "网站默认先询问。允许或阻止后会记住选择；系统权限仍由 macOS 管理。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websites ask before accessing features. Saved choices can be changed here; macOS controls system permissions."
+          }
+        }
+      }
+    },
+    "摄像头、麦克风等仅支持顶层网站请求；屏幕共享和跨来源嵌入仍需另行支持。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permission prompts currently support top-level websites. Screen sharing and cross-origin embeds need separate support."
+          }
+        }
+      }
+    },
+    "阻止第三方 Cookie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Block third-party cookies"
+          }
+        }
+      }
+    },
+    "部分嵌入式登录或网站功能可能需要第三方 Cookie。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some embedded sign-in flows or website features may need third-party cookies."
+          }
+        }
+      }
+    },
+    "按网站管理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage individual websites"
+          }
+        }
+      }
+    },
+    "选择最近访问的网站，或输入完整网址。权限按协议、域名和端口分别保存。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a recently visited website or enter its full URL. Permissions are saved separately for each scheme, host and port."
+          }
+        }
+      }
+    },
+    "网站网址，例如 https://example.com": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website URL, such as https://example.com"
+          }
+        }
+      }
+    },
+    "最近网站": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent websites"
+          }
+        }
+      }
+    },
+    "使用默认设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use default settings"
+          }
+        }
+      }
+    },
+    "重置此网站权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset website permissions"
+          }
+        }
+      }
+    },
+    "清除此网站数据…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear website data…"
+          }
+        }
+      }
+    },
+    "请输入包含 http:// 或 https:// 的完整网址。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a full URL beginning with http:// or https://."
+          }
+        }
+      }
+    },
+    "已记住的权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved permissions"
+          }
+        }
+      }
+    },
+    "清除此网站数据？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear this website’s data?"
+          }
+        }
+      }
+    },
+    "将删除此来源的本地存储、数据库、离线缓存和网络缓存。Cookie 会按同一主域名清理，其他子域名也可能退出登录。现有网页不会自动刷新，也可能重新写入数据。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This removes local storage, databases, offline caches and network cache for this origin. Cookies are cleared for the whole registrable domain, so related subdomains may also sign out. Open pages stay loaded and may write data again."
+          }
+        }
+      }
+    },
+    "已清除此网站数据": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website data cleared"
+          }
+        }
+      }
+    },
+    "清理未完成，请重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not finish clearing data. Try again"
+          }
+        }
+      }
+    },
+    "网站语言": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website languages"
+          }
+        }
+      }
+    },
+    "按顺序向网站提供语言偏好；网站是否采用由其自身决定。下次加载生效，不改变浏览器界面语言。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websites receive these languages in order of preference and decide which to use. Changes apply on the next page load and do not change the browser’s interface language."
+          }
+        }
+      }
+    },
+    "添加网站语言": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add website language"
+          }
+        }
+      }
+    },
+    "使用系统语言顺序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use system language order"
+          }
+        }
+      }
+    },
+    "网站外观": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website appearance"
+          }
+        }
+      }
+    },
+    "向支持的网站提供明暗偏好，不强制改写网页颜色。与浏览器界面主题分别设置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set a color preference for websites that support it. This does not force page colors and is separate from the browser’s theme."
+          }
+        }
+      }
+    },
+    "网站配色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website color scheme"
+          }
+        }
+      }
+    },
+    "记录访问历史": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record browsing history"
+          }
+        }
+      }
+    },
+    "关闭后不再添加访问记录；已有历史保留。会话恢复与 Cookie 仍独立保存。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop adding visits when disabled. Existing history, session recovery and cookies are kept separately."
+          }
+        }
+      }
+    },
+    "选择时间范围及历史、Cookie、网站存储或网络缓存。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a time range and clear history, cookies, website storage or network cache."
+          }
+        }
+      }
+    },
+    "时间范围": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time range"
+          }
+        }
+      }
+    },
+    "最近一小时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last hour"
+          }
+        }
+      }
+    },
+    "最近一天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last day"
+          }
+        }
+      }
+    },
+    "最近七天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last seven days"
+          }
+        }
+      }
+    },
+    "最近四周": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last four weeks"
+          }
+        }
+      }
+    },
+    "所有时间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All time"
+          }
+        }
+      }
+    },
+    "此操作无法撤销，现有标签会保留。打开的网页可能重新写入网站数据。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This cannot be undone. Open tabs remain loaded and may write website data again."
+          }
+        }
+      }
+    },
+    "网站存储与离线数据": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website storage and offline data"
+          }
+        }
+      }
+    },
+    "同时移除全部误关恢复记录、清理恢复批次与最近搜索。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also removes all closed-tab recovery, cleared-tab recovery batches and recent searches."
+          }
+        }
+      }
+    },
+    "包含本地存储、IndexedDB、离线缓存、文件系统与 Service Worker；按浏览器记录的修改时间处理，可能清除此来源较早保存的数据。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Includes local storage, IndexedDB, offline caches, file systems and service workers. Removal uses the browser’s modification times and may also remove older data from the same origin."
+          }
+        }
+      }
+    },
+    "部分清理未完成，本地历史保存失败。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some data was cleared, but local history could not be saved."
+          }
+        }
+      }
+    },
+    "启动时恢复常驻标签的固定网址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore pinned URLs on startup"
+          }
+        }
+      }
+    },
+    "只在恢复会话时重置，切换标签时的行为独立设置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset URLs only when restoring a session. Switching to a pinned tab has its own setting."
+          }
+        }
+      }
+    },
+    "搜索设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search settings"
+          }
+        }
+      }
+    },
+    "没有找到设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No settings found"
+          }
+        }
+      }
+    },
+    "部分网站设置未能应用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some website settings could not be applied"
+          }
+        }
+      }
+    },
+    "允许此网站使用以下功能？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow this website to use these features?"
+          }
+        }
+      }
+    },
+    "记住的选择可在“网站设置”中更改。系统权限仍由 macOS 确认。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change saved choices in Website settings. macOS still controls system permission."
+          }
+        }
+      }
+    },
+    "暂不允许": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        }
+      }
+    },
+    "允许并记住": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow and remember"
+          }
+        }
+      }
+    },
+    "阻止并记住": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Block and remember"
+          }
+        }
+      }
+    },
+    "Cookie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cookies"
+          }
+        }
+      }
+    },
+    "管理…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage…"
+          }
+        }
+      }
+    },
+    "网站默认先询问。允许或阻止后会记住选择；系统权限仍由 macOS 管理。更改权限后可重新加载网站以完全应用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websites ask before accessing features. You can change saved choices here; macOS controls system permissions. Reload the website to fully apply permission changes."
+          }
+        }
+      }
+    },
+    "去重": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deduplicate"
+          }
+        }
+      }
+    },
+    "去重标签页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deduplicate Tabs"
+          }
+        }
+      }
+    },
+    "恢复上次去重关闭的标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Last Deduplicated Tabs"
+          }
+        }
+      }
+    },
+    "没有重复标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No duplicate tabs"
+          }
+        }
+      }
+    },
+    "未关闭重复标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No duplicate tabs closed"
+          }
+        }
+      }
+    },
+    "已关闭 %ld 个重复标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closed %ld duplicate tabs"
+          }
+        }
+      }
+    },
+    "关闭当前窗口网址完全相同的普通标签，保留当前页或最近使用的一份；跳过常驻、收藏和分屏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close ordinary tabs with identical full URLs in this window, keeping the current or most recently used copy. Skip resident, favorite and split tabs."
+          }
+        }
+      }
+    },
+    "Suye": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suye"
+          }
+        }
+      }
+    },
+    "Suye 扩展": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suye Extensions"
+          }
+        }
+      }
+    },
+    "无痕窗口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Window"
+          }
+        }
+      }
+    },
+    "新建无痕窗口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Private Window"
+          }
+        }
+      }
+    },
+    "此选择不会保存到常规浏览资料。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This choice will not be saved to your regular browsing data."
+          }
+        }
+      }
+    },
+    "仅本次允许": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow This Time"
+          }
+        }
+      }
+    },
+    "支持 Arc Data Export.md 和 StorableSidebar.json。Arc 目录会保存到书签。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports Arc Data Export.md and StorableSidebar.json. Arc folders are saved in Bookmarks."
+          }
+        }
+      }
+    },
+    "同时恢复 Arc 侧栏标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also restore Arc sidebar tabs"
+          }
+        }
+      }
+    },
+    "固定标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned Tabs"
+          }
+        }
+      }
+    },
+    "打开的标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Tabs"
+          }
+        }
+      }
+    }
+  }
+}

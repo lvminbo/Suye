@@ -1,0 +1,151 @@
+import Foundation
+
+@main
+enum ThemeTests {
+    static func main() throws {
+        precondition(ThemePreset.pages.map(\.count) == [8,8,8,8,9])
+        precondition(ThemePreset.pages[0].map { $0.swatches[0] } == ["F4EFDF","F0B8CD","E9C3E3","DA7682","EB8570","DCCE7F","5BECAD","919BB5"])
+        precondition(ThemePreset.pages[2].map { $0.swatches[0] } == ["5D566A","997096","956066","9C6645","517B6C","576E75","836D5F","447464"])
+        for (page, presets) in ThemePreset.pages.enumerated() {
+            for preset in presets {
+                let points = preset.points
+                precondition(points.count == (page == 1 || page == 3 ? 3 : 1))
+                precondition(points.allSatisfy(\.isValid))
+                var appearance = SidebarAppearance()
+                appearance.setThemePoints(points, harmony: "analogous")
+                appearance.opacity = 0.3; appearance.grain = 0.9375
+                let restored = try JSONDecoder().decode(SidebarAppearance.self, from: JSONEncoder().encode(appearance))
+                precondition(restored == appearance && restored.resolvedThemePoints == points)
+                appearance.followPage = true
+                precondition(!appearance.usesGradient && appearance.resolvedThemePoints == points)
+            }
+        }
+        print("PASS: 41 Zen presets, five pages, point counts, persistence and page-follow override")
+        var legacy = try JSONDecoder().decode(SidebarAppearance.self, from: Data(#"{"colorHex":"123456","opacity":0.4,"grain":0.2,"followPage":false,"gradientEnabled":true,"gradientColorHex":"ED7181","gradientAngle":270}"#.utf8))
+        precondition(legacy.themePoints == nil && legacy.resolvedThemePoints.map(\.hex) == ["123456","ED7181"])
+        precondition(legacy.safeGradientAngle == 270)
+        for hex in ["000000", "FFFFFF", "808080", "F4F1EA", "8F9E91"] {
+            let point = ThemeColorPoint(hex: hex)
+            precondition(point.isValid && point.hex == hex, "Legacy grayscale and neutral colors must retain valid editable positions")
+        }
+        legacy.setThemePoints(legacy.resolvedThemePoints)
+        precondition(legacy.resolvedThemePoints.map(\.hex) == ["123456","ED7181"])
+        legacy.setThemePoints([])
+        let neutral = try JSONDecoder().decode(SidebarAppearance.self, from: JSONEncoder().encode(legacy))
+        precondition(neutral.themePoints == [] && !neutral.usesGradient)
+        print("PASS: legacy two-color migration preserves exact RGB; zero-point neutral theme persists")
+        let primary = ThemeColorPoint(x: 0.75, y: 0.5, mode: "explicit", lightness: 0.6)
+        for (algorithm, count) in [("complementary",2),("singleAnalogous",2),("splitComplementary",3),("analogous",3),("triadic",3)] {
+            let points = ThemeColorMath.harmonized(Array(repeating: primary, count: count), algorithm: algorithm)
+            precondition(points.first == primary && points.allSatisfy(\.isValid))
+            for point in points { precondition(abs(hypot(point.x - 0.5, point.y - 0.5) - 0.25) < 0.000001) }
+        }
+        let complement = ThemeColorMath.harmonized([primary, primary], algorithm: "complementary")
+        precondition(abs(complement[1].x - 0.25) < 0.000001 && abs(complement[1].y - 0.5) < 0.000001)
+        var point = primary
+        point.move(x: 100, y: -100)
+        precondition(point.isValid && abs(hypot(point.x-0.5, point.y-0.5) - 0.5) < 0.000001)
+        let before = point; point.move(x: .nan, y: .infinity); precondition(point == before)
+        var appearance = SidebarAppearance()
+        appearance.setThemePoints(Array(repeating: primary, count: 5)); precondition(appearance.resolvedThemePoints.count == 3)
+        var invalid = primary; invalid.hex = "invalid"
+        appearance.setThemePoints([invalid]); precondition(appearance.resolvedThemePoints.isEmpty)
+        let grays = ThemePreset.pages[4].map { ThemeColorMath.hsl($0.points[0].hex) }
+        precondition(grays.allSatisfy { $0.s == 0 } && grays.last!.l == 0)
+        precondition(zip(grays, grays.dropFirst()).allSatisfy { $0.l >= $1.l })
+        print("PASS: five harmony relationships, bounded pointer input, invalid colors, three-point cap and grayscale")
+
+        try verifySidebarTransparency()
+        verifyThemeContrast()
+    }
+
+    private static func verifySidebarTransparency() throws {
+        var appearance = SidebarAppearance()
+        appearance.opacity = 0.8
+        let legacy = try JSONDecoder().decode(SidebarAppearance.self, from: JSONEncoder().encode(appearance))
+        precondition(abs(legacy.backgroundTransparency - 0.2) < 0.000001)
+        for transparency in [SidebarAppearance.editableTransparency.lowerBound, 0.35, SidebarAppearance.editableTransparency.upperBound] {
+            appearance.backgroundTransparency = transparency
+            let palette = SidebarPalette(appearance: appearance, pageColor: nil, systemDark: true, opaque: false)
+            let reduced = SidebarPalette(appearance: appearance, pageColor: nil, systemDark: true, opaque: true)
+            precondition(abs(palette.fillOpacity - (1 - transparency)) < 0.000001 && reduced.fillOpacity == 1)
+        }
+        print("PASS: sidebar transparency endpoints, legacy opacity storage and reduced transparency")
+    }
+
+    private static func checkText(_ text: ThemeTextPalette, on background: ThemeRGB) {
+        precondition(text.primary.contrast(against: background) >= 4.49999)
+        precondition(text.secondary.contrast(against: background) >= 4.49999)
+    }
+
+    private static func verifyThemeContrast() {
+        for hex in ["000000", "757575", "808080", "FFFFFF", "FFED00", "FF007F", "005B4B"] {
+            let color = ThemeRGB(hex: hex)!
+            for opacity in [0.4, 0.8, 0.98, 1.0] {
+                let surface = FloatingThemeSurface(color: color, requestedOpacity: opacity)
+                precondition(surface.opacity >= opacity && surface.opacity <= 1)
+                for underlay in [ThemeRGB.black, .white] {
+                    checkText(surface.text, on: underlay.mixed(with: color, amount: surface.opacity))
+                    checkText(surface.text, on: underlay.mixedInLinearLight(with: color, amount: surface.opacity))
+                }
+            }
+        }
+        let gray = ThemeRGB(hex: "808080")!
+        let grayPanel = FloatingThemeSurface(color: gray, requestedOpacity: 0.4)
+        precondition(grayPanel.opacity > 0.4 && !grayPanel.text.usesLightText)
+        precondition(ThemeTextPalette(background: gray).primary.contrast(against: gray) > 5.3)
+
+        let stressPoints = [["757575"], ["101010", "F9F2E8"], ["192645", "FFE170", "0AE550"], []]
+        let pointSets = ThemePreset.pages.flatMap { $0 }.map(\.points)
+            + stressPoints.map { $0.map { ThemeColorPoint(hex: $0) } }
+        for points in pointSets {
+            var appearance = SidebarAppearance()
+            appearance.setThemePoints(points)
+            appearance.grain = 0.9375
+            for opacity in [0.3, 0.65, 0.8, 1.0] {
+                appearance.opacity = opacity
+                for dark in [false, true] {
+                    verifySidebar(appearance, systemDark: dark, opaque: false)
+                    verifySidebar(appearance, systemDark: dark, opaque: true)
+                }
+            }
+        }
+        var webpage = SidebarAppearance()
+        webpage.followPage = true
+        for color in ["000000", "8F9E91", "FFFFFF"] {
+            verifySidebar(webpage, pageColor: color, systemDark: false, opaque: false)
+            verifySidebar(webpage, pageColor: color, systemDark: true, opaque: true)
+        }
+        verifySidebar(SidebarAppearance(), systemDark: true, opaque: false)
+        print("PASS: sidebar, selected rows, empty state and floating-panel text contrast across custom, gradient, low-opacity and webpage-following themes")
+    }
+
+    private static func verifySidebar(_ appearance: SidebarAppearance, pageColor: String? = nil, systemDark: Bool, opaque: Bool) {
+        let palette = SidebarPalette(appearance: appearance, pageColor: pageColor, systemDark: systemDark, opaque: opaque)
+        checkText(palette.selectionText, on: palette.selection)
+        let swatches = palette.colors.isEmpty ? [palette.base] : palette.colors
+        let mayFade = palette.usesThemePoints ? swatches.count != 1 : !appearance.usesGradient
+        let minimum = palette.usesThemePoints ? 0 : palette.trailingOpacity
+        let opacities = mayFade ? [minimum, 1] : [1]
+        for linear in [false, true] {
+            func blend(_ base: ThemeRGB, _ color: ThemeRGB, _ opacity: Double) -> ThemeRGB {
+                linear ? base.mixedInLinearLight(with: color, amount: opacity) : base.mixed(with: color, amount: opacity)
+            }
+            for endpoint in [ThemeRGB.black, .white] {
+                let material = blend(palette.base, endpoint, opaque ? 0 : SidebarPalette.materialOpacity)
+                for swatch in swatches {
+                    for opacity in opacities {
+                        let theme = blend(palette.base, swatch, opacity)
+                        let colored = blend(material, theme, palette.fillOpacity)
+                        let textured = blend(colored, endpoint, appearance.safeGrain * 0.35)
+                        let background = blend(textured, palette.shade, palette.shadeOpacity)
+                        checkText(palette.text, on: background)
+                        checkText(palette.text, on: blend(background, palette.text.primary, SidebarPalette.controlTint))
+                        let empty = blend(background, .white, 0.08)
+                        checkText(palette.emptyText, on: blend(empty, palette.emptyText.primary, 0.045))
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><meta name="theme-color" content="#ff0000"><title>标签配色验收</title>
+<style>html,body{margin:0;min-height:100%;background:#1d3557;color:white;font:20px system-ui}body{padding:40px;box-sizing:border-box;min-height:100vh}button,input{font:inherit;margin:8px;padding:10px;border-radius:8px}input{display:block}</style>
+<h1>标签配色验收</h1><p>网页背景与标签一致；红色 theme-color 不应覆盖真实背景。</p>
+<button onclick="document.documentElement.style.background=document.body.style.background='#f4d35e';document.body.style.color='#111'">切换金色背景</button>
+<button onclick="document.documentElement.style.background=document.body.style.background='#17211c';document.body.style.color='white'">切换深色背景</button>
+<button onclick="this.textContent='计数 '+(++window.count)" id="counter">计数 0</button>
+<input placeholder="拖动后保留此内容" aria-label="拖动后保留此内容"><script>window.count=0;</script>

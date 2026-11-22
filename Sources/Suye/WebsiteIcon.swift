@@ -1,0 +1,139 @@
+import SwiftUI
+import CryptoKit
+
+// Shared by resident tiles, bookmark rows and URL suggestions. Only visible views request icons;
+// requests go directly to the website, without a third-party favicon service.
+@MainActor final class WebsiteIconCache {
+    final class Entry: ObservableObject {
+        @Published var image: NSImage?
+        var loading = false
+        var attempted: Date?
+    }
+    static let shared = WebsiteIconCache(directory: LocalFiles.directory.appendingPathComponent("WebsiteIcons", isDirectory: true))
+    private let directory: URL
+    private let fetch: (URL) async -> Data?
+    private var entries: [URL: Entry] = [:]
+    private var pending: [(URL, Entry)] = []
+    private var active = 0
+    private let io = DispatchQueue(label: "app.suye.website-icons", qos: .utility)
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 12
+        return URLSession(configuration: config)
+    }()
+
+    init(directory: URL, fetch: ((URL) async -> Data?)? = nil) {
+        self.directory = directory
+        self.fetch = fetch ?? Self.download
+    }
+    static func origin(for address: String?) -> URL? {
+        guard let address, var parts = URLComponents(string: address),
+              let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = parts.host, !host.isEmpty else { return nil }
+        parts.scheme = scheme; parts.host = host.lowercased()
+        parts.user = nil; parts.password = nil; parts.path = ""; parts.query = nil; parts.fragment = nil
+        if parts.port == (scheme == "https" ? 443 : 80) { parts.port = nil }
+        return parts.url
+    }
+    func entry(for address: String?) -> Entry {
+        guard let origin = Self.origin(for: address) else { return Entry() }
+        if let entry = entries[origin] { return entry }
+        let entry = Entry(); entries[origin] = entry; return entry
+    }
+    func load(_ address: String?) {
+        guard let origin = Self.origin(for: address) else { return }
+        let entry = entry(for: address)
+        guard entry.image == nil, !entry.loading,
+              entry.attempted.map({ Date().timeIntervalSince($0) > 1800 }) ?? true else { return }
+        entry.loading = true; pending.append((origin, entry)); drain()
+    }
+    // Chromium supplies the actual declared favicon, including nonstandard paths.
+    // Prefer it to the conventional /favicon.ico fallback, and reuse it on restart.
+    func remember(_ image: NSImage, for address: String) {
+        guard let origin = Self.origin(for: address), let data = Self.png(image) else { return }
+        entry(for: address).image = NSImage(data: data)
+        persist(data, for: origin)
+    }
+    private func drain() {
+        while active < 4, !pending.isEmpty {
+            let (origin, entry) = pending.removeFirst(); active += 1
+            Task {
+                defer { entry.loading = false; entry.attempted = Date(); active -= 1; drain() }
+                let file = file(for: origin)
+                let cached: Data? = await withCheckedContinuation { continuation in
+                    io.async {
+                        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+                        let fresh = (attributes?[.modificationDate] as? Date).map { Date().timeIntervalSince($0) < 7 * 86400 } ?? false
+                        continuation.resume(returning: fresh ? try? Data(contentsOf: file) : nil)
+                    }
+                }
+                if let cached, let image = NSImage(data: cached) {
+                    if entry.image == nil { entry.image = image }
+                    return
+                }
+                guard entry.image == nil,
+                      let data = await fetch(origin.appendingPathComponent("favicon.ico")),
+                      data.count <= 1024 * 1024, let image = NSImage(data: data), let png = Self.png(image),
+                      entry.image == nil else { return }
+                entry.image = NSImage(data: png); persist(png, for: origin)
+            }
+        }
+    }
+    private func file(for origin: URL) -> URL {
+        let key = SHA256.hash(data: Data(origin.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+        return directory.appendingPathComponent(key + ".png")
+    }
+    private func persist(_ data: Data, for origin: URL) {
+        let file = file(for: origin), directory = directory
+        io.async {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try? data.write(to: file, options: .atomic)
+        }
+    }
+    private static func png(_ image: NSImage) -> Data? {
+        guard image.size.width > 0, image.size.height > 0 else { return nil }
+        let side: CGFloat = 32
+        let thumbnail = NSImage(size: NSSize(width: side, height: side))
+        thumbnail.lockFocus()
+        let scale = min(side / image.size.width, side / image.size.height)
+        let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+        image.draw(in: NSRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height))
+        thumbnail.unlockFocus()
+        guard let tiff = thumbnail.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+        return bitmap.representation(using: .png, properties: [:])
+    }
+    private static func download(_ url: URL) async -> Data? {
+        // Download to a temporary file so a large response is never held in memory.
+        guard let (file, response) = try? await session.download(from: url) else { return nil }
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let response = response as? HTTPURLResponse, response.statusCode == 200,
+              let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, size <= 1024 * 1024 else { return nil }
+        return try? Data(contentsOf: file)
+    }
+}
+
+@MainActor struct WebsiteIcon: View {
+    let url: String?
+    var size: CGFloat = 15
+    var body: some View {
+        WebsiteIconImage(entry: WebsiteIconCache.shared.entry(for: url), size: size)
+            .onAppear { WebsiteIconCache.shared.load(url) }
+            .onChange(of: url) { _, _ in WebsiteIconCache.shared.load(url) }
+            .accessibilityHidden(true)
+    }
+}
+
+private struct WebsiteIconImage: View {
+    @ObservedObject var entry: WebsiteIconCache.Entry
+    let size: CGFloat
+    var body: some View {
+        Group {
+            if let image = entry.image { Image(nsImage: image).renderingMode(.original).resizable().scaledToFit() }
+            else { Image(systemName: "globe").resizable().scaledToFit().foregroundStyle(.secondary) }
+        }.frame(width: size, height: size)
+    }
+}

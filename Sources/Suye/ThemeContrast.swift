@@ -1,0 +1,230 @@
+import Foundation
+
+struct ThemeRGB: Equatable {
+    let red: Double
+    let green: Double
+    let blue: Double
+
+    init(_ red: Double, _ green: Double, _ blue: Double) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+    }
+
+    init(gray: Double) { self.init(gray, gray, gray) }
+
+    init?(hex: String?) {
+        guard let hex, let (red, green, blue) = BrowserColor.rgb(hex) else { return nil }
+        self.init(red, green, blue)
+    }
+
+    static let black = ThemeRGB(gray: 0)
+    static let white = ThemeRGB(gray: 1)
+
+    private static func linear(_ channel: Double) -> Double {
+        channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+    }
+
+    static func gray(luminance: Double) -> ThemeRGB {
+        ThemeRGB(gray: encoded(luminance))
+    }
+
+    private static func encoded(_ channel: Double) -> Double {
+        channel <= 0.0031308 ? 12.92 * channel : 1.055 * pow(channel, 1 / 2.4) - 0.055
+    }
+
+    var luminance: Double { 0.2126 * Self.linear(red) + 0.7152 * Self.linear(green) + 0.0722 * Self.linear(blue) }
+
+    func mixed(with color: ThemeRGB, amount: Double) -> ThemeRGB {
+        ThemeRGB(red + (color.red - red) * amount, green + (color.green - green) * amount, blue + (color.blue - blue) * amount)
+    }
+
+    func mixedInLinearLight(with color: ThemeRGB, amount: Double) -> ThemeRGB {
+        func blend(_ from: Double, _ to: Double) -> Double {
+            Self.encoded(Self.linear(from) * (1 - amount) + Self.linear(to) * amount)
+        }
+        return ThemeRGB(blend(red, color.red), blend(green, color.green), blend(blue, color.blue))
+    }
+
+    func contrast(against other: ThemeRGB) -> Double {
+        (max(luminance, other.luminance) + 0.05) / (min(luminance, other.luminance) + 0.05)
+    }
+}
+
+struct ThemeTextPalette {
+    static let minimum = 4.5
+    static let whiteTextLimit = 1.05 / minimum - 0.05
+    static let blackTextLimit = 0.05 * minimum - 0.05
+
+    let usesLightText: Bool
+    let primary: ThemeRGB
+    let secondary: ThemeRGB
+
+    init(background: ThemeRGB) {
+        let light = ThemeRGB.white.contrast(against: background) >= ThemeRGB.black.contrast(against: background)
+        self.init(lightText: light, leastFavorableLuminance: background.luminance)
+    }
+
+    init(lightText: Bool, leastFavorableLuminance: Double) {
+        usesLightText = lightText
+        primary = lightText ? .white : .black
+        let limit = lightText
+            ? Self.minimum * (leastFavorableLuminance + 0.05) - 0.05
+            : (leastFavorableLuminance + 0.05) / Self.minimum - 0.05
+        let muted = lightText ? max(0.63, min(1, limit)) : min(0.15, max(0, limit))
+        secondary = ThemeRGB.gray(luminance: muted)
+    }
+}
+
+struct ThemeColorRange {
+    let darkest: ThemeRGB
+    let brightest: ThemeRGB
+
+    init(_ colors: [ThemeRGB]) {
+        // The channel bounds also cover intermediate colors in a gradient.
+        darkest = ThemeRGB(colors.map(\.red).min() ?? 0, colors.map(\.green).min() ?? 0, colors.map(\.blue).min() ?? 0)
+        brightest = ThemeRGB(colors.map(\.red).max() ?? 1, colors.map(\.green).max() ?? 1, colors.map(\.blue).max() ?? 1)
+    }
+
+    private init(darkest: ThemeRGB, brightest: ThemeRGB) {
+        self.darkest = darkest
+        self.brightest = brightest
+    }
+
+    func overlay(_ fill: ThemeColorRange, opacity: Double) -> ThemeColorRange {
+        // Reserve room for both sRGB and linear-light compositing.
+        ThemeColorRange(darkest: darkest.mixed(with: fill.darkest, amount: opacity),
+                        brightest: brightest.mixedInLinearLight(with: fill.brightest, amount: opacity))
+    }
+
+    func including(_ other: ThemeColorRange) -> ThemeColorRange {
+        ThemeColorRange([darkest, brightest, other.darkest, other.brightest])
+    }
+
+    func worstLuminance(lightText: Bool) -> Double {
+        (lightText ? brightest : darkest).luminance
+    }
+
+    static let any = ThemeColorRange([.black, .white])
+}
+
+func minimumThemeOpacity(from requested: Double, meetsContrast: (Double) -> Bool) -> Double {
+    if meetsContrast(requested) { return requested }
+    var lower = requested
+    var upper = 1.0
+    for _ in 0..<12 {
+        let middle = (lower + upper) / 2
+        if meetsContrast(middle) { upper = middle } else { lower = middle }
+    }
+    return upper
+}
+
+struct FloatingThemeSurface {
+    let opacity: Double
+    let text: ThemeTextPalette
+
+    init(color: ThemeRGB, requestedOpacity: Double) {
+        let lightText = ThemeTextPalette(background: color).usesLightText
+        let fill = ThemeColorRange([color])
+        func worst(_ alpha: Double) -> Double {
+            ThemeColorRange.any.overlay(fill, opacity: alpha).worstLuminance(lightText: lightText)
+        }
+        opacity = minimumThemeOpacity(from: requestedOpacity) { alpha in
+            lightText ? worst(alpha) <= ThemeTextPalette.whiteTextLimit : worst(alpha) >= ThemeTextPalette.blackTextLimit
+        }
+        text = ThemeTextPalette(lightText: lightText, leastFavorableLuminance: worst(opacity))
+    }
+}
+
+struct SidebarPalette {
+    static let materialOpacity = 0.65
+    static let controlTint = 0.09
+
+    let colors: [ThemeRGB]
+    let accent: ThemeRGB
+    let base: ThemeRGB
+    let shade: ThemeRGB
+    let shadeOpacity: Double
+    let text: ThemeTextPalette
+    let emptyText: ThemeTextPalette
+    let selection: ThemeRGB
+    let selectionText: ThemeTextPalette
+    let fillOpacity: Double
+    let trailingOpacity: Double
+    let usesThemePoints: Bool
+
+    init(appearance: SidebarAppearance, pageColor: String?, systemDark: Bool, opaque: Bool) {
+        let themePoints = appearance.themePoints != nil && !appearance.followPage
+        usesThemePoints = themePoints
+        let points = appearance.resolvedThemePoints.compactMap { ThemeRGB(hex: $0.hex) }
+        let primary = ThemeRGB(hex: appearance.followPage ? pageColor ?? appearance.colorHex : appearance.colorHex)
+            ?? ThemeRGB(0.56, 0.62, 0.57)
+        let gradient = ThemeRGB(hex: appearance.resolvedGradientColorHex) ?? primary
+        let pureBlack = !appearance.followPage && (themePoints
+            ? !points.isEmpty && points.allSatisfy { $0 == .black }
+            : primary == .black && (!appearance.usesGradient || gradient == .black))
+        let darkNeutral = ThemeRGB(0.14, 0.15, 0.135)
+        let neutral = systemDark || pureBlack ? darkNeutral : ThemeRGB(0.956, 0.953, 0.933)
+        base = neutral
+
+        func darkStrength(_ color: ThemeRGB) -> Double {
+            systemDark ? min(1, max(0, (0.5 - max(color.red, color.green, color.blue)) / 0.25)) : 0
+        }
+        func tint(_ color: ThemeRGB) -> ThemeRGB {
+            if pureBlack { return .black }
+            let manual = !appearance.followPage
+            let strength = systemDark ? max(manual ? 0.55 : 0.32, 0.32 + 0.68 * darkStrength(color)) : manual ? 0.55 : 0.30
+            let mixed = neutral.mixed(with: color, amount: strength)
+            guard systemDark, manual, mixed.luminance > 0.12 else { return mixed }
+            let shift = 1 - minimumThemeOpacity(from: 0) { mixed.mixed(with: neutral, amount: $0).luminance <= 0.12 }
+            return neutral.mixed(with: mixed, amount: shift)
+        }
+
+        let swatches = themePoints ? points : (appearance.usesGradient ? [tint(primary), tint(gradient)] : [tint(primary)])
+        colors = swatches
+        accent = (themePoints ? points.first : primary) ?? neutral
+        let alpha = opaque ? 1 : appearance.safeOpacity
+        fillOpacity = alpha
+        let trailing = pureBlack ? 1 : systemDark ? 0.87 + 0.13 * darkStrength(primary) : 0.7
+        trailingOpacity = trailing
+
+        let average = swatches.enumerated().reduce(neutral) { color, item in
+            color.mixed(with: item.element, amount: 1 / Double(item.offset + 1))
+        }
+        let sample = neutral.mixed(with: average, amount: alpha)
+        let lightText = pureBlack || ThemeTextPalette(background: sample).usesLightText
+        let ink: ThemeRGB = lightText ? .white : .black
+        let contrastFill: ThemeRGB = lightText ? darkNeutral : .white
+        shade = contrastFill
+
+        let neutralRange = ThemeColorRange([neutral])
+        var themeRange = neutralRange
+        if !swatches.isEmpty {
+            let fill = ThemeColorRange(swatches)
+            let minimumFill = themePoints ? (swatches.count > 1 ? 0 : 1) : (appearance.usesGradient ? 1 : trailing)
+            themeRange = fill.including(neutralRange.overlay(fill, opacity: minimumFill))
+        }
+        let materialRange = neutralRange.overlay(.any, opacity: Self.materialOpacity)
+        let range = materialRange.overlay(themeRange, opacity: alpha).overlay(.any, opacity: appearance.safeGrain * 0.35)
+
+        let shadeRange = ThemeColorRange([contrastFill])
+        let inkRange = ThemeColorRange([ink])
+        func controlBackground(_ opacity: Double) -> ThemeColorRange {
+            range.overlay(shadeRange, opacity: opacity).overlay(inkRange, opacity: Self.controlTint)
+        }
+        func emptyBackground(_ opacity: Double) -> ThemeColorRange {
+            range.overlay(shadeRange, opacity: opacity).overlay(ThemeColorRange([.white]), opacity: 0.08)
+                .overlay(inkRange, opacity: 0.045)
+        }
+        let correction = minimumThemeOpacity(from: 0) { opacity in
+            let worst = controlBackground(opacity).including(emptyBackground(opacity)).worstLuminance(lightText: lightText)
+            return ink.contrast(against: .gray(luminance: worst)) >= 4.6
+        }
+        shadeOpacity = correction
+        text = ThemeTextPalette(lightText: lightText, leastFavorableLuminance: controlBackground(correction).worstLuminance(lightText: lightText))
+        emptyText = ThemeTextPalette(lightText: lightText, leastFavorableLuminance: emptyBackground(correction).worstLuminance(lightText: lightText))
+        let selected = sample.mixed(with: contrastFill, amount: correction).mixed(with: ink, amount: lightText ? 0.23 : 0.14)
+        selection = selected
+        selectionText = ThemeTextPalette(background: selected)
+    }
+}
