@@ -325,7 +325,7 @@ with (VENDOR / f'{DISTRIBUTION}.lock').open('a') as dependency_lock:
         sys.exit(f'CEF cache does not match Resources/CEF.lock.json. Recreate the generated directory {CEF}.')
 
     framework_binary = CEF / 'Release/Chromium Embedded Framework.framework/Chromium Embedded Framework'
-    run('xcrun', 'lipo', '-verify_arch', 'arm64', framework_binary)
+    run('xcrun', 'lipo', framework_binary, '-verify_arch', 'arm64')
     build_info = subprocess.check_output(['xcrun', 'vtool', '-arch', 'arm64', '-show-build', str(framework_binary)], text=True)
     minimum = re.search(r'(?m)^\s*minos\s+(\d+\.\d+(?:\.\d+)?)\s*$', build_info)
     if not minimum or tuple(map(int, minimum[1].split('.'))) > (14, 0, 0):
