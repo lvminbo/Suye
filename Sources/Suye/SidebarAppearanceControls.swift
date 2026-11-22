@@ -3,41 +3,36 @@ import SwiftUI
 struct SidebarAppearanceControls: View {
     @Binding var appearance: SidebarAppearance
     @EnvironmentObject private var preferences: Preferences
+    @State private var editing = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(tr("侧栏主题")).font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button(tr("恢复默认")) { appearance = SidebarAppearance() }.font(.system(size: 11))
-            }
-            GeometryReader { geometry in
-                let editorWidth = min(300, max(248, geometry.size.width * 0.5))
-                HStack(alignment: .top, spacing: 16) {
-                    ThemeEditor(appearance: $appearance, theme: $preferences.values.theme, compactPresets: true)
-                        .frame(width: editorWidth)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(tr("实时预览")).font(.system(size: 11, weight: .medium)).settingsSecondaryText()
-                        BrowserAppearancePreview(appearance: appearance, theme: preferences.values.theme)
-                            .frame(height: editorWidth + 60)
-                    }.frame(maxWidth: .infinity)
+        SettingsControlRow(title: "侧栏主题", symbol: "paintpalette") {
+            HStack(spacing: 6) {
+                SettingsIconButton("arrow.counterclockwise", title: "恢复默认") { appearance = SidebarAppearance() }
+                    .disabled(appearance == SidebarAppearance())
+                SettingsIconButton(title: "编辑侧栏主题", selected: editing, action: { editing.toggle() }) {
+                    ThemeSwatch(colors: appearance.resolvedThemePoints.isEmpty ? [appearance.colorHex] : appearance.resolvedThemePoints.map(\.hex))
+                        .frame(width: 17, height: 17)
+                        .overlay(Circle().strokeBorder(.primary.opacity(0.16)))
+                }.popover(isPresented: $editing, arrowEdge: .leading) {
+                    ThemeEditor(appearance: $appearance, theme: $preferences.values.theme, showsAppearanceMode: false)
+                        .frame(width: 290)
+                        .padding(10)
                 }
-            }.frame(height: 450)
-            HStack {
-                Text(tr("跟随网页主色")).font(.system(size: 13))
-                Spacer()
-                Toggle("", isOn: $appearance.followPage).labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(tr("跟随网页主色"))
             }
-            Text(tr(appearance.followPage ? "正在跟随网页主色，选色后切回自定主题。" : "仅改变侧栏和窗口边缘，系统减少透明度设置优先。"))
-                .font(.system(size: 11)).settingsSecondaryText().fixedSize(horizontal: false, vertical: true)
-            Divider()
-        }.padding(.vertical, 12)
+        }
+        SettingsControlRow(title: "跟随网页主色") {
+            Toggle(tr("跟随网页主色"), isOn: $appearance.followPage)
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                .help(tr("正在跟随网页主色，选色后切回自定主题。"))
+        }
     }
 }
 
 struct ThemeEditor: View {
     @Binding var appearance: SidebarAppearance
     @Binding var theme: String
-    var compactPresets = false
+    var showsAppearanceMode = true
     @Environment(\.colorScheme) private var scheme
     @State private var page = 0
     @State private var selected = 0
@@ -86,11 +81,13 @@ struct ThemeEditor: View {
                     pointButton(index, size: geometry.size)
                 }
                 VStack {
-                    HStack(spacing: 16) {
-                        schemeButton("system", title: "跟随系统", icon: "sparkle")
-                        schemeButton("light", title: "浅色", icon: "sun.max.fill")
-                        schemeButton("dark", title: "深色", icon: "moon.fill")
-                    }.padding(.top, 14)
+                    if showsAppearanceMode {
+                        HStack(spacing: 16) {
+                            schemeButton("system", title: "跟随系统", icon: "sparkle")
+                            schemeButton("light", title: "浅色", icon: "sun.max.fill")
+                            schemeButton("dark", title: "深色", icon: "moon.fill")
+                        }.padding(.top, 14)
+                    }
                     Spacer()
                     HStack(spacing: 16) {
                         iconButton("plus", title: "添加颜色", disabled: points.isEmpty || points.count >= 3, action: addPoint)
@@ -134,7 +131,7 @@ struct ThemeEditor: View {
                 ForEach(ThemePreset.pages[page].indices, id: \.self) { index in
                     let preset = ThemePreset.pages[page][index]
                     Button { selected = 0; commit(preset.points, algorithm: preset.points.count == 3 ? "analogous" : "floating") } label: {
-                        ThemeSwatch(colors: preset.swatches).frame(width: compactPresets ? 21 : 25, height: compactPresets ? 21 : 25)
+                        ThemeSwatch(colors: preset.swatches).frame(width: showsAppearanceMode ? 25 : 21, height: showsAppearanceMode ? 25 : 21)
                             .overlay(Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
                             .overlay(Circle().strokeBorder(points == preset.points ? Color.primary.opacity(0.75) : .clear, lineWidth: 2).padding(-3))
                             .frame(maxWidth: .infinity).frame(height: 36).contentShape(Rectangle())

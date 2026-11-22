@@ -67,6 +67,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)applySiteAppearanceForOrigin:(NSString *)origin css:(NSString *)css NS_SWIFT_NAME(applySiteAppearance(origin:css:));
 - (void)pickSiteElementForOrigin:(NSString *)origin completion:(void (^)(NSString * _Nullable selector))completion NS_SWIFT_NAME(pickSiteElement(origin:completion:));
 - (void)cancelSiteElementPick;
+- (void)fillLoginForOrigin:(NSString *)origin username:(NSString *)username password:(NSString *)password
+                completion:(void (^)(BOOL filled))completion NS_SWIFT_NAME(fillLogin(origin:username:password:completion:));
 - (void)focusPage;
 - (void)refreshPageColor;
 - (void)setContentColorTracking:(BOOL)enabled;

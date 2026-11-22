@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 enum SuyeMain {
+    @MainActor
     static func main() {
         let profile: (directory: URL, keychainAccount: String?)
         do {
@@ -12,7 +13,8 @@ enum SuyeMain {
             return
         }
         let preferences = Preferences()
-        let extensions = LocalFiles.read(BrowserSession.self, name: "Session.json")?.extensions ?? []
+        let extensions = ExtensionSettings.applying(preferences.values.extensionSettings,
+            to: LocalFiles.read(BrowserSession.self, name: "Session.json")?.extensions ?? [])
         guard PBEngine.start(withCachePath: profile.directory.path,
                              locale: preferences.values.language == "en" ? "en-US" : "zh-CN",
                              extensions: ExtensionInstaller.activePaths(extensions),
@@ -41,12 +43,15 @@ final class ActionMenuItem: NSMenuItem, NSMenuItemValidation {
     required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
     @objc private func invoke() { handler?() }
 }
+@MainActor
 final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     let preferences: Preferences
     let store: BrowserStore
+    private let updates = ApplicationUpdates()
     private var privateStore: BrowserStore?
     var controllers: [UUID: BrowserWindowController] = [:]
     private var settingsWindow: NSWindow?
+    private var aboutWindow: NSWindow?
     private var bookmarkManagerWindow: NSWindow?
     private var bookmarkEditorWindow: NSWindow?
     private var onboardingController: OnboardingWindowController?
@@ -116,7 +121,11 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         store.showBookmarkEditor = { [weak self] title, url in self?.openBookmarkEditor(title: title, url: url) }
         store.showAppearanceSettings = { [weak self] in self?.openSettings(section: "外观") }
         store.showExtensionSettings = { [weak self] in self?.openSettings(section: "扩展") }
-        store.restartApplication = { [weak self] in self?.restartRequested = true; NSApp.terminate(nil) }
+        store.restartApplication = { [weak self] in
+            guard let self, !self.updates.presentPendingUpdateForRestart() else { return }
+            self.restartRequested = true
+            NSApp.terminate(nil)
+        }
         preferences.onChange = { [weak self] in
             guard let self else { return }
             let next = self.preferences.values, previous = self.appliedPreferences
@@ -124,22 +133,30 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             if PBEngine.ready(), previous?.websites != next.websites { self.preferences.applyWebsitePreferences() }
             if previous?.language != next.language || previous?.browsing.shortcuts != next.browsing.shortcuts {
                 self.rebuildMenus(); self.settingsWindow?.title = tr("Suye 设置")
+                self.aboutWindow?.title = tr("关于 Suye")
+                self.updates.languageDidChange()
                 self.onboardingController?.window?.title = tr("Suye")
                 self.controllers.values.forEach { $0.window?.title = tr($0.store.isPrivate ? "无痕窗口" : "Suye") }
                 self.bookmarkManagerWindow?.title = tr("书签"); self.bookmarkEditorWindow?.title = tr("书签")
             }
-            if previous?.language != next.language || previous?.zoom != next.zoom || previous?.downloadDirectory != next.downloadDirectory || previous?.askDownload != next.askDownload || previous?.resolvedSidebarAppearance.followPage != next.resolvedSidebarAppearance.followPage || previous?.browsing != next.browsing || previous?.websites != next.websites {
+            if previous?.language != next.language || previous?.zoom != next.zoom || previous?.downloadDirectory != next.downloadDirectory || previous?.askDownload != next.askDownload || previous?.resolvedSidebarAppearance.followPage != next.resolvedSidebarAppearance.followPage || previous?.browsing != next.browsing || previous?.websites != next.websites || previous?.siteAppearances != next.siteAppearances {
                 self.store.tabs.values.forEach { $0.applyPreferences() }
                 self.privateStore?.tabs.values.forEach { $0.applyPreferences() }
             }
         }
         preferences.apply()
         NotificationCenter.default.addObserver(self, selector: #selector(engineReady), name: NSNotification.Name("SuyeEngineReady"), object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(engineRelaunched(_:)), name: NSNotification.Name("SuyeEngineRelaunch"), object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(quitCancelled), name: NSNotification.Name("SuyeQuitCancelled"), object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(downloadUpdated(_:)), name: NSNotification.Name("SuyeDownloadUpdated"), object: nil)
         if PBEngine.ready() { DispatchQueue.main.async { self.engineReady() } }
     }
-    func applicationDidFinishLaunching(_ notification: Notification) { NSApp.activate(ignoringOtherApps: true); if PBEngine.ready() { engineReady() } }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.activate(ignoringOtherApps: true)
+        updates.start()
+        rebuildMenus()
+        if PBEngine.ready() { engineReady() }
+    }
     @objc private func engineReady() {
         guard !launched else { return }; launched = true
         if Bundle.main.bundleIdentifier?.hasSuffix(".qa") == true,
@@ -168,7 +185,9 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         if let address = CommandLine.arguments.first(where: { $0.hasPrefix("--url=") }) { store.newTab(url: String(address.dropFirst(6)), in: normalWindow) }
         store.archiveInactiveTabs()
         if archiveTimer == nil {
-            let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.store.archiveInactiveTabs() }
+            let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.store.archiveInactiveTabs() }
+            }
             RunLoop.main.add(timer, forMode: .common)
             archiveTimer = timer
         }
@@ -232,13 +251,26 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         session.showAppearanceSettings = store.showAppearanceSettings
         session.newWindow()
     }
+    private func openAbout() {
+        if aboutWindow == nil {
+            let content = NSHostingView(rootView: AboutView(updates: updates).environmentObject(preferences))
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: content.fittingSize),
+                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.title = tr("关于 Suye")
+            window.contentView = content
+            window.center()
+            aboutWindow = window
+        }
+        aboutWindow?.makeKeyAndOrderFront(nil)
+    }
     func openSettings(section: String? = nil) {
         if settingsWindow == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 590), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false; window.title = tr("Suye 设置"); window.minSize = NSSize(width: 760, height: 540)
-            window.contentView = NSHostingView(rootView: SettingsView(store: store, initialSection: section ?? "通用").environmentObject(preferences)); window.center(); settingsWindow = window
+            window.contentView = NSHostingView(rootView: SettingsView(store: store, updates: updates, initialSection: section ?? "通用").environmentObject(preferences)); window.center(); settingsWindow = window
         } else if let section {
-            settingsWindow?.contentView = NSHostingView(rootView: SettingsView(store: store, initialSection: section).environmentObject(preferences))
+            settingsWindow?.contentView = NSHostingView(rootView: SettingsView(store: store, updates: updates, initialSection: section).environmentObject(preferences))
         }
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
@@ -260,9 +292,33 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         bookmarkEditorWindow = native; native.makeKeyAndOrderFront(nil)
     }
     func application(_ application: NSApplication, open urls: [URL]) {
+        openExternalURLs(urls)
+    }
+    @discardableResult
+    private func openExternalURLs(_ urls: [URL]) -> Bool {
         let safe = urls.filter { ["http", "https", "file"].contains($0.scheme ?? "") }
+        guard !safe.isEmpty else { return false }
         if !launched || onboardingController != nil { queueURLs += safe }
         else { for url in safe { store.openExternalURL(url, in: normalWindow) } }
+        return true
+    }
+    @objc private func engineRelaunched(_ notification: Notification) {
+        guard !store.isQuitting else { return }
+        let urls = (notification.object as? [String] ?? []).compactMap { URL(string: $0) }
+        NSApp.activate(ignoringOtherApps: true)
+        guard !openExternalURLs(urls), launched else { return }
+        if onboardingController != nil {
+            openOnboarding()
+        } else if let state = normalWindow {
+            if let window = controllers[state.id]?.window {
+                if window.isMiniaturized { window.deminiaturize(nil) }
+                window.makeKeyAndOrderFront(nil)
+            } else {
+                showBrowser(state, store: store)
+            }
+        } else {
+            store.newWindow()
+        }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if let onboardingController { onboardingController.window?.makeKeyAndOrderFront(nil); return true }
@@ -270,11 +326,16 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
     @objc func suyeWillQuit() -> Bool {
-        guard store.beginQuitting() else { return false }
+        guard store.beginQuitting() else { updates.quitWasCancelled(); return false }
         _ = privateStore?.beginQuitting()
         return true
     }
-    @objc private func quitCancelled() { restartRequested = false; store.cancelQuitting(); privateStore?.cancelQuitting() }
+    @objc private func quitCancelled() {
+        restartRequested = false
+        store.cancelQuitting()
+        privateStore?.cancelQuitting()
+        updates.quitWasCancelled()
+    }
     @objc private func downloadUpdated(_ note: Notification) {
         guard let data = note.userInfo as? [String: Any] else { return }
         if let id = data["privateSession"] as? String, !id.isEmpty {
@@ -306,8 +367,15 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     }
     func rebuildMenus() {
         let main = NSMenu()
-        menu(tr("Suye"), into: main, items: [
-            ActionMenuItem(tr("关于 Suye")) { [weak self] in self?.openSettings() }, .separator(),
+        let about = ActionMenuItem(tr("关于 Suye")) { [weak self] in self?.openAbout() }
+        var appItems: [NSMenuItem] = [about]
+        if updates.available {
+            let check = ActionMenuItem(tr("检查更新…")) { [weak self] in self?.updates.check() }
+            check.enabledWhen = { [weak self] in self?.updates.canCheck ?? false }
+            appItems.append(check)
+        }
+        menu(tr("Suye"), into: main, items: appItems + [
+            .separator(),
             ActionMenuItem(tr("欢迎使用 Suye…")) { [weak self] in self?.openOnboarding() },
             ActionMenuItem(tr("设置…"), key: ",") { [weak self] in self?.openSettings() }, .separator(),
             NSMenuItem(title: tr("隐藏 Suye"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"),
@@ -329,7 +397,8 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             ActionMenuItem(tr("关闭标签页"), key: "w") { [weak self] in
                 guard let self else { return }
                 if PBEngine.handleExtensionCommand("IDC_CLOSE_TAB") { return }
-                if NSApp.keyWindow === self.onboardingController?.window { self.onboardingController?.window?.performClose(nil) }
+                if let aboutWindow = self.aboutWindow, aboutWindow.isKeyWindow { aboutWindow.performClose(nil) }
+                else if NSApp.keyWindow === self.onboardingController?.window { self.onboardingController?.window?.performClose(nil) }
                 else if NSApp.keyWindow === self.settingsWindow { self.settingsWindow?.performClose(nil) }
                 else if NSApp.keyWindow === self.bookmarkManagerWindow { self.bookmarkManagerWindow?.performClose(nil) }
                 else if NSApp.keyWindow === self.bookmarkEditorWindow { self.bookmarkEditorWindow?.performClose(nil) }
@@ -377,6 +446,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             commandItem(.clearTabs), commandItem(.restoreCleared), .separator(),
             commandItem(.history, key: "h", modifiers: [.command, .shift]),
             commandItem(.archive),
+            commandItem(.fillPassword),
             commandItem(.bookmarks, key: "b", modifiers: [.command, .option]),
             commandItem(.downloads, key: "j", modifiers: [.command, .shift]),
             commandItem(.capturePage),
@@ -411,7 +481,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     init(state: BrowserWindowState, store: BrowserStore, preferences: Preferences) {
         self.state = state; self.store = store
         let size = state.isQuickLink ? NSSize(width: 760, height: 560) : NSSize(width: 1160, height: 780)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        let window = BrowserNativeWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.acceptsMouseMovedEvents = true
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.title = tr(store.isPrivate ? "无痕窗口" : "Suye"); window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.isReleasedWhenClosed = false
@@ -432,17 +502,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             } else { window.center() }
         } else { window.center() }
         super.init(window: window); window.delegate = self
-        windowDragObservation = preferences.$values.map(\.enablesFullWidthWindowDrag)
+        windowDragObservation = preferences.$currentValues.map(\.enablesFullWidthWindowDrag)
             .combineLatest(state.$isQuickLink, state.$isFullScreen) { enabled, quickLink, fullScreen in
                 enabled && !quickLink && !fullScreen
             }
             .removeDuplicates()
             .sink { [weak window] enabled in
-                // Give the standard window buttons room below the drag area.
-                // An empty unified toolbar leaves the hosted controls clickable.
+                window?.allowsTopPageDrag = enabled
                 window?.titlebarSeparatorStyle = enabled ? .none : .automatic
-                window?.toolbarStyle = .unified
-                window?.toolbar = enabled ? NSToolbar(identifier: "SuyeWindowDrag") : nil
             }
         if state.isQuickLink {
             quickLinkObservation = state.$isQuickLink.dropFirst().sink { [weak window] quickLink in

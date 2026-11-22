@@ -22,6 +22,7 @@
 #include <memory>
 #include <cmath>
 #include "BookmarkIdentity.h"
+#include "LoginFillScript.h"
 #include "SiteAppearanceScripts.h"
 
 static std::unique_ptr<CefScopedLibraryLoader> loader;
@@ -177,10 +178,24 @@ class BookmarkWindowDelegate final : public CefWindowDelegate {
   CefRefPtr<CefBrowserView> view_;
   IMPLEMENT_REFCOUNTING(BookmarkWindowDelegate);
 };
+static NSString *String(const CefString& s) { return [NSString stringWithUTF8String:s.ToString().c_str()] ?: @""; }
 class EngineApp final : public CefApp, public CefBrowserProcessHandler {
  public:
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
   void OnContextInitialized() override { ready=true; [[NSNotificationCenter defaultCenter] postNotificationName:@"SuyeEngineReady" object:nil]; }
+  bool OnAlreadyRunningAppRelaunch(CefRefPtr<CefCommandLine> command, const CefString&) override {
+    CefCommandLine::ArgumentList arguments;
+    command->GetArguments(arguments);
+    NSMutableArray<NSString *> *addresses=[NSMutableArray array];
+    for(const auto& argument : arguments) [addresses addObject:String(argument)];
+    if(command->HasSwitch("url")) [addresses addObject:String(command->GetSwitchValue("url"))];
+    NSArray<NSString *> *payload=[addresses copy];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [[NSNotificationCenter defaultCenter] postNotificationName:@"SuyeEngineRelaunch" object:payload];
+    });
+    // Let Suye handle the request so CEF skips its default Chrome window.
+    return true;
+  }
   void OnBeforeCommandLineProcessing(const CefString& type,CefRefPtr<CefCommandLine> command) override {
     if(!type.empty()) return;
     if(!extensionPaths.empty()) {
@@ -214,7 +229,6 @@ class EngineApp final : public CefApp, public CefBrowserProcessHandler {
 }
 @end
 
-static NSString *String(const CefString& s) { return [NSString stringWithUTF8String:s.ToString().c_str()] ?: @""; }
 #include "WebsitePermissions.h"
 
 class Completion final : public CefCompletionCallback {
@@ -769,6 +783,27 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
   if(!_browser) return;
   auto frame=_browser->GetMainFrame();
   if(frame) frame->ExecuteJavaScript(kCancelSiteElementPick,frame->GetURL(),0);
+}
+- (void)fillLoginForOrigin:(NSString *)origin username:(NSString *)username password:(NSString *)password
+                completion:(void (^)(BOOL))completion {
+  if(!_browser || self.isPrivateBrowsing || _browser->IsLoading() || ![origin hasPrefix:@"https://"]) {
+    completion(NO); return;
+  }
+  auto frame=_browser->GetMainFrame();
+  if(!frame || ![SiteOrigin(String(frame->GetURL())) isEqual:origin]) { completion(NO); return; }
+  auto script=SiteScript(kFillLogin,@[origin,username,password]);
+  if(script.empty()) { completion(NO); return; }
+  auto host=_browser->GetHost();
+  CefRefPtr<SiteElementObserver> observer=new SiteElementObserver(^(NSString *value) {
+    completion([value isEqual:@"filled"]);
+  });
+  observer->registration=host->AddDevToolsMessageObserver(observer);
+  auto params=CefDictionaryValue::Create();
+  params->SetString("expression",script);
+  params->SetBool("returnByValue",true);
+  observer->messageID=host->ExecuteDevToolsMethod(0,"Runtime.evaluate",params);
+  if(!observer->messageID) { observer->Finish(nil); return; }
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{ observer->Finish(nil); });
 }
 - (void)focusPage {if(_browser)_browser->GetHost()->SetFocus(true);}
 - (void)setContentColorTracking:(BOOL)enabled {if(_browser){ auto frame=_browser->GetMainFrame(); if(frame){ auto message=CefProcessMessage::Create("Suye.TrackContentColor"); message->GetArgumentList()->SetBool(0,enabled); frame->SendProcessMessage(PID_RENDERER,message); } }}

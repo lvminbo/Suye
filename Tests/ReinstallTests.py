@@ -62,12 +62,28 @@ class ReinstallTests(unittest.TestCase):
 
     def test_failing_build_never_verifies_quits_or_replaces(self):
         fake_app(self.target, 'existing')
-        with patch.object(reinstall, 'resolve_identity'), patch.object(reinstall, 'verify_candidate') as verify, \
+        with patch.object(reinstall, 'verify_candidate') as verify, \
              patch.object(reinstall, 'stop_app') as stop, patch.object(reinstall.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'build')):
             with self.assertRaises(subprocess.CalledProcessError):
                 reinstall.reinstall(self.target, optimized=False, launch=True)
             verify.assert_not_called()
             stop.assert_not_called()
+        self.assertEqual((self.target / 'label').read_text(), 'existing')
+        self.assertEqual(self.profile.read_text(), 'original profile')
+
+    def test_quit_timeout_preserves_installed_copy(self):
+        fake_app(self.target, 'existing')
+
+        def run(command, **options):
+            if command[0] == '/usr/bin/osascript':
+                return subprocess.CompletedProcess(command, 0, stdout='等待 Suye 退出超时。\n')
+            fake_app(Path(options['env']['SUYE_APP_PATH']), 'built')
+
+        with patch.object(reinstall, 'verify_candidate'), patch.object(reinstall, 'bundled_processes') as processes, \
+             patch.object(reinstall.subprocess, 'run', side_effect=run):
+            with self.assertRaisesRegex(ValueError, '等待 Suye 退出超时'):
+                reinstall.reinstall(self.target, optimized=True, launch=True)
+            processes.assert_not_called()
         self.assertEqual((self.target / 'label').read_text(), 'existing')
         self.assertEqual(self.profile.read_text(), 'original profile')
 
@@ -81,6 +97,7 @@ class ReinstallTests(unittest.TestCase):
                 events.append('launch')
                 raise subprocess.CalledProcessError(1, command)
             self.assertEqual(command[-1], '--development')
+            self.assertEqual(command[2:4], ['--sign-like', str(self.target)])
             fake_app(Path(options['env']['SUYE_APP_PATH']), 'built')
             self.assertEqual((self.target / 'label').read_text(), 'existing')
             events.append('build')
@@ -90,7 +107,7 @@ class ReinstallTests(unittest.TestCase):
             self.assertEqual((app / 'label').read_text(), 'existing' if launch else 'built')
             events.append('quit old' if launch else 'quit new')
 
-        with patch.object(reinstall, 'resolve_identity'), patch.object(reinstall, 'verify_candidate'), \
+        with patch.object(reinstall, 'verify_candidate'), \
              patch.object(reinstall, 'stop_app', side_effect=stop), patch.object(reinstall.subprocess, 'run', side_effect=run):
             with self.assertRaisesRegex(ValueError, '已恢复旧版'):
                 reinstall.reinstall(self.target, optimized=False, launch=True)

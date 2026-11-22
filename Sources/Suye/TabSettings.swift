@@ -2,13 +2,12 @@ import SwiftUI
 
 struct TabSettings: View {
     @ObservedObject var preferences: Preferences
-    @Binding var inputAppearanceExpanded: Bool
     @Binding var advanced: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsSectionHeading(title: "标签外观", symbol: "sidebar.left")
-            option(.tabHoverPreview, "悬停预览标签页", "鼠标停留片刻后显示网页小窗，不会切换标签或加载休眠网页。")
+            SettingsSectionHeading(title: "侧栏", symbol: "sidebar.left")
+            option(.tabHoverPreview, "悬停预览标签页")
             row("侧栏密度") {
                 Picker(tr("侧栏密度"), selection: density) {
                     Text(tr("精致紧凑")).tag(SidebarDensity.compact)
@@ -16,18 +15,10 @@ struct TabSettings: View {
                     Text(tr("自定义")).tag(SidebarDensity.custom)
                 }.labelsHidden().frame(width: 190)
             }
-            row("始终显示关闭按钮", "关闭时仅悬停显示，也可以右键关闭。") {
+            row("始终显示关闭按钮") {
                 Toggle("", isOn: Binding(get: { preferences.values.resolvedCloseButton }, set: { preferences.values.showTabCloseButton = $0 }))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(tr("始终显示关闭按钮"))
             }
-
-            SettingsSectionHeading(title: "新标签与地址输入", symbol: "plus.magnifyingglass", detail: "新建标签时先输入网址或搜索，提交后创建标签；编辑当前地址时也使用此输入弹层。")
-            DisclosureGroup(tr("输入弹层外观"), isExpanded: $inputAppearanceExpanded) {
-                if inputAppearanceExpanded {
-                    FloatingPanelSettings(preferences: preferences, kind: .addressInput).padding(.top, 12)
-                }
-            }.font(.system(size: 13)).padding(.vertical, 12)
-                .accessibilityIdentifier("tab-input-appearance")
 
             SettingsSectionHeading(title: "打开与切换", symbol: "square.on.square")
             row("新标签位置") {
@@ -37,8 +28,8 @@ struct TabSettings: View {
                     Text(tr("列表顶部")).tag("top")
                 }.labelsHidden().frame(width: 190)
             }
-            option(.foregroundLinks, "切换到链接打开的新标签", "鼠标中键打开的后台标签仍留在后台。")
-            option(.recentTabCycle, "按最近使用顺序切换标签", "关闭后，Control + Tab 按列表顺序切换。")
+            option(.foregroundLinks, "切换到链接打开的新标签")
+            option(.recentTabCycle, "按最近使用顺序切换标签", "关闭后，⌃ Tab 按列表顺序切换。")
             row("自动归档", "归档长时间未使用且未加载的普通标签。") {
                 Picker(tr("自动归档"), selection: $preferences.values.browsing.archiveInterval) {
                     ForEach(AutoArchiveInterval.allCases) { Text(tr($0.label)).tag($0) }
@@ -49,7 +40,7 @@ struct TabSettings: View {
             ExternalLinkSettings(preferences: preferences)
 
             SettingsSectionHeading(title: "分屏", symbol: "rectangle.split.2x1")
-            row("拖动创建分屏", "拖到网页边缘，同窗最多四页。") {
+            row("拖动创建分屏") {
                 Toggle("", isOn: $preferences.values.dragSplit).labelsHidden().toggleStyle(.switch).controlSize(.small)
                     .accessibilityLabel(tr("拖动创建分屏"))
             }
@@ -58,12 +49,8 @@ struct TabSettings: View {
                 // Construct the detailed controls only after opening this group.
                 if advanced { advancedSettings }
             } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(tr("高级设置")).font(.system(size: 13, weight: .semibold))
-                    Text(tr("尺寸与间距、侧栏行为及更多标签规则。"))
-                        .font(.system(size: 12)).settingsSecondaryText()
-                        .fixedSize(horizontal: false, vertical: true)
-                }.padding(.vertical, 12)
+                Label(tr("高级设置"), systemImage: "slider.horizontal.3")
+                    .font(.system(size: 13, weight: .medium)).padding(.vertical, 8)
             }
             .disclosureGroupStyle(TabAdvancedDisclosureStyle())
             .accessibilityIdentifier("tab-advanced-settings").id("高级设置")
@@ -140,15 +127,12 @@ struct TabSettings: View {
 
     private func dimension(_ title: String, value: Double, range: ClosedRange<Double>, step: Double, marksCustomDensity: Bool = true, set: @escaping (inout PreferencesData, Double) -> Void) -> some View {
         row(title) {
-            HStack(spacing: 10) {
-                Text(value.formatted(.number.precision(.fractionLength(0...1))) + " pt").font(.system(size: 11, design: .monospaced)).settingsSecondaryText().frame(width: 48, alignment: .trailing)
-                Slider(value: Binding(get: { value }, set: { dimension in
+            SettingsValueSlider(title: title, value: Binding(get: { value }, set: { dimension in
                     var values = preferences.values
                     if marksCustomDensity { values.selectSidebarDensity(.custom) }
                     set(&values, dimension)
                     preferences.values = values
-                }), in: range, step: step).frame(width: 150).accessibilityLabel(tr(title))
-            }
+            }), range: range, step: step)
         }
     }
     private func option(_ flag: BrowsingFlag, _ title: String, _ description: String = "") -> some View {
@@ -191,14 +175,15 @@ private struct ExternalLinkSettings: View {
                                 }
                             } }
                         ))
-                        Button { updateRules { $0.removeAll { $0.domain == rule.domain } } } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless).accessibilityLabel(tr("移除规则") + " " + rule.domain)
+                        SettingsIconButton("minus.circle", title: tr("移除规则") + " " + rule.domain) {
+                            updateRules { $0.removeAll { $0.domain == rule.domain } }
+                        }
                     }
                 }
                 HStack(spacing: 10) {
                     TextField(tr("域名"), text: $draftDomain, prompt: Text("example.com"))
                         .textFieldStyle(.roundedBorder).onSubmit(addRule)
-                    Button(tr("添加规则"), action: addRule).disabled(newDomain == nil)
+                    SettingsIconButton("plus", title: "添加规则", action: addRule).disabled(newDomain == nil)
                 }
             }.padding(.vertical, 8)
         }.font(.system(size: 13)).padding(.vertical, 10)

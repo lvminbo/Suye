@@ -2,7 +2,7 @@ import Foundation
 
 enum BrowserCommand: String, CaseIterable, Identifiable {
     case settings, newWindow, restoreClosed, clearTabs, restoreCleared, toggleSidebar, splitRight, splitBottom, unsplit, detach
-    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite
+    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite, fillPassword
     case copyURL, copyCleanURL, copySplitLinks, pin, resetPinned, mute, find, printPage, zoomIn, zoomOut, resetZoom, history, bookmarks, downloads, developerTools
     var id: String { rawValue }
     var titleKey: String {
@@ -12,6 +12,7 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .copySplitLinks: return "复制分屏链接"
         case .capturePage: return "截取网页…"
         case .archive: return "已归档的标签"
+        case .fillPassword: return "填写网站密码…"
         case .settings: return "打开设置"
         case .newWindow: return "新建窗口"
         case .restoreClosed: return "恢复最近关闭的标签"
@@ -46,6 +47,7 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .copySplitLinks: return "copy split links share 复制 分享 分屏 网页 链接"
         case .capturePage: return "capture screenshot image 截图 截取 网页"
         case .archive: return "archive archived tabs 归档 归档库 标签"
+        case .fillPassword: return "fill saved website login password credentials 填写 密码 登录"
         case .settings: return "settings preferences 设置 偏好"
         case .newWindow: return "new window 新窗口"
         case .restoreClosed: return "reopen restore closed tab undo close 恢复 误关"
@@ -67,7 +69,7 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .zoomIn: return "zoom in 放大"
         case .zoomOut: return "zoom out 缩小"
         case .resetZoom: return "reset zoom actual size 缩放 实际大小"
-        case .history: return "history 历史"
+        case .history: return "view browsing history 查看 浏览 历史"
         case .bookmarks: return "bookmarks favorites 书签 收藏"
         case .downloads: return "downloads 下载"
         case .developerTools: return "developer devtools inspector 开发 检查"
@@ -80,10 +82,35 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
     }
 }
 struct CommandResult: Identifiable {
-    enum Target { case navigate, tab(UUID), url(String), search(String), command(BrowserCommand) }
+    enum Target { case navigate(String), tab(UUID), url(String), search(String), command(BrowserCommand) }
+    enum Source: String {
+        case tab = "标签页"
+        case favorite = "收藏"
+        case bookmark = "书签"
+        case history = "浏览历史"
+        case clipboard = "剪贴板网址"
+        case recentSearch = "最近搜索"
+        case webSearch = "网页搜索"
+        case address = "网址"
+        case command = "命令"
+
+        var symbol: String {
+            switch self {
+            case .tab: return "rectangle.on.rectangle"
+            case .favorite: return "star.circle"
+            case .bookmark: return "star"
+            case .history: return "clock"
+            case .clipboard: return "clipboard"
+            case .recentSearch: return "clock.arrow.circlepath"
+            case .webSearch: return "magnifyingglass"
+            case .address: return "globe"
+            case .command: return "command"
+            }
+        }
+    }
     var id: String
     var title: String
-    var subtitle: String
-    var symbol: String
+    var source: Source
+    var address: String? = nil
     var target: Target
 }

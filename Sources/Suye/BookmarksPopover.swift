@@ -14,15 +14,16 @@ struct BookmarksPopover: View {
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var rows: [BookmarkQuickList.Row] {
-        searching ? service.quickList.matches(query).map { .init(node: $0, depth: 0) } : service.quickList.rows(expanded: expanded)
+        searching ? service.quickList.searchRows(query) : service.quickList.rows(expanded: expanded)
     }
     private var page: BrowserTab? { store.focusedTab(in: window) }
-    private var addTitle: String { tr(page.map { store.isBookmarked($0.id) } == true ? "编辑当前页面书签…" : "收藏当前页面…") }
+    private var saved: Bool { page.map { store.isBookmarked($0.id) } == true }
     var body: some View {
+        let visibleRows = rows
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Text(tr("书签")).font(.system(size: 12, weight: .semibold))
-                Text(String(searching ? rows.count : service.quickList.bookmarks.count)).font(.system(size: 11)).foregroundStyle(.tertiary)
+                Text(String(searching ? visibleRows.count : service.quickList.bookmarks.count)).font(.system(size: 11)).foregroundStyle(.tertiary)
                 Spacer()
                 if service.loading || service.busy { ProgressView().controlSize(.mini) }
                 iconButton("xmark", "关闭", size: 10, width: 22, height: 22, action: close)
@@ -45,7 +46,7 @@ struct BookmarksPopover: View {
                     Button(tr("重试")) { refresh() }.buttonStyle(.plain).font(.system(size: 11))
                 }.padding(.horizontal, 14).padding(.vertical, 6)
             }
-            if rows.isEmpty {
+            if visibleRows.isEmpty {
                 VStack(spacing: 8) {
                     if service.loading { ProgressView().controlSize(.small) }
                     else {
@@ -58,20 +59,20 @@ struct BookmarksPopover: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 1) {
-                            ForEach(rows) { row in
+                            ForEach(visibleRows) { row in
                                 BookmarkQuickRow(node: row.node, depth: row.depth, count: service.quickList.count(in: row.node), expanded: expanded.contains(row.id), selected: selection == row.id,
-                                                 path: service.quickList.path(of: row.node), searching: searching) { activate(row.node) }
+                                                 path: service.quickList.path(of: row.node), detail: row.detail) { activate(row.node) }
                                     .contextMenu { contextActions(row.node) }.id(row.id)
                             }
                         }.padding(.horizontal, 6).padding(.vertical, 3)
-                    }.frame(height: min(CGFloat(rows.count) * 31 + 6, 334))
+                    }.frame(height: min(CGFloat(visibleRows.count) * 31 + 6, 334))
                         .onChange(of: selection) { _, id in if let id { proxy.scrollTo(id) } }
                 }
             }
             Divider().padding(.top, 5)
             HStack(spacing: 4) {
                 Button { store.addBookmarkForCurrentPage(in: window); close() } label: {
-                    Label(addTitle, systemImage: page.map { store.isBookmarked($0.id) } == true ? "star.fill" : "star")
+                    Label(tr(saved ? "编辑书签…" : "添加书签…"), systemImage: saved ? "star.fill" : "star")
                         .lineLimit(1).padding(.horizontal, 7).frame(height: 28).contentShape(Rectangle())
                 }.buttonStyle(ChromeIconButtonStyle()).disabled(page == nil || page?.url == "about:blank" || !service.ready)
                 Spacer(minLength: 0)
@@ -83,8 +84,8 @@ struct BookmarksPopover: View {
             .background(Color(nsColor: .windowBackgroundColor))
             .environment(\.locale, Locale(identifier: preferences.values.language))
             .onAppear { searchFocused = true; refresh() }
-            .onChange(of: query) { _, _ in selection = rows.first?.id }
-            .onChange(of: service.roots) { _, _ in if let selection, !rows.contains(where: { $0.id == selection }) { self.selection = nil } }
+            .onChange(of: query) { _, _ in selection = visibleRows.first?.id }
+            .onChange(of: service.roots) { _, _ in if let selection, !visibleRows.contains(where: { $0.id == selection }) { self.selection = nil } }
             .onKeyPress(.escape) { close(); return .handled }
             .sheet(isPresented: $importing) { BrowserImportPanel(store: store) }
     }
@@ -122,9 +123,20 @@ private struct BookmarkQuickRow: View {
     let expanded: Bool
     let selected: Bool
     let path: String
-    let searching: Bool
+    let detail: String?
     var action: () -> Void
     @State private var hovered = false
+    @ViewBuilder private var accessory: some View {
+        if node.isFolder {
+            Text(String(count)).font(.system(size: 10)).monospacedDigit().foregroundStyle(.tertiary)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .medium)).rotationEffect(.degrees(expanded ? 90 : 0))
+                .foregroundStyle(.tertiary).accessibilityHidden(true)
+        } else if let detail {
+            Text(detail).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: 132, alignment: .trailing).layoutPriority(1)
+        }
+    }
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
@@ -133,17 +145,13 @@ private struct BookmarkQuickRow: View {
                 } else { WebsiteIcon(url: node.url) }
                 Text(node.displayTitle).font(.system(size: 12)).lineLimit(1).truncationMode(.tail).foregroundStyle(.primary)
                 Spacer(minLength: 6)
-                if node.isFolder {
-                    Text(String(count)).font(.system(size: 10)).monospacedDigit().foregroundStyle(.tertiary)
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .medium)).rotationEffect(.degrees(expanded ? 90 : 0)).foregroundStyle(.tertiary).accessibilityHidden(true)
-                } else if searching, let last = path.components(separatedBy: " / ").last, !last.isEmpty {
-                    Text(last).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1).frame(maxWidth: 78, alignment: .trailing)
-                }
+                accessory
             }.padding(.leading, 8 + CGFloat(depth) * 12).padding(.trailing, 10).frame(height: 30).contentShape(Rectangle())
                 .background(selected || hovered ? Color.primary.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 6))
         }.buttonStyle(.plain).onHover { hovered = $0 }
             .help(([node.displayTitle, node.url ?? "", path].filter { !$0.isEmpty }).joined(separator: "\n"))
             .accessibilityLabel(node.displayTitle)
-            .accessibilityValue(node.isFolder ? String(count) + " · " + tr(expanded ? "已展开" : "已收起") : (node.url ?? ""))
+            .accessibilityValue(node.isFolder ? String(count) + " · " + tr(expanded ? "已展开" : "已收起") :
+                [path, node.url ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
     }
 }

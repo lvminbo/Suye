@@ -10,7 +10,18 @@ enum L {
 func tr(_ key: String) -> String { L.text(key) }
 
 final class Preferences: ObservableObject {
-    @Published var values: PreferencesData { didSet { apply(); try? LocalFiles.write(values, name: "Preferences.json") } }
+    @Published private(set) var currentValues: PreferencesData { didSet { apply() } }
+    var values: PreferencesData {
+        get { currentValues }
+        set {
+            try? LocalFiles.write(newValue, name: "Preferences.json")
+            currentValues = newValue
+        }
+    }
+    func replaceSettings(with settings: PreferencesData) throws {
+        try LocalFiles.write(settings, name: "Preferences.json")
+        currentValues = settings
+    }
     var onChange: (() -> Void)?
     @Published var websiteError: String?
     private var websiteObserver: NSObjectProtocol?
@@ -35,7 +46,7 @@ final class Preferences: ObservableObject {
             loaded.onboardingCompleted = false
             try? LocalFiles.write(loaded, name: "Preferences.json")
         }
-        values = loaded
+        currentValues = loaded
         L.language = loaded.language
         websiteObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name("SuyeSitePermissionChanged"), object: nil, queue: .main) { [weak self] notification in
             guard let self, let origin = notification.userInfo?["origin"] as? String, let kind = notification.userInfo?["kind"] as? String, let permission = WebsitePermission(rawValue: kind), let policy = notification.userInfo?["policy"] as? String else { return }
@@ -287,6 +298,16 @@ struct SiteElementPick {
     let tab: BrowserTab
     let origin: String
 }
+struct BrowserPasswordTarget: Identifiable {
+    let id = UUID()
+    let tab: BrowserTab
+    let url: String
+
+    func canFill(in window: BrowserWindowState) -> Bool {
+        window.passwordTarget?.id == id && !window.closing && window.preview == nil &&
+            window.active == tab.id && !tab.loading && tab.url == url
+    }
+}
 final class BrowserWindowState: ObservableObject, Identifiable {
     let id: UUID
     @Published var groups: [PageLayout] { didSet { presentationRevision &+= 1 } }
@@ -306,6 +327,7 @@ final class BrowserWindowState: ObservableObject, Identifiable {
     @Published var siteAppearanceTab: BrowserTab?
     @Published var siteElementPick: SiteElementPick?
     @Published var captureTab: BrowserTab?
+    @Published var passwordTarget: BrowserPasswordTarget?
     @Published var isQuickLink = false
     @Published var clearConfirmationBatchID: UUID?
     var clearConfirmationTask: DispatchWorkItem?
@@ -347,6 +369,7 @@ final class BrowserWindowState: ObservableObject, Identifiable {
     @Published var showCommand = false
     @Published var commandText = ""
     @Published var commandEditsCurrent = false
+    @Published var commandMode = false
     var pendingSplit: (target: UUID, edge: SplitEdge)?
     @Published var library: String?
     @Published var showBookmarks = false
@@ -414,8 +437,37 @@ final class BrowserStore: ObservableObject {
     }
     func setExtensionPinned(_ id: String, pinned: Bool) {
         guard let index = extensions.firstIndex(where: { $0.id == id }) else { return }
-        extensions[index].pinnedToAddressBar = pinned
+        var setting = ExtensionSettings(extensions[index])
+        setting.pinnedToAddressBar = pinned
+        setExtensionSettings(setting, for: id)
+    }
+    func setExtensionEnabled(_ id: String, enabled: Bool) {
+        guard let index = extensions.firstIndex(where: { $0.id == id }) else { return }
+        var setting = ExtensionSettings(extensions[index])
+        setting.enabled = enabled
+        setExtensionSettings(setting, for: id)
+    }
+    private func setExtensionSettings(_ setting: ExtensionSettings, for id: String) {
+        var settings = preferences.values.extensionSettings ?? [:]
+        settings[id] = setting
+        var next = preferences.values
+        next.extensionSettings = settings
+        do {
+            try preferences.replaceSettings(with: next)
+        } catch {
+            message = tr("无法保存本地资料") + ": " + error.localizedDescription
+            return
+        }
+        applyExtensionSettings()
         saveNow()
+    }
+    func applyExtensionSettings() {
+        let records = ExtensionSettings.applying(preferences.values.extensionSettings, to: extensions)
+        if records.map({ $0.enabled != false }) != extensions.map({ $0.enabled != false }) {
+            extensionRestartNeeded = true
+        }
+        if records != extensions { extensions = records }
+        if !preferences.values.showsBookmarkAddressBarIcon { windows.forEach { $0.showBookmarks = false } }
     }
     @discardableResult func recordImportedExtensions(_ records: [ImportedExtension]) -> Bool {
         guard !records.isEmpty else { return true }
@@ -445,7 +497,7 @@ final class BrowserStore: ObservableObject {
             return
         }
         let session = LocalFiles.read(BrowserSession.self, name: "Session.json")
-        let records = session?.extensions ?? []
+        let records = ExtensionSettings.applying(preferences.values.extensionSettings, to: session?.extensions ?? [])
         let paths = Set(ExtensionInstaller.activePaths(records))
         loadedExtensionIDs = Set(records.filter { record in
             guard let folder = record.folder else { return false }
@@ -467,7 +519,7 @@ final class BrowserStore: ObservableObject {
             for index in shortcuts.indices {
                 if let folderID = shortcuts[index].folderID, !folderIDs.contains(folderID) { shortcuts[index].folderID = nil }
             }
-            extensions = saved.extensions ?? []
+            extensions = records
             residentOrder = saved.residentOrder ?? []
             closedTabs = Array((saved.closedTabs ?? []).suffix(30))
             archivedTabs = Array((saved.archivedTabs ?? []).suffix(500))
@@ -561,6 +613,9 @@ final class BrowserStore: ObservableObject {
         case .copyCleanURL: return tab.map { AddressCopyText.isWebLink($0.url) } ?? false
         case .copySplitLinks: return splitLinks(in: window) != nil
         case .capturePage: return tab?.web != nil && tab?.loading == false && tab?.url != "about:blank" && window.captureTab == nil
+        case .fillPassword:
+            return !isPrivate && !window.closing && window.preview == nil && window.passwordTarget == nil &&
+                tab?.web != nil && tab?.loading == false && tab.flatMap { WebsiteOrigin.parse($0.url) }?.hasPrefix("https://") == true
         case .restoreClosed: return !closedTabs.isEmpty
         case .clearTabs: return !window.closing && pendingTabClears[window.id] == nil && !ordinaryTabIDs(in: window).isEmpty
         case .deduplicateTabs: return !window.closing && pendingTabClears[window.id] == nil && draggingID == nil && draggingShortcutID == nil
@@ -591,6 +646,8 @@ final class BrowserStore: ObservableObject {
         case .copySplitLinks:
             if let links = splitLinks(in: window) { AddressCopy.copy(links.joined(separator: "\n"), windowID: window.id) }
         case .capturePage: window.captureTab = tab
+        case .fillPassword:
+            if let tab { window.passwordTarget = BrowserPasswordTarget(tab: tab, url: tab.url) }
         case .archive: window.library = command.titleKey
         case .settings: showSettings?()
         case .newWindow: newWindow()
@@ -1127,6 +1184,7 @@ extension BrowserStore {
         window.pendingSplit = nil
         let remember = preferences.values.browsing.enabled(.rememberDraft)
         if !remember || window.commandEditsCurrent != !newTab || window.commandText.isEmpty {
+            window.commandMode = false
             window.commandText = newTab ? "" : window.active.flatMap { tabs[$0]?.url == "about:blank" ? "" : tabs[$0]?.url } ?? ""
         }
         window.commandEditsCurrent = !newTab; window.showCommand = true
@@ -1136,12 +1194,16 @@ extension BrowserStore {
         guard window.showCommand else { return }
         window.pendingSplit = nil
         window.showCommand = false
-        if !preferences.values.browsing.enabled(.rememberDraft) { window.commandText = "" }
+        if !preferences.values.browsing.enabled(.rememberDraft) {
+            window.commandMode = false
+            window.commandText = ""
+        }
         if refocusPage { focusedTab(in: window)?.web?.focusPage() }
     }
 
     func submitAddress(_ url: String, in window: BrowserWindowState, newTab: Bool = false) {
         let pending = window.pendingSplit; window.pendingSplit = nil
+        window.commandMode = false
         window.commandText = ""
         if !newTab, window.commandEditsCurrent, let tab = window.active.flatMap({ tabs[$0] }) {
             if tab.residentAddress != nil, !BrowserTab.sameResidentAddress(url, tab.url) {

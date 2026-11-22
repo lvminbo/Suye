@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @ObservedObject var store: BrowserStore
+    @ObservedObject var updates: ApplicationUpdates
     @EnvironmentObject var preferences: Preferences
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -10,114 +11,278 @@ struct SettingsView: View {
     @State private var selection = "通用"
     @State private var query = ""
     @State private var focusID: String?
-    @State private var tabInputExpanded = false
+    @State private var panelKind: FloatingPanelSettingsKind = .addressInput
     @State private var tabAdvanced = false
     @State private var searchSection = "搜索引擎"
     @State private var importing = false
     @State private var clearing = false
-    init(store: BrowserStore, initialSection: String = "通用") {
+    @State private var managingPasswords = false
+    @State private var settingsBackup: SettingsBackup?
+    @State private var settingsBackupFilename = ""
+    @State private var settingsBackupStatus: String?
+    @State private var settingsBackupFailed = false
+    init(store: BrowserStore, updates: ApplicationUpdates, initialSection: String = "通用") {
         self.store = store
+        self.updates = updates
         _selection = State(initialValue: initialSection)
     }
+    private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var scrollTarget: String { isSearching ? "settings-top" : focusID ?? "settings-top" }
+
     var body: some View {
         HStack(spacing: 0) {
             ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 2) {
-                TextField(tr("搜索设置"), text: $query).textFieldStyle(.roundedBorder)
-                    .accessibilityIdentifier("settings-search").padding(.bottom, 8)
-                ForEach(SettingsCategory.all) { section in
-                    SettingsNavigationRow(category: section, selected: selection == section.title) { query = ""; focusID = nil; selection = section.title }
-                }
-            }.padding(10).padding(.top, 8)
-            }.frame(width: 216)
-                .background(palette.sidebar)
-            palette.separator.frame(width: 1).accessibilityHidden(true)
-            ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(tr(query.isEmpty ? selection : "搜索设置")).id("settings-top").font(.system(size: 22, weight: .semibold))
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.bottom, 16)
-                    if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        settingsContent.id(preferences.values.language)
-                    } else {
-                        searchResults
+                VStack(spacing: 2) {
+                    settingsSearchField.padding(.bottom, 7)
+                    ForEach(SettingsCategory.all) { section in
+                        SettingsNavigationRow(category: section, selected: !isSearching && selection == section.title) {
+                            focusID = nil
+                            query = ""
+                            selection = section.title
+                        }
                     }
-                }.frame(maxWidth: 720, alignment: .leading)
-                    .padding(24).frame(maxWidth: .infinity, alignment: .topLeading)
-            }.background(palette.canvas)
-                .onChange(of: selection) { old, _ in if old == "标签" { tabAdvanced = false; tabInputExpanded = false }; DispatchQueue.main.async { proxy.scrollTo(focusID ?? "settings-top", anchor: .top) } }
-                .onChange(of: focusID) { _, _ in DispatchQueue.main.async { proxy.scrollTo(focusID ?? "settings-top", anchor: .top) } }
-                .onChange(of: query) { _, _ in if !query.isEmpty { proxy.scrollTo("settings-top", anchor: .top) } }
+                }.padding(10)
             }
-        }.frame(minWidth: 760, minHeight: 540)
-        // Native pickers also use secondary foreground styles for their bezel.
-        // Keep description colors on Text so a light control cannot inherit a dark fill.
+            .frame(width: 192)
+            .background(palette.sidebar)
+            palette.separator.frame(width: 1).accessibilityHidden(true)
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(tr(isSearching ? "搜索设置" : selection))
+                            .font(.system(size: 23, weight: .semibold))
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.bottom, 12)
+                            .id("settings-top")
+                        if isSearching { searchResults }
+                        else { settingsContent.id(preferences.values.language) }
+                    }
+                    .frame(maxWidth: 680, alignment: .leading)
+                    .padding(22)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .background(palette.canvas)
+                .onChange(of: selection) { old, _ in
+                    if old == "标签" { tabAdvanced = false }
+                    DispatchQueue.main.async { proxy.scrollTo(scrollTarget, anchor: .top) }
+                }
+                .onChange(of: scrollTarget) { _, target in
+                    DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
+                }
+                .onChange(of: isSearching) { _, searching in
+                    if searching { focusID = nil }
+                }
+            }
+        }
+        .frame(minWidth: 760, minHeight: 510)
         .foregroundStyle(palette.text)
         .buttonStyle(SettingsActionButtonStyle())
         .tint(palette.accent)
         .sheet(isPresented: $importing) { BrowserImportPanel(store: store) }
         .sheet(isPresented: $clearing) { ClearDataPanel(store: store) }
+        .sheet(isPresented: $managingPasswords) {
+            BrowserCredentialPanel(store: .local(profile: LocalFiles.directory, bundleID: Bundle.main.bundleIdentifier))
+        }
+        .alert(tr("导入设置？"), isPresented: Binding(get: { settingsBackup != nil }, set: { if !$0 { settingsBackup = nil } }),
+               presenting: settingsBackup) { backup in
+            Button(tr("取消"), role: .cancel) {}
+            Button(tr("替换设置"), role: .destructive) { restoreSettings(backup) }
+        } message: { _ in
+            Text(settingsBackupFilename + "\n\n" + tr("这将替换当前 Suye 设置，包括自定义搜索引擎和网站权限。"))
+        }
     }
+
+    private var settingsSearchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").settingsSecondaryText().accessibilityHidden(true)
+            TextField(tr("搜索设置"), text: $query)
+                .textFieldStyle(.plain)
+                .accessibilityIdentifier("settings-search")
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .settingsSecondaryText()
+                    .help(tr("清除搜索"))
+                    .accessibilityLabel(tr("清除搜索"))
+            }
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 8).frame(height: 27)
+        .background(palette.control, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.separator))
+    }
+
     @ViewBuilder private var settingsContent: some View {
         switch selection {
         case "通用":
-            SettingsSectionHeading(title: "语言与启动", symbol: "globe")
-            row("界面语言", "用于菜单、设置和提示，不翻译网页内容。") { Picker("", selection: $preferences.values.language) { Text("简体中文").tag("zh-Hans"); Text("English").tag("en") }.labelsHidden().frame(width: 165) }
-            row("启动时") { Picker("", selection: $preferences.values.restoreSession) { Text(tr("继续上次的网页和布局")).tag(true); Text(tr("打开地址输入框")).tag(false) }.labelsHidden().frame(width: 200) }
-            SettingsSectionHeading(title: "资料与系统", symbol: "externaldrive")
-            row("默认浏览器", "通过 macOS 系统设置确认。") { Button(tr("打开系统设置…")) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!) } }
-            row("浏览器资料", "从其他浏览器直接导入，或选择导出文件。") { Button(tr("导入…")) { importing = true } }
-            note("界面语言立即生效；Chromium 内置提示的语言在重启后生效。")
+            SettingsControlRow(title: "启动时", symbol: "arrow.clockwise") {
+                Picker(tr("启动时"), selection: $preferences.values.restoreSession) {
+                    Text(tr("继续上次的网页和布局")).tag(true)
+                    Text(tr("打开地址输入框")).tag(false)
+                }.labelsHidden().frame(width: 200)
+            }
+            SettingsControlRow(title: "默认浏览器", symbol: "globe") {
+                Button(tr("打开系统设置…")) {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!)
+                }
+            }
+            SettingsControlRow(title: "浏览器资料", symbol: "tray.and.arrow.down") {
+                Button(tr("导入…")) { importing = true }
+            }
+            SettingsControlRow(title: "设置备份", detail: "将 Suye 设置保存为 JSON 文件，或从备份恢复。", symbol: "doc.badge.arrow.up") {
+                HStack(spacing: 8) {
+                    Button(tr("导出设置…"), action: exportSettings)
+                    Button(tr("导入设置…"), action: chooseSettingsBackup)
+                }
+            }
+            if let settingsBackupStatus {
+                Text(settingsBackupStatus).font(.system(size: 12))
+                    .foregroundStyle(settingsBackupFailed ? Color.red : palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled).padding(.vertical, 6)
+            }
+            if updates.available {
+                SettingsSectionHeading(title: "软件更新", symbol: "arrow.clockwise")
+                row("自动检查更新", "Suye 打开时每天检查一次。") {
+                    Toggle(tr("自动检查更新"), isOn: $updates.automaticallyChecks)
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
+                row("自动下载并在退出时安装") {
+                    Toggle(tr("自动下载并在退出时安装"), isOn: $updates.automaticallyInstalls)
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        .disabled(!updates.automaticallyChecks)
+                }
+            }
         case "外观":
+            SettingsControlRow(title: "外观模式", symbol: "circle.lefthalf.filled") {
+                appearanceModes($preferences.values.theme)
+            }
+            SettingsControlRow(title: "应用图标", symbol: "app") {
+                appIconPicker
+            }
             SidebarAppearanceControls(appearance: Binding(get: { preferences.values.resolvedSidebarAppearance }, set: { preferences.values.sidebarAppearance = $0 }))
             windowBorderSettings
-            SettingsSectionHeading(title: "应用图标", symbol: "app.fill")
-            appIconPicker
-            SettingsSectionHeading(title: "网站外观", symbol: "globe", detail: "向支持的网站提供明暗偏好，不强制改写网页颜色。与浏览器界面主题分别设置。")
-            row("网站配色") {
-                Picker(tr("网站配色"), selection: Binding(get: { preferences.values.websites.resolvedAppearance }, set: { preferences.values.websites.appearance = $0 })) {
-                    Text(tr("跟随系统")).tag("system"); Text(tr("浅色")).tag("light"); Text(tr("深色")).tag("dark")
-                }.labelsHidden().frame(width: 165)
+            SettingsSectionHeading(title: "网站外观", symbol: "globe")
+            row("网站配色", "向支持的网站提供明暗偏好。") {
+                appearanceModes(Binding(get: { preferences.values.websites.resolvedAppearance }, set: { preferences.values.websites.appearance = $0 }))
             }
-            row("默认网页缩放") { Picker("", selection: $preferences.values.zoom) { ForEach([80,90,100,110,125,150], id: \.self) { Text("\($0)%").tag($0) } }.labelsHidden().frame(width: 165) }
+            row("默认网页缩放") {
+                Picker(tr("默认网页缩放"), selection: $preferences.values.zoom) {
+                    ForEach([80, 90, 100, 110, 125, 150], id: \.self) { Text("\($0)%").tag($0) }
+                }.labelsHidden().frame(width: 120)
+            }
         case "标签":
-            TabSettings(preferences: preferences, inputAppearanceExpanded: $tabInputExpanded, advanced: $tabAdvanced)
-        case "链接预览":
-            LinkPreviewSettings(preferences: preferences)
+            TabSettings(preferences: preferences, advanced: $tabAdvanced)
+        case "浮层":
+            FloatingPanelSettings(preferences: preferences, kind: $panelKind)
         case "搜索":
-            SettingsSubnavigation(selection: $searchSection, items: [("搜索引擎", "magnifyingglass"), ("搜索来源", "line.3.horizontal.decrease.circle"), ("地址显示", "link")])
+            SettingsSubnavigation(selection: $searchSection,
+                items: [("搜索引擎", "搜索引擎", "magnifyingglass"),
+                        ("搜索来源", "搜索来源", "line.3.horizontal.decrease.circle"),
+                        ("地址显示", "地址显示", "link")])
+                .padding(.bottom, 8).id("search-sections")
             searchSettings
         case "扩展": ExtensionsSettings(store: store)
         case "网站设置":
             WebsiteSettings(store: store, preferences: preferences)
         case "语言":
+            SettingsControlRow(title: "界面语言", detail: "Chromium 内置提示的语言在重启后生效。", symbol: "character.bubble") {
+                Picker(tr("界面语言"), selection: $preferences.values.language) {
+                    Text("简体中文").tag("zh-Hans")
+                    Text("English").tag("en")
+                }.labelsHidden().frame(width: 130)
+            }
             WebsiteLanguageSettings(preferences: preferences)
         case "隐私与安全":
+            SettingsControlRow(title: "网站密码", detail: "在本机钥匙串中保存 HTTPS 网站密码。", symbol: "key") {
+                Button(tr("管理密码…")) { managingPasswords = true }
+            }
             row("记录访问历史", "关闭后不再添加访问记录；已有历史保留。会话恢复与 Cookie 仍独立保存。") {
                 Toggle("", isOn: Binding(get: { preferences.values.websites.recordHistory }, set: { preferences.values.websites.recordHistory = $0 }))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(tr("记录访问历史"))
             }
             row("资料存储", "浏览资料仅保存在本机。") { Button(tr("在访达中显示")) { NSWorkspace.shared.activateFileViewerSelecting([LocalFiles.directory]) } }
             row("清除浏览数据", "选择时间范围及历史、Cookie、网站存储或网络缓存。") { Button(tr("清除…")) { clearing = true } }
-            note("首版无需 Suye 账号，不提供云同步。")
         case "下载":
-            row("保存位置") { Button(URL(fileURLWithPath: preferences.values.downloadDirectory).lastPathComponent + "…") { chooseDownloadDirectory() }.help(preferences.values.downloadDirectory) }
-            row("每次下载前询问保存位置") { Toggle("", isOn: $preferences.values.askDownload).labelsHidden().toggleStyle(.switch).controlSize(.small) }
+            SettingsControlRow(title: "保存位置") {
+                Button { chooseDownloadDirectory() } label: {
+                    Label(URL(fileURLWithPath: preferences.values.downloadDirectory).lastPathComponent + "…", systemImage: "folder")
+                }.help(preferences.values.downloadDirectory)
+            }
+            row("每次下载前询问保存位置") {
+                Toggle(tr("每次下载前询问保存位置"), isOn: $preferences.values.askDownload)
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
         case "快捷键":
             ShortcutSettings(preferences: preferences)
-            note("点击快捷键后按下新组合。冲突的组合不会保存；Escape 取消。Command + 1…8 选择标签，Command + 9 选择最后一个标签。")
         default:
-            Text(tr("Suye")).font(.system(size: 42, weight: .light)).foregroundStyle(SettingsCategory.accent).padding(.bottom, 8)
-            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.2"
-            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-            Text("\(version) Alpha\(build.map { " (\($0))" } ?? "") · macOS Apple Silicon")
-                .settingsSecondaryText().font(.system(size: 12)).padding(.bottom, 25)
-            row("内核") { Text("Chromium " + PBEngine.version()).font(.system(size: 12)) }
-            row("资料存储") { Text(tr("仅本地")).font(.system(size: 12)) }
-            row("开源许可") { Button(tr("查看许可…")) { if let url = Bundle.main.url(forResource: "CEF-LICENSE", withExtension: "txt") { NSWorkspace.shared.open(url) } } }
-            note("此版本用于早期试用，暂需手动更新。")
+            EmptyView()
         }
+    }
+
+    private func exportSettings() {
+        let panel = NSSavePanel()
+        panel.title = tr("导出设置…")
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Suye Settings.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let backup = SettingsBackup(preferences: preferences.values, installedExtensions: store.extensions,
+                                    softwareUpdates: updates.backupSettings)
+        do {
+            try backup.write(to: url)
+            settingsBackupStatus = tr("设置已导出。")
+            settingsBackupFailed = false
+        } catch {
+            settingsBackupStatus = tr("无法导出设置。")
+            settingsBackupFailed = true
+        }
+    }
+
+    private func chooseSettingsBackup() {
+        let panel = NSOpenPanel()
+        panel.title = tr("导入设置…")
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        settingsBackupStatus = nil
+        do {
+            settingsBackupFilename = url.lastPathComponent
+            settingsBackup = try SettingsBackup.read(from: url)
+        } catch {
+            switch error {
+            case SettingsBackup.Failure.unsupportedVersion: settingsBackupStatus = tr("此设置备份的版本与当前 Suye 不兼容。")
+            case SettingsBackup.Failure.invalid: settingsBackupStatus = tr("请选择有效的 Suye 设置备份文件。")
+            case SettingsBackup.Failure.tooLarge: settingsBackupStatus = tr("设置备份文件超过 8 MB。")
+            default: settingsBackupStatus = tr("无法读取设置备份文件。")
+            }
+            settingsBackupFailed = true
+        }
+    }
+
+    private func restoreSettings(_ backup: SettingsBackup) {
+        let languageChanged = preferences.values.language != backup.preferences.language
+        let installedIDs = Set(store.extensions.map(\.id))
+        let missingExtensions = !Set(backup.extensions.keys).isSubset(of: installedIDs)
+        let restored = backup.restoredPreferences(over: preferences.values, installedExtensions: store.extensions)
+        do {
+            try preferences.replaceSettings(with: restored)
+        } catch {
+            settingsBackupStatus = tr("无法保存导入的设置。")
+            settingsBackupFailed = true
+            return
+        }
+        store.applyExtensionSettings()
+        updates.restoreSettings(backup.softwareUpdates)
+        var status = [tr("设置已导入。")]
+        if missingExtensions { status.append(tr("已跳过未安装扩展的设置。")) }
+        if restored.downloadDirectory != backup.preferences.downloadDirectory {
+            status.append(tr("原下载文件夹不可用，已使用本机的默认下载文件夹。"))
+        }
+        if languageChanged { status.append(tr("Chromium 内置提示的语言在重启后生效。")) }
+        if store.extensionRestartNeeded { status.append(tr("扩展配置已保存，重启后生效。")) }
+        if let error = preferences.websiteError { status.append(error) }
+        settingsBackupStatus = status.joined(separator: "\n")
+        settingsBackupFailed = preferences.websiteError != nil
     }
     private var windowBorderSettings: some View {
         let border = preferences.values.windowBorder
@@ -130,13 +295,11 @@ struct SettingsView: View {
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
             row("边框宽度") {
-                HStack {
-                    Slider(value: Binding(get: { preferences.values.windowBorder.resolvedWidth }, set: { preferences.values.windowBorder.width = $0 }),
-                           in: WindowBorderAppearance.widthRange, step: 1) { Text(tr("边框宽度")) }
-                        .labelsHidden().frame(width: 120)
-                    Text("\(Int(border.resolvedWidth.rounded())) pt").font(.system(size: 12).monospacedDigit())
-                        .settingsSecondaryText().frame(width: 40, alignment: .trailing)
-                }.disabled(!border.isVisible)
+                SettingsValueSlider(title: "边框宽度", value: Binding(
+                    get: { preferences.values.windowBorder.resolvedWidth },
+                    set: { preferences.values.windowBorder.width = $0 }
+                ), range: WindowBorderAppearance.widthRange, step: 1)
+                .disabled(!border.isVisible)
             }
             row("边框颜色") {
                 HStack {
@@ -145,7 +308,7 @@ struct SettingsView: View {
                     })) {
                         Text(tr("跟随侧栏主题")).tag(false)
                         Text(tr("自定义")).tag(true)
-                    }.labelsHidden().frame(width: 145)
+                    }.labelsHidden().frame(width: 172)
                     if customColor != nil {
                         ColorPicker(tr("自定义颜色"), selection: Binding(get: {
                             Color(nsColor: preferences.values.windowBorder.colorHex.flatMap(NSColor.init(suyeHex:)) ?? themeColor)
@@ -155,31 +318,37 @@ struct SettingsView: View {
                     }
                 }.disabled(!border.isVisible)
             }
-            row("顶部全宽拖动区", "收起侧栏或隐藏边框时也可使用。") {
+            row("顶部全宽拖动区") {
                 Toggle(tr("顶部全宽拖动区"), isOn: $preferences.values.enablesFullWidthWindowDrag)
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
         }
     }
     private var searchResults: some View {
-        let results = SettingsSearchEntry.all.filter { $0.matches(query, localizedTitle: tr($0.title), localizedCategory: tr($0.category)) }
+        let entries = SettingsSearchEntry.all + (updates.available ? SettingsSearchEntry.updates : [])
+        let results = entries.filter { $0.matches(query, localizedTitle: tr($0.title), localizedCategory: tr($0.category)) }
         return VStack(alignment: .leading, spacing: 0) {
             if results.isEmpty { Text(tr("没有找到设置")).font(.system(size: 13)).settingsSecondaryText() }
             ForEach(results) { entry in
                 Button {
                     if let section = entry.searchSection { searchSection = section }
-                    if entry.title == "新标签与地址输入" { tabInputExpanded = true }
+                    if let panel = entry.panel { panelKind = panel }
                     if entry.title == "高级设置" || entry.advancedTabSettings { tabAdvanced = true }
-                    query = ""; selection = entry.category; focusID = entry.title
+                    focusID = entry.targetID
+                    selection = entry.category
+                    query = ""
                 } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(tr(entry.title)).font(.system(size: 14))
+                    HStack(spacing: 10) {
+                        if let symbol = SettingsCategory.all.first(where: { $0.title == entry.category })?.symbol {
+                            Image(systemName: symbol).settingsSecondaryText().frame(width: 20).accessibilityHidden(true)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr(entry.title)).font(.system(size: 13))
                             Text(tr(entry.category)).font(.system(size: 12)).settingsSecondaryText()
                         }
                         Spacer()
                         Image(systemName: "chevron.right").font(.system(size: 11)).settingsSecondaryText()
-                    }.padding(.vertical, 12).contentShape(Rectangle())
+                    }.padding(.vertical, 7).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(tr(entry.category) + ": " + tr(entry.title))
                 SettingsDivider()
             }
@@ -188,63 +357,49 @@ struct SettingsView: View {
     @ViewBuilder private var searchSettings: some View {
         switch searchSection {
         case "搜索引擎":
-            SettingsSectionHeading(title: "搜索服务与关键词", symbol: "magnifyingglass")
             row("默认搜索引擎") { Picker("", selection: $preferences.values.searchEngine) { ForEach(["Google", "Bing", "百度", "DuckDuckGo"], id: \.self) { Text($0).tag($0) }; ForEach(preferences.values.browsing.engines) { Text($0.name).tag($0.id.uuidString) } }.labelsHidden().frame(width: 165) }
             SearchProvidersSettings(preferences: preferences)
             note("仅在确认搜索后向所选搜索引擎发送查询；不发送在线输入建议。")
         case "搜索来源":
-            SettingsSectionHeading(title: "地址框里的建议", symbol: "line.3.horizontal.decrease.circle", detail: "只显示你需要的来源，所有建议先在本机匹配。")
             option(.suggestTabs, "地址栏搜索已打开的标签")
             option(.suggestBookmarks, "地址栏搜索书签")
             option(.suggestHistory, "地址栏搜索历史记录")
             option(.suggestClipboard, "剪贴板网址建议", "仅在打开地址框时读取剪贴板中的 HTTP／HTTPS 网址，不向网站发送。")
             option(.suggestRecentSearches, "最近搜索建议")
-            row("清除最近搜索") { Button(tr("清除最近搜索")) { preferences.values.browsing.recentSearches = nil } }
+            row("清除最近搜索") {
+                SettingsIconButton("trash", title: "清除最近搜索") { preferences.values.browsing.recentSearches = nil }
+                    .disabled(preferences.values.browsing.recentSearches?.isEmpty != false)
+            }
         default:
-            SettingsSectionHeading(title: "地址与输入", symbol: "link")
             option(.fullAddress, "展示完整链接", "地址栏显示协议、路径及参数；长链接自动换行。")
             option(.rememberDraft, "保留未提交的地址输入")
-            row("新标签与地址输入", "调整输入弹层的大小、位置、背景与透明度。") { Button(tr("前往标签设置…")) { tabInputExpanded = true; selection = "标签" } }
         }
     }
     private func option(_ flag: BrowsingFlag, _ title: String, _ description: String = "") -> some View {
         row(title, description) { Toggle("", isOn: Binding(get: { preferences.values.browsing.enabled(flag) }, set: { preferences.values.browsing.set(flag, $0) })).labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(tr(title)) }
     }
     private var appIconPicker: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(tr("应用图标")).font(.system(size: 13))
-                    Text(tr("立即更新程序坞图标，并记住你的选择。"))
-                        .font(.system(size: 12)).settingsSecondaryText()
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                HStack(spacing: 10) {
-                    ForEach(BrowserAppIcon.allCases) { icon in
-                        let selected = preferences.selectedAppIcon == icon
-                        Button { preferences.selectedAppIcon = icon } label: {
-                            VStack(spacing: 5) {
-                                if let image = ApplicationIcon.image(for: icon) {
-                                    Image(nsImage: image).resizable().interpolation(.high).frame(width: 56, height: 56)
-                                }
-                                Text(tr(icon.titleKey)).font(.system(size: 11))
-                            }
-                            .padding(8).frame(minWidth: 88)
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? SettingsCategory.accent : .primary.opacity(0.12), lineWidth: selected ? 1.5 : 1))
-                            .contentShape(RoundedRectangle(cornerRadius: 8))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(tr(icon.titleKey))
-                        .accessibilityValue(tr(selected ? "已选择" : "未选择"))
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .accessibilityIdentifier("app-icon-" + icon.rawValue)
+        SettingsIconChoices {
+            ForEach(BrowserAppIcon.allCases) { icon in
+                SettingsIconButton(title: icon.titleKey, selected: preferences.selectedAppIcon == icon,
+                                   action: { preferences.selectedAppIcon = icon }) {
+                    if let image = ApplicationIcon.image(for: icon) {
+                        Image(nsImage: image).resizable().interpolation(.high).frame(width: 26, height: 26)
                     }
                 }
-            }.padding(.vertical, 12)
-            SettingsDivider()
+                .accessibilityIdentifier("app-icon-" + icon.rawValue)
+            }
         }
     }
+
+    private func appearanceModes(_ selection: Binding<String>) -> some View {
+        SettingsIconChoices {
+            SettingsIconButton("circle.lefthalf.filled", title: "跟随系统", selected: selection.wrappedValue == "system") { selection.wrappedValue = "system" }
+            SettingsIconButton("sun.max", title: "浅色", selected: selection.wrappedValue == "light") { selection.wrappedValue = "light" }
+            SettingsIconButton("moon", title: "深色", selected: selection.wrappedValue == "dark") { selection.wrappedValue = "dark" }
+        }
+    }
+
     private func row<Content: View>(_ title: String, _ description: String = "", @ViewBuilder content: @escaping () -> Content) -> some View {
         SettingsControlRow(title: title, detail: description, content: content)
     }

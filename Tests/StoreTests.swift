@@ -605,23 +605,37 @@ enum StoreTests {
            {"id":"d","parentId":"wrap2","title":"Last","url":"https://last.example"}]}]}]}]
         """#.utf8))
         let quickOriginal = quickTree
-        let quick = BookmarkQuickList(roots: quickTree)
-        precondition(quick.roots.map(\.id) == ["a", "topic", "d"])
+        let quick = BookmarkQuickList(roots: quickTree, migrationFolderTitle: "Imported")
+        precondition(quick.roots.map(\.id) == ["wrap2"])
         precondition(quick.bookmarks.map(\.id) == ["a", "b", "c", "d"])
-        precondition(quick.rows(expanded: []).map(\.id) == ["a", "topic", "d"])
-        let unfolded = quick.rows(expanded: ["topic"])
-        precondition(unfolded.map(\.id) == ["a", "topic", "b", "c", "d"] && unfolded.map(\.depth) == [0, 0, 1, 1, 0])
-        precondition(quick.count(in: quick.roots[1]) == 2)
-        precondition(quick.matches("研究").map(\.id) == ["b", "c"] && quick.matches("resume").map(\.id) == ["b"])
-        precondition(quick.matches("shared.example").count == 2 && quick.matches("missing").isEmpty)
+        precondition(quick.rows(expanded: []).map(\.id) == ["wrap2"])
+        let unfolded = quick.rows(expanded: ["wrap2", "chain", "topic"])
+        precondition(unfolded.map(\.id) == ["wrap2", "a", "chain", "topic", "b", "c", "d"])
+        precondition(unfolded.map(\.depth) == [0, 1, 1, 2, 3, 3, 1])
+        precondition(quick.count(in: quick.roots[0]) == 4)
+        precondition(quick.searchRows("研究").map(\.id) == ["b", "c"] && quick.searchRows("resume").map(\.id) == ["b"])
+        precondition(quick.searchRows("shared.example").count == 2 && quick.searchRows("missing").isEmpty)
         precondition(quick.path(of: quick.bookmarks[1]) == tr("其他书签") + " / Imported / Bookmarks Bar / Outer / 研究")
         precondition(quickTree == quickOriginal)
         precondition(BookmarkQuickList(roots: Array(quickTree.prefix(1))).roots.isEmpty)
+        precondition(BookmarkQuickList(roots: quickTree).roots.map(\.id) == ["wrap"])
+        precondition(BookmarkQuickList(roots: quickTree, migrationFolderTitle: "Bookmarks Bar").roots.map(\.id) == ["wrap"])
         let splitRoots = BookmarkQuickList(roots: [
             BookmarkNode(id: "bar", parentId: "0", title: "Bar", children: [BookmarkNode(id: "x", parentId: "bar", title: "A", url: "https://same.example")]),
             BookmarkNode(id: "other", parentId: "0", title: "Other", children: [BookmarkNode(id: "y", parentId: "other", title: "A", url: "https://same.example")])])
         precondition(splitRoots.roots.map(\.id) == ["x", "y"] && splitRoots.bookmarks.count == 2)
-        print("PASS: quick bookmarks omit empty branches and unwrap import folders without changing node identities, order or source data")
+        precondition(splitRoots.searchRows("A").map(\.detail) == ["Bar", "Other"])
+        let sameFolder = BookmarkQuickList(roots: [BookmarkNode(id: "topic", title: "Research", children: [
+            BookmarkNode(id: "one", title: "Setup Guide", url: "https://first.example/start"),
+            BookmarkNode(id: "two", title: "setup guide", url: "https://second.example/start"),
+            BookmarkNode(id: "three", title: "Install Guide", url: "https://second.example/install"),
+            BookmarkNode(id: "four", title: "Install Guide", url: "https://second.example/legacy"),
+            BookmarkNode(id: "five", title: "Reference Guide", url: "https://second.example/reference")])])
+        precondition(sameFolder.roots.map(\.id) == ["topic"])
+        precondition(sameFolder.rows(expanded: ["topic"]).allSatisfy { $0.detail == nil })
+        precondition(sameFolder.searchRows("guide").map(\.detail) == ["first.example", "second.example", "https://second.example/install", "https://second.example/legacy", nil])
+        precondition(sameFolder.searchRows("first.example").map(\.detail) == [nil])
+        print("PASS: quick bookmarks preserve user folders, unwrap known migration folders and distinguish same-title search results")
         let websiteStore = BrowserStore(preferences: Preferences())
         let cutoff = Date(timeIntervalSince1970: 1800000000)
         let older = HistoryEntry(title: "Keep", url: "https://older.example", date: cutoff.addingTimeInterval(-1))

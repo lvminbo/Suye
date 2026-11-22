@@ -362,6 +362,25 @@ struct ImportedExtension: Codable, Identifiable, Equatable {
     var sourceID: String? = nil
     var pinnedToAddressBar: Bool? = nil
 }
+struct ExtensionSettings: Codable, Equatable {
+    var enabled: Bool
+    var pinnedToAddressBar: Bool
+
+    init(_ extensionRecord: ImportedExtension) {
+        enabled = extensionRecord.enabled != false
+        pinnedToAddressBar = extensionRecord.pinnedToAddressBar == true
+    }
+
+    static func applying(_ settings: [String: Self]?, to records: [ImportedExtension]) -> [ImportedExtension] {
+        records.map { record in
+            guard let setting = settings?[record.id] else { return record }
+            var record = record
+            record.enabled = setting.enabled
+            record.pinnedToAddressBar = setting.pinnedToAddressBar
+            return record
+        }
+    }
+}
 struct SidebarAppearance: Codable, Equatable {
     static let editableTransparency = 0.0...0.7
 
@@ -505,6 +524,7 @@ struct WindowBorderAppearance: Codable, Equatable {
 }
 
 struct PreferencesData: Codable {
+    var extensionSettings: [String: ExtensionSettings]?
     var websitePreferences: WebsitePreferences?
     var siteAppearances: [String: SiteAppearance]? = nil
     var websites: WebsitePreferences { get { websitePreferences ?? WebsitePreferences() } set { websitePreferences = newValue } }

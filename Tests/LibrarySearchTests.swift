@@ -27,6 +27,33 @@ import Foundation
         precondition(search("not-present").rows.isEmpty)
         print("PASS: empty and typed history-first suggestions, newest visit ordering, cross-source deduplication, limits and source switches")
 
+        let opusBookmarks = [
+            Bookmark(title: "Opus 編碼規範", url: "https://rfc.example/codec", folder: "Café"),
+            Bookmark(title: "Opus RTP Payload", url: "https://rfc.example/payload", folder: ""),
+            Bookmark(title: "Opus duplicate", url: "https://notes.example/recent", folder: "")
+        ]
+        let opusHistory = [
+            HistoryEntry(title: "Opus RTP notes", url: "https://notes.example/recent", date: Date(timeIntervalSince1970: 20)),
+            HistoryEntry(title: "Opus setup", url: "https://notes.example/setup", date: Date(timeIntervalSince1970: 10))
+        ]
+        func commandSearch(_ query: String, limit: Int = 40) -> LibrarySearchPage {
+            var result: LibrarySearchPage?
+            service.search(query, revision: .init(bookmarks: 4, history: 4), bookmarks: opusBookmarks, history: opusHistory,
+                           includeBookmarks: true, includeHistory: true, limit: limit, uniqueURLs: true,
+                           debounce: false, commandBar: true) { result = $0 }
+            let deadline = Date().addingTimeInterval(5)
+            while result == nil && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+            return result!
+        }
+        precondition(commandSearch("ＯＰＵＳ").rows.map(\.title) ==
+                     ["Opus 編碼規範", "Opus RTP notes", "Opus RTP Payload", "Opus setup"],
+                     "The command bar mixes both sources and emits each URL once")
+        precondition(commandSearch("codec 編碼 opu cafe").rows.first?.url == opusBookmarks[0].url,
+                     "Every term can match a different indexed field, regardless of order or case")
+        precondition(commandSearch("opu missing").rows.isEmpty && commandSearch("opuz").rows.isEmpty)
+        precondition(commandSearch("opus", limit: 1).hasMore)
+        print("PASS: command bar word matching, normalization, mixed sources, URL deduplication and limits")
+
         // This lands exactly on a wall-clock half-hour boundary. The reloads
         // below straddle it and must still count as one visit.
         let now = Date(timeIntervalSince1970: 1_800_000_000)

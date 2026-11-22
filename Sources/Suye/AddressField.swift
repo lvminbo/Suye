@@ -10,6 +10,8 @@ struct AddressField: NSViewRepresentable {
     var cancel: () -> Void
     var moveSelection: ((Int) -> Void)? = nil
     var submitBackwards: (() -> Void)? = nil
+    var handleTab: (() -> Bool)? = nil
+    var handleBackspace: (() -> Bool)? = nil
     var placeholder = "搜索或输入网址"
     var fontSize: CGFloat = 16
     var fontWeight: NSFont.Weight = .regular
@@ -91,6 +93,8 @@ struct AddressField: NSViewRepresentable {
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             // Let the input method consume arrows, Return and Escape while composing.
             guard !textView.hasMarkedText() else { return false }
+            if commandSelector == #selector(NSResponder.insertTab(_:)), parent.handleTab?() == true { return true }
+            if commandSelector == #selector(NSResponder.deleteBackward(_:)), parent.handleBackspace?() == true { return true }
             if commandSelector == #selector(NSResponder.moveDown(_:)), let move = parent.moveSelection { move(1); return true }
             if commandSelector == #selector(NSResponder.moveUp(_:)), let move = parent.moveSelection { move(-1); return true }
             if commandSelector == #selector(NSResponder.insertNewline(_:)) {

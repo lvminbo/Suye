@@ -3,11 +3,13 @@
 Only public certificate fingerprints are persisted here. Private keys remain in
 the macOS keychain and are used by codesign through the system's normal ACLs.
 """
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 
 class SigningError(RuntimeError):
@@ -39,7 +41,30 @@ def select_identity(identities, saved=None, requested=None):
     return {'sha1': fingerprint, 'name': identities[fingerprint]}
 
 
-def resolve_identity(build_directory):
+def requested_identity():
+    return os.environ.get('SUYE_SIGN_IDENTITY') or os.environ.get('PACE_SIGN_IDENTITY')
+
+
+def signing_fingerprint(app):
+    with tempfile.TemporaryDirectory(prefix='suye-signing-') as directory:
+        try:
+            subprocess.run(['/usr/bin/codesign', '--display', '--extract-certificates', str(app.resolve())],
+                           cwd=directory, capture_output=True, text=True, check=True)
+        except subprocess.CalledProcessError as error:
+            raise SigningError(f'Cannot read the signing certificate from {app}: {error.stderr.strip()}') from error
+        leaf = Path(directory) / 'codesign0'
+        return hashlib.sha1(leaf.read_bytes()).hexdigest().upper() if leaf.exists() else None
+
+
+def resolve_identity(build_directory, signed_app=None):
+    output = subprocess.check_output(['security', 'find-identity', '-v', '-p', 'codesigning'], text=True)
+    identities = parse_identities(output)
+    requested = requested_identity()
+    if signed_app is not None and not requested:
+        fingerprint = signing_fingerprint(signed_app)
+        if fingerprint in identities:
+            return select_identity(identities, requested=fingerprint)
+
     path = Path(build_directory) / 'signing-identity.json'
     try:
         saved = json.loads(path.read_text()) if path.exists() else None
@@ -47,9 +72,7 @@ def resolve_identity(build_directory):
             raise ValueError('Expected an object')
     except (ValueError, OSError) as error:
         raise SigningError(f'Cannot read {path}: {error}') from error
-    output = subprocess.check_output(['security', 'find-identity', '-v', '-p', 'codesigning'], text=True)
-    requested = os.environ.get('SUYE_SIGN_IDENTITY') or os.environ.get('PACE_SIGN_IDENTITY')
-    return select_identity(parse_identities(output), saved, requested)
+    return select_identity(identities, saved, requested)
 
 
 def save_identity(build_directory, identity):

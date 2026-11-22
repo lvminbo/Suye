@@ -278,21 +278,35 @@ struct SidebarResizeHandle: NSViewRepresentable {
         var commit: ((Double) -> Void)?
         var collapse: (() -> Void)?
         var cancel: (() -> Void)?
-        private var startX: CGFloat = 0
+        private var startX: CGFloat?
         private var original = 252.0
         private var dragging = false
         override var acceptsFirstResponder: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
-        override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self); startX = event.locationInWindow.x; original = width; dragging = true }
+        override func mouseDown(with event: NSEvent) {
+            startX = event.locationInWindow.x
+            original = width
+            dragging = false
+        }
         override func mouseDragged(with event: NSEvent) { updateResize(at: event.locationInWindow.x, finished: false) }
-        override func mouseUp(with event: NSEvent) { updateResize(at: event.locationInWindow.x, finished: true) }
+        override func mouseUp(with event: NSEvent) {
+            updateResize(at: event.locationInWindow.x, finished: true)
+            startX = nil
+        }
         private func updateResize(at x: CGFloat, finished: Bool) {
-            guard dragging else { return }
-            let proposed = original + x - startX
+            guard let startX else { return }
+            let offset = x - startX
+            if !dragging {
+                guard !finished, abs(offset) >= 4 else { return }
+                dragging = true
+                window?.makeFirstResponder(self)
+            }
+            let proposed = original + offset
             let adjusted = min(360, max(210, proposed))
             if proposed <= 160 { // Continue 50 pt beyond the minimum before folding.
+                self.startX = nil
                 dragging = false
                 collapse?()
             } else if finished {
@@ -303,7 +317,7 @@ struct SidebarResizeHandle: NSViewRepresentable {
             }
         }
         override func keyDown(with event: NSEvent) {
-            if dragging && event.keyCode == 53 { dragging = false; cancel?() }
+            if dragging && event.keyCode == 53 { startX = nil; dragging = false; cancel?() }
             else if !dragging && (event.keyCode == 123 || event.keyCode == 124) { commit?(min(360, max(210, width + (event.keyCode == 123 ? -2 : 2)))) }
             else { super.keyDown(with: event) }
         }

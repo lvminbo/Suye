@@ -13,33 +13,42 @@ import sys
 import tempfile
 import time
 
-from signing import SigningError, resolve_identity
-
-
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE_ID = 'app.pace.browser'
 CODESIGN = '/usr/bin/codesign'
 RENAME_SWAP = 0x00000002
 RENAME_EXCL = 0x00000004
+QUIT_WAIT_SECONDS = 120
 
 QUIT_SOURCE = '''
 ObjC.import('AppKit');
 function run(args) {
     const apps = $.NSWorkspace.sharedWorkspace.runningApplications;
+    const target = ObjC.unwrap($.NSURL.fileURLWithPath(args[0]).URLByResolvingSymlinksInPath.path);
     const same = [];
     for (let i = 0; i < apps.count; i++) {
         const app = apps.objectAtIndex(i);
         if (ObjC.unwrap(app.bundleIdentifier) !== args[2] || app.isTerminated) continue;
         const path = ObjC.unwrap(app.bundleURL.URLByResolvingSymlinksInPath.path);
-        if (path === args[0]) same.push(app);
-        else if (args[1] === 'launch') throw Error('Another SUYE copy is running: ' + path);
+        if (path === target) same.push(app);
+        else if (args[1] === 'launch') return '请先正常退出正在运行的另一份 Suye：' + path;
+    }
+    function waitForExit(deadline) {
+        while (same.some(app => !app.isTerminated) && Date.now() < deadline) {
+            $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.2));
+        }
+        return same.every(app => app.isTerminated);
     }
     same.forEach(app => { app.terminate; });
-    const deadline = Date.now() + 15000;
-    while (same.some(app => !app.isTerminated) && Date.now() < deadline) {
-        $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.2));
+    const start = Date.now();
+    if (waitForExit(start + 2000)) return;
+    for (const app of same) {
+        if (!app.isTerminated) app.activateWithOptions($.NSApplicationActivateAllWindows);
     }
-    if (same.some(app => !app.isTerminated)) throw Error('SUYE did not quit. Resolve any window prompts and retry.');
+    console.log('正在等待 Suye 退出。请在 Suye 中处理确认窗口。若没有弹窗，可按 ⌘Q 正常退出，脚本会继续等待。');
+    if (!waitForExit(start + Number(args[3]) * 1000)) {
+        return '等待 Suye 退出超时。请在 Suye 中处理确认窗口，用 ⌘Q 正常退出后重试。';
+    }
 }
 '''
 
@@ -124,8 +133,14 @@ def bundled_processes(app):
 
 
 def stop_app(app, launch):
-    subprocess.run(['/usr/bin/osascript', '-l', 'JavaScript', '-e', QUIT_SOURCE,
-                    str(app), 'launch' if launch else 'install', BUNDLE_ID], check=True, timeout=20)
+    try:
+        result = subprocess.run(['/usr/bin/osascript', '-l', 'JavaScript', '-e', QUIT_SOURCE,
+                                 str(app), 'launch' if launch else 'install', BUNDLE_ID, str(QUIT_WAIT_SECONDS)],
+                                check=True, timeout=QUIT_WAIT_SECONDS + 5, stdout=subprocess.PIPE, text=True)
+    except subprocess.SubprocessError as error:
+        raise ValueError('macOS 退出检查未完成。请用 ⌘Q 正常退出 Suye 后重试。') from error
+    if message := result.stdout.strip():
+        raise ValueError(message)
     deadline = time.monotonic() + 10
     while bundled_processes(app):
         if time.monotonic() >= deadline:
@@ -143,7 +158,6 @@ def atomic_install(staged, target, replacing):
 
 
 def reinstall(target, optimized, launch):
-    resolve_identity(ROOT / '.build')
     target.parent.mkdir(parents=True, exist_ok=True)
     lock = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -156,6 +170,8 @@ def reinstall(target, optimized, launch):
         try:
             env = dict(os.environ, SUYE_APP_PATH=str(candidate))
             build = [sys.executable, str(ROOT / 'scripts/build.py')]
+            if replacing:
+                build.extend(['--sign-like', str(target)])
             if not optimized:
                 build.append('--development')
             print('正在构建新版 SUYE…', flush=True)
@@ -206,7 +222,7 @@ def main():
             print(f'构建：{"优化" if args.optimized else "快速开发"}；安装后{"暂不启动" if args.no_open else "启动 SUYE"}')
         else:
             reinstall(target, args.optimized, not args.no_open)
-    except (OSError, ValueError, SigningError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f'重装未完成：{error}\n')
 
 

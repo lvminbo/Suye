@@ -5,22 +5,31 @@ struct SearchProvidersSettings: View {
     @State private var editing: SearchProvider?
     @State private var adding = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack { Text(tr("自定义搜索引擎")).font(.headline); Spacer(); Button(tr("添加…")) { editing = nil; adding = true } }
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsControlRow(title: "自定义搜索引擎", symbol: "magnifyingglass") {
+                SettingsIconButton("plus", title: "添加搜索引擎") { editing = nil; adding = true }
+            }
             ForEach(preferences.values.browsing.engines) { engine in
-                HStack {
-                    VStack(alignment: .leading) { Text(engine.name); Text(engine.keyword + " · " + engine.template).font(.caption).settingsSecondaryText().lineLimit(1) }
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(engine.name).font(.system(size: 13))
+                        Text(engine.keyword + " · " + engine.template)
+                            .font(.caption).settingsSecondaryText().lineLimit(1)
+                    }.help(engine.template)
                     Spacer()
-                    Button(tr("编辑…")) { editing = engine; adding = true }
-                    Button(tr("移除")) {
+                    SettingsIconButton("pencil", title: "编辑…") { editing = engine; adding = true }
+                    SettingsIconButton("minus.circle", title: "移除") {
                         preferences.values.browsing.engines.removeAll { $0.id == engine.id }
                         if preferences.values.searchEngine == engine.id.uuidString { preferences.values.searchEngine = "Bing" }
                     }
-                }.padding(.vertical, 10)
-                Divider()
+                }.padding(.vertical, 5)
+                SettingsDivider()
             }
-            Text(tr("输入关键词、空格和查询，例如 gh Swift。网址模板中的 %s 会替换为查询内容。")).font(.caption).settingsSecondaryText()
-        }.padding(.vertical, 16)
+            if !preferences.values.browsing.engines.isEmpty {
+                Text(tr("在地址栏输入关键词、空格和查询，例如 gh Swift。"))
+                    .font(.caption).settingsSecondaryText().padding(.top, 8)
+            }
+        }
             .sheet(isPresented: $adding) {
                 SearchProviderEditor(provider: editing ?? SearchProvider(name: "", keyword: "", template: "https://"), existing: preferences.values.browsing.engines) { provider in
                     if let index = preferences.values.browsing.engines.firstIndex(where: { $0.id == provider.id }) { preferences.values.browsing.engines[index] = provider }

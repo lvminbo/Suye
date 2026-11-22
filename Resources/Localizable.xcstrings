@@ -2,6 +2,462 @@
   "sourceLanguage": "zh-Hans",
   "version": "1.0",
   "strings": {
+    "设置备份": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Settings Backup" } } }
+    },
+    "将 Suye 设置保存为 JSON 文件，或从备份恢复。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Save Suye settings to a JSON file or restore them from a backup." } } }
+    },
+    "导出设置…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Export Settings…" } } }
+    },
+    "导入设置…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Import Settings…" } } }
+    },
+    "导入设置？": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Import Settings?" } } }
+    },
+    "替换设置": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Replace Settings" } } }
+    },
+    "这将替换当前 Suye 设置，包括自定义搜索引擎和网站权限。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This will replace your current Suye settings, including custom search engines and website permissions." } } }
+    },
+    "设置已导出。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Settings exported." } } }
+    },
+    "无法导出设置。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn’t export settings." } } }
+    },
+    "此设置备份的版本与当前 Suye 不兼容。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This settings backup version is incompatible with this version of Suye." } } }
+    },
+    "请选择有效的 Suye 设置备份文件。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Choose a valid Suye settings backup file." } } }
+    },
+    "设置备份文件超过 8 MB。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The settings backup exceeds 8 MB." } } }
+    },
+    "无法读取设置备份文件。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn’t read the settings backup file." } } }
+    },
+    "无法保存导入的设置。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn’t save the imported settings." } } }
+    },
+    "设置已导入。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Settings imported." } } }
+    },
+    "已跳过未安装扩展的设置。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Skipped settings for extensions that aren’t installed." } } }
+    },
+    "原下载文件夹不可用，已使用本机的默认下载文件夹。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The original download folder is unavailable. Suye will use this Mac’s default Downloads folder." } } }
+    },
+    "标签页": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Tab" } } }
+    },
+    "浏览历史": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "History" } } }
+    },
+    "命令": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Commands" } } }
+    },
+    "搜索浏览器命令": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Search Browser Commands" } } }
+    },
+    "搜索书签、历史记录、标签页或输入网址": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Search bookmarks, history, tabs, or enter a URL" } } }
+    },
+    "没有匹配的命令": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No matching commands" } } }
+    },
+    "空输入时按 Tab 搜索命令": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Press Tab in an empty field to search commands" } } }
+    },
+    "关闭搜索框": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Close Search" } } }
+    },
+    "打开书签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Bookmark" } } }
+    },
+    "打开页面": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Page" } } }
+    },
+    "执行命令": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Run Command" } } }
+    },
+    "选择": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Choose" } } }
+    },
+    "返回搜索": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Back to Search" } } }
+    },
+    "网页搜索": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Web Search" } } }
+    },
+    "搜索 %@": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Search %@" } } }
+    },
+    "当前使用手动更新。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Updates are installed manually." } } }
+    },
+    "网站密码": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Website Passwords" } } }
+    },
+    "填写网站密码": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Fill Website Password" } } }
+    },
+    "填写网站密码…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Fill Website Password…" } } }
+    },
+    "可导入 %lld 条密码，已跳过 %lld 行。现有密码会保留。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "%lld passwords ready to import. %lld rows skipped. Existing passwords will be kept." } } }
+    },
+    "没有已保存的密码。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No saved passwords." } } }
+    },
+    "填写密码": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Fill Password" } } }
+    },
+    "更换密码…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Replace Password…" } } }
+    },
+    "更换密码": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Replace Password" } } }
+    },
+    "导入密码 CSV…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Import Password CSV…" } } }
+    },
+    "保存网站密码…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Save Website Password…" } } }
+    },
+    "保存网站密码": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Save Website Password" } } }
+    },
+    "删除已保存的密码？": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Delete Saved Password?" } } }
+    },
+    "无法读取钥匙串中的密码。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Could not read passwords from Keychain." } } }
+    },
+    "CSV 中没有可导入的 HTTPS 网站密码。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The CSV has no HTTPS website passwords to import." } } }
+    },
+    "密码 CSV 超过 10 MB。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The password CSV exceeds 10 MB." } } }
+    },
+    "无法读取密码 CSV。需要 URL、username 和 password 列。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Could not read the password CSV. It must include URL, username, and password columns." } } }
+    },
+    "已导入 %lld 条，保留 %lld 条现有密码，%lld 条未能写入钥匙串。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "%lld imported, %lld existing passwords kept, %lld could not be saved to Keychain." } } }
+    },
+    "无法删除钥匙串中的密码。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Could not delete the password from Keychain." } } }
+    },
+    "网页已变化，请重新打开密码面板。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The webpage changed. Reopen the password panel." } } }
+    },
+    "未找到可填写的同站登录表单。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No eligible sign-in form was found on this site." } } }
+    },
+    "HTTPS 网站": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "HTTPS Website" } } }
+    },
+    "用户名": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Username" } } }
+    },
+    "密码": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Password" } } }
+    },
+    "此网站和用户名已有密码。请在设置中选择更换密码。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "A password already exists for this website and username. Replace it in Settings." } } }
+    },
+    "无法将密码存入钥匙串。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Could not save the password to Keychain." } } }
+    },
+    "在本机钥匙串中保存 HTTPS 网站密码。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Save HTTPS website passwords in the local Keychain." } } }
+    },
+    "管理密码…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Manage Passwords…" } } }
+    },
+    "网页截图": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Page Screenshot" } } }
+    },
+    "截图范围": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Capture Area" } } }
+    },
+    "可见区域": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Visible Area" } } }
+    },
+    "整页": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Full Page" } } }
+    },
+    "清除选区": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Clear Selection" } } }
+    },
+    "拖动选择要保留的区域": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Drag to select the area to keep" } } }
+    },
+    "保存 PNG…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Save PNG…" } } }
+    },
+    "复制图像": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Image" } } }
+    },
+    "网页截图预览": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Screenshot Preview" } } }
+    },
+    "网页已变化，请重新截取": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The webpage changed. Capture it again." } } }
+    },
+    "网页过长或过宽，可截取可见区域": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This page is too large. Capture the visible area." } } }
+    },
+    "无法生成网页截图": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Could not capture the webpage" } } }
+    },
+    "无法复制图像": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Could not copy the image" } } }
+    },
+    "无法保存图像": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Could not save the image" } } }
+    },
+    "已折叠": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Collapsed" } } }
+    },
+    "新建下级固定目录…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "New Nested Pinned Folder…" } } }
+    },
+    "解散固定目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Ungroup Pinned Folder" } } }
+    },
+    "新建固定目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "New Pinned Folder" } } }
+    },
+    "重命名固定目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Rename Pinned Folder" } } }
+    },
+    "目录名称": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Folder Name" } } }
+    },
+    "新建固定目录…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "New Pinned Folder…" } } }
+    },
+    "移到固定目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Move to Pinned Folder" } } }
+    },
+    "移出固定目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Remove from Pinned Folder" } } }
+    },
+    "归档长时间未使用且未加载的普通标签。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Archive inactive, unloaded regular tabs." } } }
+    },
+    "外部链接": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "External Links" } } }
+    },
+    "只对其他应用交给 Suye 的网页链接生效。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Applies to links opened in Suye from other apps." } } }
+    },
+    "按站点指定打开方式": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Links by Site" } } }
+    },
+    "规则匹配域名及其子域。域名更具体的规则优先。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Rules match domains and their subdomains. More specific domains take priority." } } }
+    },
+    "域名": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Domain" } } }
+    },
+    "当前浏览窗口": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Current Browser Window" } } }
+    },
+    "临时浏览窗口": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Quick Browsing Window" } } }
+    },
+    "新建浏览窗口": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "New Browser Window" } } }
+    },
+    "新建临时浏览窗口": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "New Quick Browsing Window" } } }
+    },
+    "在完整窗口中打开": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open in Full Browser Window" } } }
+    },
+    "已归档的标签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Archived Tabs" } } }
+    },
+    "恢复": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Restore" } } }
+    },
+    "从归档中移除": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Remove from Archive" } } }
+    },
+    "归档标签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Archive Tab" } } }
+    },
+    "复制净化链接": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Clean Link" } } }
+    },
+    "复制分屏链接": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Split View Links" } } }
+    },
+    "截取网页…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Capture Webpage…" } } }
+    },
+    "12 小时": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "12 Hours" } } }
+    },
+    "24 小时": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "24 Hours" } } }
+    },
+    "7 天": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "7 Days" } } }
+    },
+    "检查更新…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Check for Updates…" } } }
+    },
+    "软件更新": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Software Update" } } }
+    },
+    "自动检查更新": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Check for Updates Automatically" } } }
+    },
+    "Suye 打开时每天检查一次。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Checks once a day while Suye is open." } } }
+    },
+    "自动下载并在退出时安装": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Download Automatically and Install on Quit" } } }
+    },
+    "Suye 更新": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Suye Update" } } }
+    },
+    "正在检查更新…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Checking for Updates…" } } }
+    },
+    "有新版 Suye": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "A Suye Update Is Available" } } }
+    },
+    "Suye %@（构建 %@）": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Suye %@ (Build %@)" } } }
+    },
+    "查看更新说明": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "View Release Notes" } } }
+    },
+    "更新说明": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Release Notes" } } }
+    },
+    "当前系统无法安装新版": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This Mac Can’t Install the Update" } } }
+    },
+    "新版需要 macOS %@ 或更高版本。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The update requires macOS %@ or later." } } }
+    },
+    "Suye 已是最新版本": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Suye Is Up to Date" } } }
+    },
+    "更新未完成": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The Update Couldn’t Be Completed" } } }
+    },
+    "无法连接更新服务器。请检查网络后重试。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn’t reach the update server. Check your connection and try again." } } }
+    },
+    "请稍后重新检查更新。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Check for updates again later." } } }
+    },
+    "下载更新": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Download Update" } } }
+    },
+    "稍后": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Later" } } }
+    },
+    "正在下载更新…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Downloading Update…" } } }
+    },
+    "正在验证并准备更新…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Verifying and Preparing Update…" } } }
+    },
+    "更新已就绪": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Update Ready to Install" } } }
+    },
+    "退出已取消。保存网页上的工作后，可以再次安装。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Suye stayed open. Save your work in open pages, then try installing again." } } }
+    },
+    "安装并重启": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Install and Relaunch" } } }
+    },
+    "正在安装更新…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Installing Update…" } } }
+    },
+    "更新已安装": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Update Installed" } } }
+    },
+    "打开方式": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Opening Behavior" } } }
+    },
+    "自动归档": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Auto Archive" } } }
+    },
+    "从其他应用打开链接": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Links from Other Apps" } } }
+    },
+    "移除规则": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Remove Rule" } } }
+    },
+    "添加规则": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add Rule" } } }
+    },
+    "浮层": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Floating Panels" } } }
+    },
+    "输入弹层": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Address Input" } } }
+    },
+    "清除搜索": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Clear Search" } } }
+    },
+    "侧栏": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sidebar" } } }
+    },
+    "编辑侧栏主题": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Edit Sidebar Theme" } } }
+    },
+    "关闭后，⌃ Tab 按列表顺序切换。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "When off, ⌃ Tab cycles through tabs in sidebar order." } } }
+    },
+    "Chromium 内置提示的语言在重启后生效。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Chromium prompts use the new language after restarting Suye." } } }
+    },
+    "向支持的网站提供明暗偏好。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Share your light or dark preference with websites." } } }
+    },
+    "权限更改后可重新加载网页。系统权限由 macOS 管理。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Reload the page to apply changes. macOS manages system permissions." } } }
+    },
+    "选择网站": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Choose Website" } } }
+    },
+    "按顺序向网站提供语言偏好，下次加载网页时生效。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Websites receive these preferences in order on the next page load." } } }
+    },
+    "添加搜索引擎": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add Search Engine" } } }
+    },
+    "在地址栏输入关键词、空格和查询，例如 gh Swift。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "In the address bar, enter the keyword, a space, and your query, such as gh Swift." } } }
+    },
+    "按位置选择标签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Select Tab by Position" } } }
+    },
+    "⌘9 选择最后一个标签。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "⌘9 selects the last tab." } } }
+    },
+    "尚未迁移扩展。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No extensions imported yet." } } }
+    },
+    "Chrome 扩展在独立窗口中运行。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Chrome extensions run in a separate window." } } }
+    },
     "窗口边框": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Window Border" } } }
     },
@@ -578,7 +1034,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Link previews"
+            "value": "Link Preview"
           }
         }
       }
@@ -833,16 +1289,6 @@
         }
       }
     },
-    "此版本用于早期试用，暂需手动更新。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This is an early preview. Updates are installed manually."
-          }
-        }
-      }
-    },
     "Suye 设置": {
       "localizations": {
         "en": {
@@ -869,6 +1315,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "About Suye"
+          }
+        }
+      }
+    },
+    "版本 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %@"
           }
         }
       }

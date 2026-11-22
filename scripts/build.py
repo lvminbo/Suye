@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the native arm64 application. Only official CEF binaries are fetched."""
+"""Build the native arm64 application with pinned CEF and Sparkle binaries."""
 import argparse
 import atexit
 import fcntl
@@ -18,11 +18,13 @@ import tarfile
 import tempfile
 import urllib.parse
 import urllib.request
-from signing import SigningError, resolve_identity, save_identity
+from signing import SigningError, requested_identity, resolve_identity, save_identity, signing_fingerprint
+from sparkle import embed_sparkle, prepare_sparkle, sign_sparkle, update_configuration
 
 APP_NAME = 'SUYE'
 APP_DISPLAY_NAME = 'Suye'
 HELPER_NAME = f'{APP_NAME} Helper'
+VERSION_PATTERN = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 
 parser = argparse.ArgumentParser(description=__doc__)
 mode = parser.add_mutually_exclusive_group()
@@ -32,22 +34,50 @@ parser.add_argument('--export-cef-inputs', type=Path, metavar='DIR', help='Expor
 parser.add_argument('--qa', action='store_true')
 parser.add_argument('--gesture-qa', action='store_true')
 parser.add_argument('--bookmark-qa', action='store_true')
-parser.add_argument('--zip', action='store_true')
-parser.add_argument('--notarize', metavar='KEYCHAIN_PROFILE', help='Build, notarize, verify and package a Developer ID release')
-parser.add_argument('--notarize-app', type=Path, metavar='APP',
-                    help='Use an existing Developer ID candidate with --notarize')
-parser.add_argument('--build-number', type=int, default=4, help='Set the integer bundle build number')
+parser.add_argument('--update-qa', action='store_true', help='Build an isolated app for testing Sparkle updates')
+parser.add_argument('--zip', action='store_true', help='Package a ZIP, including for releases with --notarize')
+parser.add_argument('--notarize', metavar='KEYCHAIN_PROFILE', help='Sign, notarize and verify the release disk image')
+existing_app = parser.add_mutually_exclusive_group()
+existing_app.add_argument('--notarize-app', type=Path, metavar='APP',
+                          help='Use an existing Developer ID candidate with --notarize')
+existing_app.add_argument('--dmg-app', type=Path, metavar='APP',
+                          help='Make a signed DMG for local review from an existing Developer ID candidate')
+parser.add_argument('--version', default='0.15.0', help='Set the public version (major.minor.patch)')
+parser.add_argument('--build-number', type=int, help='Set the integer bundle build number (local default: 4)')
+parser.add_argument('--update-feed-url', help='Set the signed Sparkle appcast URL')
+parser.add_argument('--update-public-key', help='Set the Sparkle EdDSA public key')
 parser.add_argument('--development', action='store_true', help='Use incremental, unoptimized Swift compilation for local iteration')
+parser.add_argument('--sign-like', type=Path, metavar='APP',
+                    help='Prefer the signing identity of an installed app for this build')
 parser.add_argument('--reuse-icon-cache', action='store_true')
 options = parser.parse_args()
+if options.sign_like is not None:
+    options.sign_like = options.sign_like.expanduser().absolute()
 if options.export_cef_inputs and not options.prepare_only:
     parser.error('--export-cef-inputs requires --prepare-only.')
-if (options.prepare_only or options.check) and (options.zip or options.qa or options.gesture_qa or options.bookmark_qa):
+if (options.prepare_only or options.check) and (options.zip or options.qa or options.gesture_qa or options.bookmark_qa or options.update_qa):
     parser.error('Dependency preparation and compilation checks cannot be combined with app packaging options.')
-if options.notarize is not None and (not options.notarize.strip() or options.prepare_only or options.check or options.qa or options.gesture_qa or options.bookmark_qa or options.development):
+if options.notarize is not None and (not options.notarize.strip() or options.prepare_only or options.check or options.qa or options.gesture_qa or options.bookmark_qa or options.update_qa or options.development):
     parser.error('--notarize requires a nonempty notarytool keychain profile and a production build.')
 if options.notarize_app is not None and not options.notarize:
     parser.error('--notarize-app requires --notarize.')
+if options.dmg_app and (options.notarize or options.zip or options.prepare_only or options.check or options.qa
+                        or options.gesture_qa or options.bookmark_qa or options.update_qa or options.development):
+    parser.error('--dmg-app packages an existing app independently of build and notarization options.')
+if options.update_qa and (options.qa or options.gesture_qa or options.bookmark_qa):
+    parser.error('--update-qa uses its own app identity and profile.')
+try:
+    updater_plist = update_configuration(options.update_feed_url, options.update_public_key, qa=options.update_qa)
+except ValueError as error:
+    parser.error(str(error))
+if updater_plist and not (options.update_qa or (options.notarize and not options.notarize_app)):
+    parser.error('Update configuration requires a new notarized build or --update-qa.')
+if updater_plist and options.build_number is None:
+    parser.error('Update builds require an explicit, increasing --build-number.')
+if not re.fullmatch(VERSION_PATTERN, options.version):
+    parser.error('--version must use major.minor.patch.')
+if options.build_number is None:
+    options.build_number = 4
 if options.build_number < 1:
     parser.error('--build-number must be a positive integer.')
 if sys.platform != 'darwin' or platform.machine() != 'arm64':
@@ -59,9 +89,9 @@ BUILD = ROOT / '.build'
 BUILD.mkdir(exist_ok=True)
 NATIVE = Path(tempfile.mkdtemp(prefix='suye-native-'))
 atexit.register(shutil.rmtree, NATIVE, ignore_errors=True)
-if not (options.prepare_only or options.check or options.notarize_app):
+if not (options.prepare_only or options.check or options.notarize_app or options.dmg_app):
     try:
-        signing_identity = resolve_identity(BUILD)
+        signing_identity = resolve_identity(BUILD, signed_app=options.sign_like)
     except SigningError as error:
         sys.exit(str(error))
     if options.notarize and not signing_identity['name'].startswith('Developer ID Application: '):
@@ -130,7 +160,7 @@ def sha1(path):
             value.update(chunk)
     return value.hexdigest()
 
-def package(app, archive):
+def package_zip(app, archive):
     run('ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app, archive)
 
 def verify_release_app(app):
@@ -143,56 +173,121 @@ def verify_release_app(app):
     run('codesign', '--verify', '--deep', '--strict', '-R', '=' + requirement, app)
     return info
 
-def notarized_release(app, keychain_profile):
-    release_dir = ROOT / 'dist'
-    info = verify_release_app(app)
-    basename = f"{APP_NAME}-{info['CFBundleShortVersionString']}-{info['CFBundleVersion']}-arm64-notarized.zip"
-    archive = release_dir / basename
-    checksum = release_dir / (basename + '.sha256')
+def release_paths(info, suffix):
+    version = info.get('CFBundleShortVersionString', '')
+    build_number = info.get('CFBundleVersion', '')
+    if not re.fullmatch(VERSION_PATTERN, version) or not re.fullmatch(r'[1-9][0-9]*', build_number):
+        sys.exit('Expected a release app with a valid version and positive integer build number.')
+    archive = ROOT / 'dist' / f'{APP_NAME}-{version}-{build_number}-arm64-{suffix}'
+    checksum = archive.with_name(archive.name + '.sha256')
     if archive.exists() or checksum.exists():
-        sys.exit(f'Release artifacts already exist: {basename}. Use a new build number.')
-    submitted = NATIVE / 'submission.zip'
-    package(app, submitted)
+        sys.exit(f'Release artifacts already exist: {archive.name}. Use a new build number.')
+    archive.parent.mkdir(exist_ok=True)
+    return archive, checksum
+
+def save_release(staged_archive, archive, checksum):
+    digest = hashlib.sha256()
+    with staged_archive.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    staged_checksum = staged_archive.with_name(checksum.name)
+    staged_checksum.write_text(f'{digest.hexdigest()}  {archive.name}\n', encoding='ascii')
+    # Hard links publish the files without replacing an existing release.
+    os.link(staged_archive, archive)
+    try:
+        os.link(staged_checksum, checksum)
+    except OSError:
+        archive.unlink()
+        raise
+
+def submit_notarization(submitted, keychain_profile):
     receipt = json.loads(subprocess.check_output(['xcrun', 'notarytool', 'submit', str(submitted),
         '--keychain-profile', keychain_profile, '--wait', '--output-format', 'json'], text=True))
     if receipt.get('status') != 'Accepted':
         sys.exit(f"Notarization {receipt.get('status', 'failed')}. Submission ID: {receipt.get('id', 'unavailable')}")
     print(f"Notarization accepted. Submission ID: {receipt['id']}", flush=True)
+
+def notarized_zip(app, keychain_profile):
+    archive, checksum = release_paths(verify_release_app(app), 'notarized.zip')
+    submitted = NATIVE / 'submission.zip'
+    package_zip(app, submitted)
+    submit_notarization(submitted, keychain_profile)
     run('xcrun', 'stapler', 'staple', app)
     run('xcrun', 'stapler', 'validate', app)
     run('codesign', '--verify', '--deep', '--strict', app)
     run('spctl', '--assess', '--type', 'execute', app)
-    release_dir.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='suye-release-', dir=release_dir) as staged:
-        staged_archive = Path(staged) / basename
-        package(app, staged_archive)
+    with tempfile.TemporaryDirectory(prefix='suye-release-', dir=archive.parent) as staged:
+        staged_archive = Path(staged) / archive.name
+        package_zip(app, staged_archive)
         unpacked = NATIVE / 'verify-zip'
         run('ditto', '-x', '-k', staged_archive, unpacked)
         unpacked_app = unpacked / app.name
         verify_release_app(unpacked_app)
         run('xcrun', 'stapler', 'validate', unpacked_app)
         run('spctl', '--assess', '--type', 'execute', unpacked_app)
-        digest = hashlib.sha256()
-        with staged_archive.open('rb') as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-                digest.update(chunk)
-        staged_checksum = Path(staged) / checksum.name
-        staged_checksum.write_text(f'{digest.hexdigest()}  {basename}\n', encoding='ascii')
-        # A hard link commits the archive without replacing an existing release.
-        os.link(staged_archive, archive)
-        try:
-            os.link(staged_checksum, checksum)
-        except OSError:
-            archive.unlink()
-            raise
+        save_release(staged_archive, archive, checksum)
     print(f'Verified notarized release: {archive}\nSHA-256: {checksum}')
+
+def release_dmg(app, image_signer, keychain_profile=None):
+    info = verify_release_app(app)
+    archive, checksum = release_paths(info, 'notarized.dmg' if keychain_profile else 'signed.dmg')
+    with tempfile.TemporaryDirectory(prefix='suye-release-', dir=archive.parent) as staged:
+        image = Path(staged) / archive.name
+        contents = NATIVE / 'install-image'
+        contents.mkdir()
+        run('ditto', app, contents / f'{APP_NAME}.app')
+        (contents / 'Applications').symlink_to('/Applications', target_is_directory=True)
+        # This Finder layout gives the app icon and drop target fixed positions.
+        shutil.copyfile(ROOT / 'Resources/DmgFinderLayout.dsstore', contents / '.DS_Store')
+        run('hdiutil', 'create', '-srcfolder', contents, '-volname', APP_DISPLAY_NAME,
+            '-fs', 'HFS+', '-format', 'UDZO', image)
+        run('codesign', '--sign', image_signer, '--timestamp', '--identifier', 'app.pace.browser.disk-image', image)
+        if keychain_profile:
+            submit_notarization(image, keychain_profile)
+            run('xcrun', 'stapler', 'staple', image)
+            run('xcrun', 'stapler', 'validate', image)
+            run('spctl', '--assess', '--type', 'open', '--context', 'context:primary-signature', image)
+
+        run('codesign', '--verify', '--strict', image)
+        run('hdiutil', 'verify', image)
+        mounted = NATIVE / 'verify-dmg'
+        mounted.mkdir()
+        run('hdiutil', 'attach', '-readonly', '-nobrowse', '-noautoopen', '-mountpoint', mounted, image)
+        try:
+            if not (mounted / 'Applications').is_symlink() or (mounted / 'Applications').readlink() != Path('/Applications'):
+                sys.exit('The disk image is missing its Applications drop target.')
+            mounted_info = verify_release_app(mounted / f'{APP_NAME}.app')
+            if mounted_info != info:
+                sys.exit('The app in the disk image does not match the release candidate.')
+        finally:
+            run('hdiutil', 'detach', mounted)
+        save_release(image, archive, checksum)
+    description = 'Verified notarized release' if keychain_profile else 'Verified signed DMG for local review (not notarized)'
+    print(f'{description}: {archive}\nSHA-256: {checksum}')
+
+def disk_image_identity(app):
+    try:
+        identity = resolve_identity(BUILD, signed_app=app)
+        if identity['sha1'].upper() != signing_fingerprint(app):
+            raise SigningError('The Developer ID identity used to sign the existing app must be available to sign its disk image.')
+    except SigningError as error:
+        sys.exit(str(error))
+    return identity['sha1']
+
+if options.dmg_app:
+    source_app = options.dmg_app.resolve()
+    release_dmg(source_app, disk_image_identity(source_app))
+    sys.exit(0)
 
 if options.notarize_app:
     source_app = options.notarize_app.resolve()
-    verify_release_app(source_app)
-    staged_app = NATIVE / f'{APP_NAME}.app'
-    run('ditto', source_app, staged_app)
-    notarized_release(staged_app, options.notarize)
+    if options.zip:
+        verify_release_app(source_app)
+        staged_app = NATIVE / f'{APP_NAME}.app'
+        run('ditto', source_app, staged_app)
+        notarized_zip(staged_app, options.notarize)
+    else:
+        release_dmg(source_app, disk_image_identity(source_app), options.notarize)
     sys.exit(0)
 
 # Build and test processes can share the downloads, including during an upgrade.
@@ -251,6 +346,7 @@ if options.prepare_only:
         shutil.copyfile(wrapper, options.export_cef_inputs / 'wrapper.a')
     print('Pinned CEF and wrapper are ready.', flush=True)
     sys.exit(0)
+sparkle = prepare_sparkle(ROOT)
 sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
 sdk_override = os.environ.get('SUYE_SDK') or os.environ.get('PACE_SDK')
 previous_sdk = Path('/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk')
@@ -267,16 +363,16 @@ run('xcrun', 'clang++', '-std=c++20', '-DCEF_USE_SANDBOX', '-I', CEF, '-mmacosx-
 
 gesture_qa = options.gesture_qa
 bookmark_qa = options.bookmark_qa
-qa = options.qa or gesture_qa or bookmark_qa
-qa_suffix = ' Bookmarks QA' if bookmark_qa else ' Drag QA' if gesture_qa else ' QA' if qa else ''
+qa = options.qa or gesture_qa or bookmark_qa or options.update_qa
+qa_suffix = ' Update QA' if options.update_qa else ' Bookmarks QA' if bookmark_qa else ' Drag QA' if gesture_qa else ' QA' if qa else ''
 app_display_name = APP_DISPLAY_NAME + qa_suffix
-profile = BUILD / ('qa-bookmarks-profile' if bookmark_qa else 'qa-drag-only-profile' if gesture_qa else 'qa-gestures-profile')
+profile = BUILD / ('qa-update-profile' if options.update_qa else 'qa-bookmarks-profile' if bookmark_qa else 'qa-drag-only-profile' if gesture_qa else 'qa-gestures-profile')
 app_override = os.environ.get('SUYE_APP_PATH') or os.environ.get('PACE_APP_PATH')
 app = Path(app_override).expanduser().resolve() if app_override else (BUILD if qa else ROOT / 'dist') / f'{APP_NAME}{qa_suffix}.app'
 if options.notarize:
     app = NATIVE / f'{APP_NAME}.app'
 # Keep the original production identity for macOS permissions and upgrades.
-bundle_id = 'app.suye.browser.bookmarks.qa' if bookmark_qa else 'app.suye.browser.drag.qa' if gesture_qa else 'app.suye.browser.qa' if qa else 'app.pace.browser'
+bundle_id = 'app.suye.browser.update.qa' if options.update_qa else 'app.suye.browser.bookmarks.qa' if bookmark_qa else 'app.suye.browser.drag.qa' if gesture_qa else 'app.suye.browser.qa' if qa else 'app.pace.browser'
 contents = app / 'Contents'
 if not options.check:
     existing_plist = contents / 'Info.plist'
@@ -288,14 +384,17 @@ executable = (NATIVE if options.check else contents / 'MacOS') / APP_NAME
 swift = sorted((ROOT / 'Sources/Suye').glob('*.swift'))
 bridge_header = ROOT / 'Sources/CEFBridge/SuyeBridge.h'
 swift_driver = ('xcrun', 'swiftc', '-sdk', sdk, '-target', 'arm64-apple-macos14.0')
-swift_options = ('-swift-version', '5', '-parse-as-library', '-import-objc-header', bridge_header)
-link_options = (*objects, wrapper, '-Xlinker', '-lc++', '-framework', 'Cocoa', '-framework', 'SwiftUI', '-framework', 'IOSurface', '-lxml2', '-lsqlite3', '-o', executable)
+swift_options = ('-swift-version', '5', '-parse-as-library', '-import-objc-header', bridge_header, '-F', sparkle)
+link_options = (*objects, wrapper, '-F', sparkle, '-framework', 'Sparkle', '-Xlinker', '-rpath',
+                '-Xlinker', '@executable_path/../Frameworks', '-Xlinker', '-lc++', '-framework', 'Cocoa',
+                '-framework', 'SwiftUI', '-framework', 'IOSurface', '-lxml2', '-lsqlite3', '-o', executable)
 if options.development:
     compiler_version = subprocess.check_output(['xcrun', 'swiftc', '--version'])
     sdk_configuration = Path(sdk) / 'SDKSettings.json'
     cache_key = hashlib.sha256(compiler_version + str(sdk).encode() + LOCK['archive'].encode() + bridge_header.read_bytes())
     # Swift dependencies and precompiled modules embed absolute cache paths.
     cache_key.update(os.fsencode(ROOT))
+    cache_key.update(os.fsencode(sparkle))
     if sdk_configuration.is_file():
         cache_key.update(sdk_configuration.read_bytes())
     swift_cache = BUILD / 'swift-development' / cache_key.hexdigest()[:20]
@@ -330,8 +429,9 @@ def plist(path, values):
 plist(contents / 'Info.plist', {
     'CFBundleName': app_display_name, 'CFBundleDisplayName': app_display_name, 'CFBundleExecutable': APP_NAME,
     'CFBundleIdentifier': bundle_id, 'CFBundlePackageType': 'APPL',
-    'CFBundleShortVersionString': '0.1.2', 'CFBundleVersion': str(options.build_number),
+    'CFBundleShortVersionString': options.version, 'CFBundleVersion': str(options.build_number),
     'SuyeChromiumVersion': LOCK['chromium'],
+    **updater_plist,
     **({'LSEnvironment': {'SUYE_PROFILE_DIR': str(profile)}} if qa else {}),
     'CFBundleIconFile': 'AppIcon',
     'CFBundleDevelopmentRegion': 'zh-Hans', 'CFBundleLocalizations': ['zh-Hans', 'en'],
@@ -365,10 +465,12 @@ shutil.copytree(CEF / 'Release' / framework.name, framework / 'Versions/A',
 (framework / 'Versions/Current').symlink_to('A')
 for entry in ('Chromium Embedded Framework', 'Libraries', 'Resources'):
     (framework / entry).symlink_to(Path('Versions/Current') / entry)
+sparkle_framework = embed_sparkle(sparkle, contents)
 # Finder/iCloud metadata on generated bundle copies invalidates codesign. Keep
 # source files and quarantine attributes intact; remove only signing detritus.
 clean_signing_metadata(app)
 timestamp = ('--timestamp',) if developer_id else ()
+sign_sparkle(sparkle_framework, signer, timestamp)
 for library in sorted((framework / 'Versions/A/Libraries').rglob('*.dylib')):
     if not library.is_symlink():
         run('codesign', '--force', '--sign', signer, *timestamp, library)
@@ -393,13 +495,19 @@ clean_signing_metadata(app)
 app_entitlements = ROOT / 'Resources/entitlements-app.plist' if developer_id else legacy_entitlements
 run('codesign', '--force', '--sign', signer, '--options', 'runtime', *timestamp, '--entitlements', app_entitlements, app)
 run('codesign', '--verify', '--deep', '--strict', app)
-save_identity(BUILD, signing_identity)
+if options.sign_like is None or requested_identity():
+    save_identity(BUILD, signing_identity)
 if options.notarize:
-    notarized_release(app, options.notarize)
+    if options.zip:
+        notarized_zip(app, options.notarize)
+    else:
+        release_dmg(app, signer, options.notarize)
 else:
     print(f'\nBuilt: {app}\nSigned build without notarization.')
 if options.zip and not options.notarize:
-    archive = ROOT / 'dist' / f'{APP_NAME}-0.1.2-arm64.zip'
+    archive = ROOT / ('dist' if not options.update_qa else '.build') / (
+        f'{APP_NAME}-{options.version}-arm64.zip' if not options.update_qa
+        else f'{APP_NAME}-{options.version}-{options.build_number}-update-qa.zip')
     archive.parent.mkdir(parents=True, exist_ok=True)
-    package(app, archive)
+    package_zip(app, archive)
     print(f'Packaged: {archive}')

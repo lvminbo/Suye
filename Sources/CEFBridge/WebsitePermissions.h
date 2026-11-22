@@ -58,6 +58,9 @@ static NSArray *ConfigureWebsites(NSDictionary *preferences) {
   if([preferences[@"blockThirdPartyCookies"] isKindOfClass:NSNumber.class]) {
     auto value=CefValue::Create(); value->SetInt([preferences[@"blockThirdPartyCookies"] boolValue]?1:0); CefString error;
     if(!context->SetPreference("profile.cookie_controls_mode",value,error)) [failures addObject:@"Cookie"];
+  } else if([websitePolicies[@"blockThirdPartyCookies"] isKindOfClass:NSNumber.class]) {
+    CefString error;
+    if(!context->SetPreference("profile.cookie_controls_mode",nullptr,error)) [failures addObject:@"Cookie"];
   }
   NSArray *languages=[preferences[@"languages"] isKindOfClass:NSArray.class] ? preferences[@"languages"] : @[];
   if(languages.count) {

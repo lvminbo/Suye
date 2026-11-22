@@ -8,6 +8,7 @@ enum ModelTests {
         let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: support) }
+        try checkSettingsBackup(in: support)
         let oldProfile = support.appendingPathComponent("Pace", isDirectory: true)
         let newProfile = support.appendingPathComponent("Suye", isDirectory: true)
         precondition(LocalFiles.defaultDirectory(in: support) == newProfile, "New installs use Suye")
@@ -295,6 +296,12 @@ enum ModelTests {
         precondition(SettingsSearchEntry.all.contains { $0.matches("摄像头", localizedTitle: $0.title, localizedCategory: $0.category) && $0.category == "网站设置" })
         precondition(SettingsSearchEntry.all.contains { $0.matches("WEBSITE Language", localizedTitle: "Website languages", localizedCategory: "Languages") && $0.category == "语言" })
         precondition(!SettingsSearchEntry.all.contains { $0.matches("   ", localizedTitle: $0.title, localizedCategory: $0.category) })
+        let panelAppearance = SettingsSearchEntry.all.filter {
+            $0.matches("opacity", localizedTitle: $0.title, localizedCategory: $0.category) && $0.category == "浮层"
+        }
+        precondition(Set(panelAppearance.compactMap(\.panel)) == Set(FloatingPanelSettingsKind.allCases))
+        precondition(panelAppearance.allSatisfy { $0.targetID == "浮层外观" })
+        precondition(SettingsSearchEntry.all.first { $0.title == "界面语言" }?.category == "语言")
         print("PASS: exact-origin permission isolation/default reset, safe language validation, old/partial preference migration and persistence")
         print("PASS: data clearing time ranges and bilingual global settings search")
         print("PASS: optional sidebar button legacy default, persistence, free movement, left snap, fullscreen inset and resize bounds")
@@ -334,6 +341,72 @@ enum ModelTests {
                      "A later legacy directory must not change the key for dedicated data")
         print("PASS: fresh, legacy and QA Chromium profile keychain selection")
     }
+}
+
+private func checkSettingsBackup(in directory: URL) throws {
+    let origin = "https://settings.example"
+    var source = PreferencesData()
+    source.onboardingCompleted = true
+    source.language = "en"
+    source.theme = "dark"
+    source.zoom = 125
+    source.downloadDirectory = directory.path
+    source.askDownload = false
+    source.browsing.recentSearches = ["source search history"]
+    let engine = SearchProvider(name: "Example", keyword: "ex", template: origin + "/search?q=%s")
+    source.browsing.engines = [engine]
+    source.searchEngine = engine.id.uuidString
+    source.browsing.shortcuts = ["新标签页": BrowserShortcutKey(key: "t", modifiers: 3)]
+    source.websites.setPolicy("allow", kind: .notifications, origin: origin)
+    source.websites.blockThirdPartyCookies = true
+    source.websites.languages = ["en-US", "zh-CN"]
+    source.siteAppearances = [origin: SiteAppearance(palette: .paper, hiddenSelectors: ["#banner"])]
+    let sourceExtension = ImportedExtension(id: "one", name: "Source", version: "1", folder: "local-folder", enabled: false, pinnedToAddressBar: true)
+    let absentExtension = ImportedExtension(id: "absent", name: "Absent", version: "2")
+    let updates = SoftwareUpdateSettings(automaticallyChecks: false, automaticallyInstalls: true)
+    let backup = SettingsBackup(preferences: source, installedExtensions: [sourceExtension, absentExtension], softwareUpdates: updates)
+    let url = directory.appendingPathComponent("Settings.json")
+    try backup.write(to: url)
+    let file = try String(contentsOf: url, encoding: .utf8)
+    precondition(!file.contains("source search history") && !file.contains("onboardingCompleted") && !file.contains("local-folder"))
+    let decoded = try SettingsBackup.read(from: url)
+    let installed = ImportedExtension(id: "one", name: "Installed", version: "3", folder: "other-folder")
+    let unrelated = ImportedExtension(id: "local", name: "Local Only", version: "1")
+    var current = PreferencesData()
+    current.onboardingCompleted = false
+    current.browsing.recentSearches = ["local search history"]
+    let restored = decoded.restoredPreferences(over: current, installedExtensions: [installed, unrelated])
+    precondition(restored.theme == "dark" && restored.language == "en" && restored.zoom == 125)
+    precondition(restored.downloadDirectory == directory.path && !restored.askDownload)
+    precondition(restored.browsing.engines == [engine] && restored.searchEngine == engine.id.uuidString)
+    precondition(restored.browsing.shortcuts == source.browsing.shortcuts)
+    precondition(restored.browsing.recentSearches == ["local search history"] && restored.onboardingCompleted == false)
+    precondition(restored.websites.policy(.notifications, origin: origin) == "allow" && restored.websites.blockThirdPartyCookies == true)
+    precondition(restored.websites.languages == ["en-US", "zh-CN"] && restored.siteAppearances == source.siteAppearances)
+    precondition(decoded.softwareUpdates == updates)
+    let records = ExtensionSettings.applying(restored.extensionSettings, to: [installed, unrelated])
+    precondition(restored.extensionSettings?[absentExtension.id] == nil && records[1] == unrelated)
+    precondition(records[0].enabled == false && records[0].pinnedToAddressBar == true && records[0].folder == installed.folder)
+
+    let version = file.replacingOccurrences(of: "\"version\" : 1", with: "\"version\" : 9")
+    do {
+        _ = try SettingsBackup.decode(Data(version.utf8))
+        preconditionFailure("Future backups must report an unsupported version")
+    } catch SettingsBackup.Failure.unsupportedVersion {}
+    let invalid = file.replacingOccurrences(of: origin + "\"", with: origin + "/path\"")
+    for contents in ["{}", invalid, String(file.dropLast(5))] {
+        do {
+            _ = try SettingsBackup.decode(Data(contents.utf8))
+            preconditionFailure("Invalid backups must be rejected before applying settings")
+        } catch SettingsBackup.Failure.invalid {}
+    }
+    source.downloadDirectory = directory.appendingPathComponent("missing-folder").path
+    source.websites.blockThirdPartyCookies = nil
+    current.websites.blockThirdPartyCookies = true
+    let missingFolder = SettingsBackup(preferences: source, installedExtensions: [], softwareUpdates: updates)
+    let defaultSettings = missingFolder.restoredPreferences(over: current, installedExtensions: [])
+    precondition(defaultSettings.downloadDirectory == current.downloadDirectory && defaultSettings.websites.blockThirdPartyCookies == nil)
+    print("PASS: settings backup round trip, validation, extension matching and local data preservation")
 }
 
 private func checkSiteTools() throws {

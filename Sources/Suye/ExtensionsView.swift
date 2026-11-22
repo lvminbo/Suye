@@ -4,13 +4,13 @@ struct ExtensionsSettings: View {
     @ObservedObject var store: BrowserStore
     @State private var importing = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(tr("在独立的扩展浏览窗口中运行 Chrome 扩展。主浏览窗口继续使用原生侧栏与分屏。"))
-                .font(.system(size: 13)).settingsSecondaryText().fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Button(tr("从 Chrome 迁移扩展…")) { importing = true }
                 Spacer()
-                Button(tr("打开扩展管理")) { openExtensions(store, url: "chrome://extensions/") }
+                SettingsIconButton("arrow.up.right.square", title: "打开扩展管理") {
+                    openExtensions(store, url: "chrome://extensions/")
+                }
             }
             if store.extensionRestartNeeded {
                 HStack {
@@ -18,21 +18,30 @@ struct ExtensionsSettings: View {
                     Spacer(); Button(tr("重启 Suye")) { store.restartApplication?() }
                 }.padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
             }
-            if store.extensions.isEmpty { Text(tr("尚未迁移扩展。选择 Chrome 的 Extensions 文件夹，或一个已解压的 Manifest V3 扩展文件夹。")) .font(.system(size: 12)).settingsSecondaryText().fixedSize(horizontal: false, vertical: true) }
+            if store.extensions.isEmpty {
+                Text(tr("尚未迁移扩展。")).font(.system(size: 12)).settingsSecondaryText()
+            }
             ForEach(store.extensions) { item in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Image(systemName: "puzzlepiece.extension").font(.system(size: 20)).settingsSecondaryText()
                         VStack(alignment: .leading, spacing: 3) { Text(item.name).font(.system(size: 13, weight: .medium)); Text(item.version).font(.system(size: 11)).settingsSecondaryText() }
                         Spacer()
-                        Toggle("", isOn: Binding(get: { store.extensions.first { $0.id == item.id }?.enabled != false }, set: { value in if let i = store.extensions.firstIndex(where: { $0.id == item.id }) { store.extensions[i].enabled = value; store.extensionRestartNeeded = true; store.saveNow() } }))
+                        Toggle("", isOn: Binding(get: { store.extensions.first { $0.id == item.id }?.enabled != false },
+                                                 set: { store.setExtensionEnabled(item.id, enabled: $0) }))
                             .labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(item.name)
                     }
-                    if let permissions = item.permissions, !permissions.isEmpty { Text(tr("权限") + ": " + permissions.joined(separator: ", ")).font(.system(size: 11)).settingsSecondaryText().textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+                    if let permissions = item.permissions, !permissions.isEmpty {
+                        DisclosureGroup(tr("权限")) {
+                            Text(permissions.joined(separator: ", ")).font(.caption).settingsSecondaryText()
+                                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }.font(.system(size: 12))
+                    }
                     SettingsDivider()
                 }.padding(.vertical, 7)
             }
-            Text(tr("仅迁移扩展程序文件。登录、授权、付费资格和扩展私有数据不保证迁移；Manifest V2 不支持。部分扩展可能仍需原作者适配。")) .font(.system(size: 12)).settingsSecondaryText().fixedSize(horizontal: false, vertical: true)
+            Text(tr("Chrome 扩展在独立窗口中运行。"))
+                .font(.system(size: 12)).settingsSecondaryText().fixedSize(horizontal: false, vertical: true)
         }.sheet(isPresented: $importing) { ExtensionImportPanel(store: store) }
     }
 }
@@ -157,7 +166,7 @@ struct ExtensionPicker: View {
             Text(tr("点按图钉，将扩展固定到网址栏。")).font(.system(size: 11)).foregroundStyle(.secondary)
             if store.extensionRestartNeeded { Text(tr("扩展配置已保存，重启后生效。")).font(.system(size: 11)).foregroundStyle(.secondary) }
             Divider()
-            Button(tr(window.active.map { store.isBookmarked($0) } == true ? "编辑当前页面书签…" : "收藏当前页面…")) {
+            Button(tr(window.active.map { store.isBookmarked($0) } == true ? "编辑书签…" : "添加书签…")) {
                 dismiss(); store.addBookmarkForCurrentPage(in: window)
             }.disabled(store.focusedTab(in: window).map { $0.url == "about:blank" } ?? true)
                 .help(tr("保存到长期书签"))

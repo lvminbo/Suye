@@ -6,12 +6,11 @@ struct SettingsCategory: Identifiable {
     let color: Color
     var id: String { title }
 
-    static let accent = Color(red: 0.47, green: 0.28, blue: 0.91)
     static let all: [SettingsCategory] = [
         .init(title: "通用", symbol: "gearshape.fill", color: Color(white: 0.56)),
         .init(title: "外观", symbol: "circle.lefthalf.filled", color: Color(red: 0.39, green: 0.33, blue: 0.91)),
         .init(title: "标签", symbol: "sidebar.left", color: Color(red: 0.16, green: 0.67, blue: 0.75)),
-        .init(title: "链接预览", symbol: "rectangle.on.rectangle", color: Color(red: 0.38, green: 0.42, blue: 0.91)),
+        .init(title: "浮层", symbol: "rectangle.on.rectangle", color: Color(red: 0.38, green: 0.42, blue: 0.91)),
         .init(title: "搜索", symbol: "magnifyingglass", color: Color(red: 0.02, green: 0.51, blue: 1)),
         .init(title: "扩展", symbol: "puzzlepiece.extension.fill", color: Color(red: 0.66, green: 0.33, blue: 0.90)),
         .init(title: "网站设置", symbol: "globe", color: Color(red: 0.15, green: 0.57, blue: 0.71)),
@@ -19,7 +18,6 @@ struct SettingsCategory: Identifiable {
         .init(title: "隐私与安全", symbol: "checkmark.shield.fill", color: Color(red: 0.07, green: 0.62, blue: 0.49)),
         .init(title: "下载", symbol: "arrow.down.to.line", color: Color(red: 0.92, green: 0.44, blue: 0.16)),
         .init(title: "快捷键", symbol: "keyboard", color: Color(red: 0.85, green: 0.31, blue: 0.65)),
-        .init(title: "关于", symbol: "sparkles", color: Color(red: 0.40, green: 0.39, blue: 0.88))
     ]
 }
 
@@ -56,12 +54,12 @@ struct SettingsNavigationRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                SettingsCategoryIcon(category: category, size: 24)
-                Text(tr(category.title)).font(.system(size: 14, weight: selected ? .medium : .regular))
+                SettingsCategoryIcon(category: category, size: 20)
+                Text(tr(category.title)).font(.system(size: 13, weight: selected ? .medium : .regular))
                 Spacer(minLength: 0)
             }
             .foregroundStyle(SettingsPalette(dark: scheme == .dark).text)
-            .padding(.horizontal, 8).padding(.vertical, 6)
+            .padding(.horizontal, 8).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
             // The expanded label, including its empty trailing area, is the hit target.
             .contentShape(Rectangle())

@@ -14,9 +14,11 @@ struct WebsiteSettings: View {
             + store.tabs.values.compactMap { WebsiteOrigin.parse($0.url) }
             + preferences.values.websites.rules.keys).sorted()
     }
+    private var savedOrigins: [String] { preferences.values.websites.rules.keys.sorted() }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-        SettingsSectionHeading(title: "网站权限", symbol: "hand.raised", detail: "网站默认先询问。允许或阻止后会记住选择；系统权限仍由 macOS 管理。更改权限后可重新加载网站以完全应用。")
+        SettingsSectionHeading(title: "网站权限", symbol: "hand.raised", detail: "权限更改后可重新加载网页。系统权限由 macOS 管理。")
         ForEach(WebsitePermission.allCases) { kind in
             SettingsControlRow(title: kind.title) {
                 Picker(tr(kind.title), selection: policy(kind)) {
@@ -28,7 +30,7 @@ struct WebsiteSettings: View {
         }
         Text(tr("摄像头、麦克风等仅支持顶层网站请求；屏幕共享和跨来源嵌入仍需另行支持。"))
             .font(.caption).settingsSecondaryText().fixedSize(horizontal: false, vertical: true).padding(.top, 8)
-        SettingsSectionHeading(title: "Cookie", symbol: "circle.lefthalf.filled")
+        SettingsSectionHeading(title: "Cookie", symbol: "cookie")
         SettingsControlRow(title: "阻止第三方 Cookie", detail: "部分嵌入式登录或网站功能可能需要第三方 Cookie。") {
             Toggle("", isOn: Binding(get: { preferences.values.websites.blockThirdPartyCookies ?? (PBEngine.websiteConfiguration()["blockThirdPartyCookies"] as? Bool ?? false) }, set: { preferences.values.websites.blockThirdPartyCookies = $0 }))
                 .labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(tr("阻止第三方 Cookie"))
@@ -38,9 +40,18 @@ struct WebsiteSettings: View {
             TextField(tr("网站网址，例如 https://example.com"), text: $originInput).textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("website-origin")
             if !knownOrigins.isEmpty {
-                Menu(tr("最近网站")) {
-                    ForEach(Array(knownOrigins.prefix(200)), id: \.self) { address in Button(address) { originInput = address; selectedOrigin = address } }
-                }.fixedSize()
+                let recentOrigins = knownOrigins.filter { preferences.values.websites.rules[$0] == nil }
+                Menu {
+                    if !savedOrigins.isEmpty {
+                        Section(tr("已记住的权限")) { originOptions(savedOrigins) }
+                    }
+                    if !recentOrigins.isEmpty {
+                        Section(tr("最近网站")) { originOptions(Array(recentOrigins.prefix(200))) }
+                    }
+                } label: {
+                    Label(tr("选择网站"), systemImage: "globe").labelStyle(.iconOnly)
+                }
+                .fixedSize().help(tr("选择网站")).accessibilityLabel(tr("选择网站"))
             }
         }.padding(.vertical, 10)
         if let origin {
@@ -64,14 +75,6 @@ struct WebsiteSettings: View {
         }
         if busy { ProgressView().controlSize(.small) }
         if let result { Text(result).font(.caption).textSelection(.enabled).padding(.top, 8) }
-        if !preferences.values.websites.rules.isEmpty {
-            SettingsSectionHeading(title: "已记住的权限", symbol: "checklist")
-            ForEach(preferences.values.websites.rules.keys.sorted(), id: \.self) { address in
-                SettingsControlRow(title: address) {
-                    Button(tr("管理…")) { originInput = address }
-                }
-            }
-        }
         if let error = preferences.websiteError { Text(error).font(.caption).foregroundStyle(.red).padding(.top, 8) }
         }
         .confirmationDialog(tr("清除此网站数据？"), isPresented: $confirmingClear, titleVisibility: .visible) {
@@ -81,6 +84,12 @@ struct WebsiteSettings: View {
             Text((selectedOrigin ?? "") + "\n" + tr("将删除此来源的本地存储、数据库、离线缓存和网络缓存。Cookie 会按同一主域名清理，其他子域名也可能退出登录。现有网页不会自动刷新，也可能重新写入数据。"))
         }
     }
+    private func originOptions(_ origins: [String]) -> some View {
+        ForEach(origins, id: \.self) { address in
+            Button(address) { originInput = address }
+        }
+    }
+
     private func policy(_ kind: WebsitePermission, origin: String? = nil) -> Binding<String> {
         Binding(get: {
             if let origin { return preferences.values.websites.rules[origin]?[kind.rawValue] ?? "default" }
@@ -105,27 +114,37 @@ struct WebsiteSettings: View {
 
 struct WebsiteLanguageSettings: View {
     @ObservedObject var preferences: Preferences
-    @State private var adding = "en-US"
     private let candidates = [("zh-CN", "简体中文"), ("en-US", "English"), ("zh-TW", "繁體中文"), ("ja", "日本語"), ("ko", "한국어"), ("fr", "Français"), ("de", "Deutsch"), ("es", "Español")]
     private var languages: [String] { preferences.values.websites.resolvedLanguages }
     var body: some View {
-        SettingsSectionHeading(title: "网站语言", symbol: "globe", detail: "按顺序向网站提供语言偏好；网站是否采用由其自身决定。下次加载生效，不改变浏览器界面语言。")
+        SettingsSectionHeading(title: "网站语言", symbol: "globe", detail: "按顺序向网站提供语言偏好，下次加载网页时生效。")
         ForEach(Array(languages.enumerated()), id: \.element) { index, code in
             SettingsControlRow(title: Locale(identifier: preferences.values.language).localizedString(forLanguageCode: code) ?? code, detail: code) {
                 HStack(spacing: 8) {
-                    Button { move(index, by: -1) } label: { Image(systemName: "arrow.up") }.disabled(index == 0).accessibilityLabel(tr("上移"))
-                    Button { move(index, by: 1) } label: { Image(systemName: "arrow.down") }.disabled(index == languages.count - 1).accessibilityLabel(tr("下移"))
-                    Button(tr("移除")) { var list = languages; list.remove(at: index); preferences.values.websites.languages = list }.disabled(languages.count == 1)
+                    SettingsIconButton("arrow.up", title: "上移") { move(index, by: -1) }.disabled(index == 0)
+                    SettingsIconButton("arrow.down", title: "下移") { move(index, by: 1) }.disabled(index == languages.count - 1)
+                    SettingsIconButton("minus.circle", title: "移除") {
+                        var list = languages
+                        list.remove(at: index)
+                        preferences.values.websites.languages = list
+                    }.disabled(languages.count == 1)
                 }
             }
         }
         HStack {
-            Picker(tr("添加网站语言"), selection: $adding) { ForEach(candidates, id: \.0) { Text($0.1).tag($0.0) } }.frame(maxWidth: 250)
-            Button(tr("添加")) { if !languages.contains(where: { $0.caseInsensitiveCompare(adding) == .orderedSame }) { preferences.values.websites.languages = languages + [adding] } }
-                .disabled(languages.count >= 10 || languages.contains(where: { $0.caseInsensitiveCompare(adding) == .orderedSame }))
+            Menu {
+                ForEach(candidates, id: \.0) { code, title in
+                    Button(title) { preferences.values.websites.languages = languages + [code] }
+                        .disabled(languages.contains { $0.caseInsensitiveCompare(code) == .orderedSame })
+                }
+            } label: {
+                Label(tr("添加网站语言"), systemImage: "plus")
+            }.fixedSize().disabled(languages.count >= 10)
             Spacer()
-        }.padding(.vertical, 12)
-        Button(tr("使用系统语言顺序")) { preferences.values.websites.languages = WebsitePreferences().resolvedLanguages }.padding(.vertical, 8)
+            SettingsIconButton("arrow.counterclockwise", title: "使用系统语言顺序") {
+                preferences.values.websites.languages = WebsitePreferences().resolvedLanguages
+            }
+        }.padding(.vertical, 8)
         if let error = preferences.websiteError { Text(error).font(.caption).foregroundStyle(.red) }
     }
     private func move(_ index: Int, by distance: Int) {

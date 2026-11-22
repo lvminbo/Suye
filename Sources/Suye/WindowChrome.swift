@@ -26,9 +26,72 @@ struct WindowPageBorder: ViewModifier {
     }
 }
 
-struct WindowDragRegion: NSViewRepresentable {
-    static let height: CGFloat = 22
+final class BrowserNativeWindow: NSWindow {
+    private enum TopDrag {
+        case pressed(NSEvent)
+        case moving
+    }
 
+    var allowsTopPageDrag = false
+    private var topDrag: TopDrag?
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            topDrag = nil
+            if canStartTopDrag(event) {
+                topDrag = .pressed(event)
+                return
+            }
+        case .leftMouseDragged:
+            if case .pressed(let down) = topDrag {
+                let start = down.locationInWindow
+                let point = event.locationInWindow
+                if hypot(point.x - start.x, point.y - start.y) >= 4 {
+                    topDrag = .moving
+                    performDrag(with: down)
+                }
+                return
+            }
+            if case .moving = topDrag { return }
+        case .leftMouseUp:
+            let drag = topDrag
+            topDrag = nil
+            if case .moving = drag { return }
+            if case .pressed(let down) = drag {
+                // Deliver an ordinary click to the webpage after ruling out a drag.
+                super.sendEvent(down)
+            }
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
+
+    private func canStartTopDrag(_ event: NSEvent) -> Bool {
+        guard allowsTopPageDrag, isMovable, !styleMask.contains(.fullScreen), attachedSheet == nil,
+              event.clickCount == 1,
+              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              let contentView, let frameView = contentView.superview else { return false }
+        let point = event.locationInWindow
+        let top = contentView.convert(contentView.bounds, to: nil).maxY
+        guard point.y <= top, point.y > top - 22 else { return false }
+
+        // The hit view keeps sidebar controls, pane handles, and overlays out of the drag area.
+        var view = frameView.hitTest(point)
+        while let hit = view, hit !== contentView {
+            if let page = hit as? WebPageHost {
+                let x = page.convert(point, from: nil).x
+                // Leave room for the webpage's scrollbar.
+                return x < page.bounds.maxX - 16
+            }
+            view = hit.superview
+        }
+        return false
+    }
+}
+
+struct WindowDragRegion: NSViewRepresentable {
     func makeNSView(context: Context) -> DragView { DragView() }
     func updateNSView(_ view: DragView, context: Context) {}
 

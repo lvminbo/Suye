@@ -51,6 +51,7 @@ final class ChromiumBookmarks: ObservableObject {
     private var refreshTask: DispatchWorkItem?
     private var operations = 0
     private var legacy: [Bookmark] = []
+    private var migrationFolderTitle: String?
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) }; refreshTask?.cancel() }
     var folders: [BookmarkFolder] {
         var result: [BookmarkFolder] = []
@@ -109,6 +110,7 @@ final class ChromiumBookmarks: ObservableObject {
                     journal.completed = true
                     try LocalFiles.write(journal, name: "BookmarkMigration.json")
                 }
+                migrationFolderTitle = journal.rows.isEmpty ? nil : journal.title
                 migrationCompleted = true
                 try await refresh()
                 ready = true; loading = false; error = nil
@@ -140,7 +142,7 @@ final class ChromiumBookmarks: ObservableObject {
             }
         }
         walk(nextRoots, path: [])
-        quickList = BookmarkQuickList(roots: nextRoots)
+        quickList = BookmarkQuickList(roots: nextRoots, migrationFolderTitle: migrationFolderTitle)
         bookmarkNodes = nodes; roots = nextRoots; onSnapshot?(flat)
     }
     private func scheduleRefresh() {

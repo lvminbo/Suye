@@ -124,6 +124,23 @@ struct LibrarySearchRevision: Equatable {
     var history: UInt64 = 0
 }
 
+struct LibrarySearchQuery {
+    private let terms: [String]
+
+    init(_ text: String, matchAllWords: Bool = true) {
+        let folded = Self.normalize(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        terms = matchAllWords ? folded.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+                              : (folded.isEmpty ? [] : [folded])
+    }
+
+    static func normalize(_ value: String) -> String {
+        value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+    }
+
+    func matches(_ text: String) -> Bool { matchesIndexed(Self.normalize(text)) }
+    func matchesIndexed(_ text: String) -> Bool { terms.allSatisfy { text.contains($0) } }
+}
+
 final class LibrarySearchService {
     private struct IndexedRow { var row: LibrarySearchRow; var search: String }
     private let queue = DispatchQueue(label: "app.suye.library-search", qos: .userInitiated)
@@ -132,17 +149,14 @@ final class LibrarySearchService {
     private var bookmarkRows: [IndexedRow] = []
     private var historyRows: [IndexedRow] = []
     private var recommendations: (revision: UInt64, evaluatedAt: Date, fixedTime: Bool, rows: [LibrarySearchRow], total: Int)?
-    private static func normalize(_ value: String) -> String {
-        value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
-    }
     @discardableResult
     func search(_ query: String, revision: LibrarySearchRevision, bookmarks: [Bookmark], history: [HistoryEntry],
                 includeBookmarks: Bool, includeHistory: Bool, limit: Int, uniqueURLs: Bool = false, historyFirst: Bool = false,
-                recommendSites: Bool = false, now: Date? = nil, debounce: Bool = true,
+                recommendSites: Bool = false, now: Date? = nil, debounce: Bool = true, commandBar: Bool = false,
                 completion: @escaping (LibrarySearchPage) -> Void) -> DispatchWorkItem {
         let task = DispatchWorkItem { [self] in
-            let term = Self.normalize(query.trimmingCharacters(in: .whitespacesAndNewlines))
-            if recommendSites && term.isEmpty {
+            let matcher = LibrarySearchQuery(query, matchAllWords: commandBar)
+            if recommendSites && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let result = includeHistory ? recommendedSites(history, revision: revision.history, now: now, limit: limit) : LibrarySearchPage(rows: [], hasMore: false)
                 DispatchQueue.main.async { completion(result) }
                 return
@@ -150,29 +164,28 @@ final class LibrarySearchService {
             if includeBookmarks && bookmarkRevision != revision.bookmarks {
                 bookmarkRows = bookmarks.map { item in
                     IndexedRow(row: LibrarySearchRow(id: item.id.uuidString, title: item.title, url: item.url, folder: item.folder),
-                               search: Self.normalize(item.title + "\n" + item.url + "\n" + item.folder))
+                               search: LibrarySearchQuery.normalize(item.title + "\n" + item.url + "\n" + item.folder))
                 }
                 bookmarkRevision = revision.bookmarks
             }
             if includeHistory && historyRevision != revision.history {
                 historyRows = history.sorted { $0.date > $1.date }.map { item in
                     IndexedRow(row: LibrarySearchRow(id: item.id.uuidString, title: item.title, url: item.url, folder: "", date: item.date),
-                               search: Self.normalize(item.title + "\n" + item.url))
+                               search: LibrarySearchQuery.normalize(item.title + "\n" + item.url))
                 }
                 historyRevision = revision.history
             }
             var rows: [LibrarySearchRow] = []
             var more = false
             var seen = Set<String>()
-            let bookmarks = includeBookmarks ? bookmarkRows : []
-            let history = includeHistory ? historyRows : []
-            for source in historyFirst ? [history, bookmarks] : [bookmarks, history] {
-                for item in source where term.isEmpty || item.search.contains(term) {
-                    if uniqueURLs && !seen.insert(item.row.url).inserted { continue }
-                    if rows.count >= limit { more = true; break }
-                    rows.append(item.row)
-                }
-                if more { break }
+            var bookmarks = (includeBookmarks ? bookmarkRows : []).lazy.filter { matcher.matchesIndexed($0.search) }.makeIterator()
+            var history = (includeHistory ? historyRows : []).lazy.filter { matcher.matchesIndexed($0.search) }.makeIterator()
+            var preferHistory = historyFirst
+            while let item = preferHistory ? (history.next() ?? bookmarks.next()) : (bookmarks.next() ?? history.next()) {
+                if uniqueURLs && !seen.insert(item.row.url).inserted { continue }
+                if rows.count >= limit { more = true; break }
+                rows.append(item.row)
+                if commandBar { preferHistory.toggle() }
             }
             let result = LibrarySearchPage(rows: rows, hasMore: more)
             DispatchQueue.main.async { completion(result) }

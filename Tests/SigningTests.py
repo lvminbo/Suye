@@ -49,6 +49,26 @@ class SigningTests(unittest.TestCase):
             saved = signing.json.loads((Path(directory) / 'signing-identity.json').read_text())
             self.assertEqual(signing.select_identity({self.first: 'Suye developer'}, saved), identity)
 
+    def test_rebuild_prefers_the_installed_signer_when_available(self):
+        output = f'1) {self.first} "Local development"\n2) {self.second} "Developer ID"\n'
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(signing.subprocess, 'check_output', return_value=output), \
+             patch.object(signing, 'requested_identity', return_value=None) as requested, \
+             patch.object(signing, 'signing_fingerprint', return_value=self.first) as installed:
+            app = Path(directory) / 'SUYE.app'
+            signing.save_identity(directory, {'sha1': self.second, 'name': 'Developer ID'})
+            self.assertEqual(signing.resolve_identity(directory, signed_app=app)['sha1'], self.first)
+            self.assertEqual(signing.resolve_identity(directory)['sha1'], self.second)
+            installed.assert_called_once_with(app)
+
+            installed.return_value = 'C' * 40
+            self.assertEqual(signing.resolve_identity(directory, signed_app=app)['sha1'], self.second)
+
+            installed.reset_mock()
+            requested.return_value = self.second
+            self.assertEqual(signing.resolve_identity(directory, signed_app=app)['sha1'], self.second)
+            installed.assert_not_called()
+
     def test_update_requires_same_team_and_newer_build(self):
         for metadata in [(('SAME', 3), ('OTHER', 4)), (('SAME', 3), ('SAME', 3)), (('SAME', 3), ('SAME', 2))]:
             with patch.object(update, 'inspect_application', side_effect=metadata), patch.object(update.subprocess, 'run') as command:

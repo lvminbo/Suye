@@ -1,22 +1,40 @@
 import Foundation
 
+enum FloatingPanelSettingsKind: CaseIterable, Hashable {
+    case addressInput, linkPreview
+
+    var title: String { self == .addressInput ? "输入弹层" : "链接预览" }
+    var symbol: String { self == .addressInput ? "text.cursor" : "rectangle.on.rectangle" }
+}
+
 struct SettingsSearchEntry: Identifiable {
     let category: String
     let title: String
     var terms = ""
     var searchSection: String?
     var advancedTabSettings = false
+    var panel: FloatingPanelSettingsKind?
+    var anchor: String?
+    var targetID: String { anchor ?? title }
     var id: String { category + ":" + title }
     func matches(_ query: String, localizedTitle: String, localizedCategory: String) -> Bool {
         let haystack = [title, category, terms, localizedTitle, localizedCategory].joined(separator: " ").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
         let words = query.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current).split(whereSeparator: \.isWhitespace)
         return !words.isEmpty && words.allSatisfy { haystack.contains($0) }
     }
+    static let updates: [SettingsSearchEntry] = [
+        .init(category: "通用", title: "自动检查更新", terms: "software update check app 版本"),
+        .init(category: "通用", title: "自动下载并在退出时安装", terms: "software update auto download install 版本"),
+    ]
+
     static let all: [SettingsSearchEntry] = [
-        .init(category: "通用", title: "界面语言", terms: "language 中文 English"),
+        .init(category: "语言", title: "界面语言", terms: "language 中文 English"),
         .init(category: "通用", title: "启动时", terms: "startup restore session 恢复"),
         .init(category: "通用", title: "默认浏览器", terms: "default browser"),
         .init(category: "通用", title: "浏览器资料", terms: "import 导入 迁移 书签 历史"),
+        .init(category: "通用", title: "设置备份", terms: "settings backup import export restore preferences json 导出设置 导入设置 恢复 迁移"),
+        .init(category: "隐私与安全", title: "网站密码", terms: "password keychain login csv 钥匙串 导入 登录"),
+        .init(category: "外观", title: "外观模式", terms: "appearance mode light dark system 浅色 深色 夜间"),
         .init(category: "外观", title: "侧栏主题", terms: "theme color grain opacity 颜色 颗粒 透明度"),
         .init(category: "外观", title: "窗口边框", terms: "border frame inset 留边 边距"),
         .init(category: "外观", title: "显示窗口边框", terms: "show hide border 隐藏 无边框"),
@@ -28,16 +46,19 @@ struct SettingsSearchEntry: Identifiable {
         .init(category: "外观", title: "应用图标", terms: "app icon"),
         .init(category: "标签", title: "悬停预览标签页", terms: "hover thumbnail 缩略图"),
         .init(category: "标签", title: "侧栏密度", terms: "density compact 紧凑"),
-        .init(category: "标签", title: "新标签与地址输入", terms: "address input popup size 输入 弹层 大小 位置"),
         .init(category: "标签", title: "新标签位置", terms: "new tab position 相邻 顶部"),
         .init(category: "标签", title: "始终显示关闭按钮", terms: "close button 叉号"),
+        .init(category: "标签", title: "自动归档", terms: "auto archive"),
+        .init(category: "标签", title: "从其他应用打开链接", terms: "external link destination 站点规则"),
         .init(category: "标签", title: "拖动创建分屏", terms: "drag split"),
         .init(category: "标签", title: "高级设置", terms: "advanced width spacing 常驻 尺寸 间距"),
-        .init(category: "链接预览", title: "启用链接预览", terms: "peek glance 浮窗"),
-        .init(category: "链接预览", title: "预览链接修饰键", terms: "modifier option control shift command"),
-        .init(category: "链接预览", title: "浮窗外观", terms: "size position background opacity 大小 位置 透明度"),
+        .init(category: "浮层", title: "输入弹层", terms: "new tab address input popup size position color opacity 新标签 地址 输入框 输入弹层外观 大小 位置 背景 透明度", panel: .addressInput, anchor: "浮层外观"),
+        .init(category: "浮层", title: "链接预览", terms: "peek glance preview popup size position color opacity 浮窗外观 大小 位置 背景 透明度", panel: .linkPreview, anchor: "浮层外观"),
+        .init(category: "浮层", title: "启用链接预览", terms: "peek glance 浮窗", panel: .linkPreview),
+        .init(category: "浮层", title: "预览链接修饰键", terms: "modifier option control shift command", panel: .linkPreview),
+        .init(category: "浮层", title: "常驻标签的站外链接使用预览", terms: "pinned links external 站外", panel: .linkPreview),
         .init(category: "搜索", title: "默认搜索引擎", terms: "search engine Google Bing 百度", searchSection: "搜索引擎"),
-        .init(category: "搜索", title: "地址框里的建议", terms: "suggestions clipboard history bookmarks tabs 剪贴板 历史 书签", searchSection: "搜索来源"),
+        .init(category: "搜索", title: "地址框里的建议", terms: "suggestions clipboard history bookmarks tabs 剪贴板 历史 书签", searchSection: "搜索来源", anchor: "search-sections"),
         .init(category: "搜索", title: "展示完整链接", terms: "full URL 草稿 address", searchSection: "地址显示"),
         .init(category: "网站设置", title: "网站权限", terms: "permissions camera microphone location notifications clipboard 摄像头 麦克风 位置 通知 剪贴板 弹窗 popups"),
         .init(category: "网站设置", title: "Cookie", terms: "third party 第三方 cookie"),
@@ -48,9 +69,8 @@ struct SettingsSearchEntry: Identifiable {
         .init(category: "隐私与安全", title: "资料存储", terms: "local storage 本机"),
         .init(category: "下载", title: "保存位置", terms: "download directory 文件夹"),
         .init(category: "下载", title: "每次下载前询问保存位置", terms: "ask download"),
-        .init(category: "扩展", title: "扩展", terms: "extensions chrome 插件 迁移"),
-        .init(category: "快捷键", title: "快捷键", terms: "keyboard shortcuts 改绑 冲突"),
-        .init(category: "关于", title: "关于", terms: "about version 版本 Chromium license 许可"),
+        .init(category: "扩展", title: "扩展", terms: "extensions chrome 插件 迁移", anchor: "settings-top"),
+        .init(category: "快捷键", title: "快捷键", terms: "keyboard shortcuts 改绑 冲突", anchor: "settings-top"),
         .init(category: "标签", title: "常驻标签高度", advancedTabSettings: true),
         .init(category: "标签", title: "常驻标签间隔", advancedTabSettings: true),
         .init(category: "标签", title: "标签行高", advancedTabSettings: true),
