@@ -8,6 +8,7 @@ import CryptoKit
         @Published var image: NSImage?
         var loading = false
         var attempted: Date?
+        fileprivate var requestedDiskImage = false
     }
     static let shared = WebsiteIconCache(directory: LocalFiles.directory.appendingPathComponent("WebsiteIcons", isDirectory: true))
     private let directory: URL
@@ -50,6 +51,13 @@ import CryptoKit
               entry.attempted.map({ Date().timeIntervalSince($0) > 1800 }) ?? true else { return }
         entry.loading = true; pending.append((origin, entry)); drain()
     }
+    func loadCached(_ address: String?) async {
+        guard let origin = Self.origin(for: address) else { return }
+        let entry = entry(for: address)
+        guard entry.image == nil, !entry.loading, !entry.requestedDiskImage else { return }
+        entry.requestedDiskImage = true
+        if let image = await diskImage(for: origin), entry.image == nil { entry.image = image }
+    }
     // Chromium supplies the actual declared favicon, including nonstandard paths.
     // Prefer it to the conventional /favicon.ico fallback, and reuse it on restart.
     func remember(_ image: NSImage, for address: String) {
@@ -62,15 +70,7 @@ import CryptoKit
             let (origin, entry) = pending.removeFirst(); active += 1
             Task {
                 defer { entry.loading = false; entry.attempted = Date(); active -= 1; drain() }
-                let file = file(for: origin)
-                let cached: Data? = await withCheckedContinuation { continuation in
-                    io.async {
-                        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
-                        let fresh = (attributes?[.modificationDate] as? Date).map { Date().timeIntervalSince($0) < 7 * 86400 } ?? false
-                        continuation.resume(returning: fresh ? try? Data(contentsOf: file) : nil)
-                    }
-                }
-                if let cached, let image = NSImage(data: cached) {
+                if let image = await diskImage(for: origin) {
                     if entry.image == nil { entry.image = image }
                     return
                 }
@@ -81,6 +81,17 @@ import CryptoKit
                 entry.image = NSImage(data: png); persist(png, for: origin)
             }
         }
+    }
+    private func diskImage(for origin: URL) async -> NSImage? {
+        let file = file(for: origin)
+        let data: Data? = await withCheckedContinuation { continuation in
+            io.async {
+                let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+                let fresh = (attributes?[.modificationDate] as? Date).map { Date().timeIntervalSince($0) < 7 * 86400 } ?? false
+                continuation.resume(returning: fresh ? try? Data(contentsOf: file) : nil)
+            }
+        }
+        return data.flatMap(NSImage.init(data:))
     }
     private func file(for origin: URL) -> URL {
         let key = SHA256.hash(data: Data(origin.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -119,21 +130,28 @@ import CryptoKit
 @MainActor struct WebsiteIcon: View {
     let url: String?
     var size: CGFloat = 15
+    var cacheOnly = false
+    var liveImage: NSImage? = nil
+    var fallbackColor: Color = .secondary
+
     var body: some View {
-        WebsiteIconImage(entry: WebsiteIconCache.shared.entry(for: url), size: size)
-            .onAppear { WebsiteIconCache.shared.load(url) }
-            .onChange(of: url) { _, _ in WebsiteIconCache.shared.load(url) }
-            .accessibilityHidden(true)
+        WebsiteIconImage(entry: WebsiteIconCache.shared.entry(for: url), size: size, liveImage: liveImage, fallbackColor: fallbackColor)
+            .task(id: url) {
+                if cacheOnly { await WebsiteIconCache.shared.loadCached(url) }
+                else { WebsiteIconCache.shared.load(url) }
+            }.accessibilityHidden(true)
     }
 }
 
 private struct WebsiteIconImage: View {
     @ObservedObject var entry: WebsiteIconCache.Entry
     let size: CGFloat
+    let liveImage: NSImage?
+    let fallbackColor: Color
     var body: some View {
         Group {
-            if let image = entry.image { Image(nsImage: image).renderingMode(.original).resizable().scaledToFit() }
-            else { Image(systemName: "globe").resizable().scaledToFit().foregroundStyle(.secondary) }
+            if let image = liveImage ?? entry.image { Image(nsImage: image).renderingMode(.original).resizable().scaledToFit() }
+            else { Image(systemName: "globe").resizable().scaledToFit().foregroundStyle(fallbackColor) }
         }.frame(width: size, height: size)
     }
 }

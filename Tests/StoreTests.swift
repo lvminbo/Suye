@@ -33,6 +33,7 @@ enum StoreTests {
         precondition(first.showCommand && first.ids.isEmpty, "Legacy overlay opt-out cannot restore the removed New tab page")
         store.submitAddress("https://example.org/first", in: first)
         precondition(first.ids.count == 1 && !first.showCommand && store.tabs[first.active!]?.url == "https://example.org/first")
+        precondition(store.preferences.values.browsing.enabled(.newTabAdjacent), "New tabs should open adjacent by default")
         let sidebarTab = store.tabs[first.active!]!, sidebarRevision = first.presentationRevision
         let otherSidebarWindow = BrowserWindowState()
         otherSidebarWindow.sidebarHidden = true; otherSidebarWindow.floatingSidebar = true
@@ -177,6 +178,13 @@ enum StoreTests {
         store.isQuitting = false
         precondition(BrowserCommand.restoreClosed.matches("reopen tab") && BrowserCommand.resetPinned.matches("固定"))
         precondition(!BrowserCommand.printPage.matches("settings"))
+        let longAddress = "https://example.org/article?id=123#section"
+        var result = CommandResult(id: "page", title: longAddress, source: .history, address: longAddress, target: .url(longAddress))
+        precondition(result.displayTitle == "example.org", "An address stored as a page title must display only its host")
+        result.title = "Example article"
+        precondition(result.displayTitle == "Example article")
+        result.source = .clipboard
+        precondition(result.displayTitle == "example.org", "Address actions must keep paths out of the visible title")
         let emptyStore = BrowserStore(preferences: Preferences())
         emptyStore.windows = []; emptyStore.tabs = [:]
         emptyStore.newTab(url: "https://example.com/external", in: nil)
@@ -222,6 +230,19 @@ enum StoreTests {
         precondition(residentRestored.residentItems(in: residentRestored.windows.first { $0.id == targetWindow.id }!) == residentStore.residentItems(in: targetWindow))
         precondition(residentRestored.tabs[residentTabID]?.customIcon == .symbol("star.fill") && residentRestored.tabs[residentTabID]?.displayTitle == "常驻资料")
         precondition(residentRestored.shortcuts[1].customIcon == .image(picture), "Local icon images must survive restarting")
+        let previousOrder = residentStore.residentOrder
+        let copiedID = residentStore.openResidentDrop(.tab(residentTabID), action: .tab(window: residentWindow.id, before: otherID))!
+        precondition(residentStore.tabs[copiedID]?.url == residentTab.pinnedURL && !residentStore.isResidentTab(copiedID))
+        precondition(residentStore.owner(of: residentTabID) === targetWindow && residentStore.tabs[residentTabID] === residentTab)
+        precondition(residentStore.residentOrder == previousOrder && residentTab.pinned,
+                     "Dragging out a resident icon opens its saved address and preserves the resident tab and order")
+        let shortcutCopy = residentStore.openResidentDrop(defaults[0], action: .detach)!
+        precondition(residentStore.owner(of: shortcutCopy)?.ids == [shortcutCopy] && residentStore.residentOrder == previousOrder)
+        residentStore.saveNow()
+        let restoredCopy = BrowserStore(preferences: Preferences())
+        precondition(restoredCopy.tabs[shortcutCopy]?.url == residentStore.tabs[shortcutCopy]?.url && !restoredCopy.isResidentTab(shortcutCopy),
+                     "Restoring a shortcut drag must keep its new page separate from the resident shortcut")
+        precondition(residentStore.openResidentDrop(defaults[0], action: .tab(window: UUID(), before: nil)) == nil)
         precondition(residentStore.applyDrop(residentTabID, action: .tab(window: targetWindow.id, before: nil)))
         precondition(!residentTab.pinned && residentStore.tabs[residentTabID] === residentTab && !residentStore.residentItems(in: targetWindow).contains(.tab(residentTabID)), "Dragging back to the normal sidebar unpins without closing or duplicating the page")
         residentStore.removeResident(defaults[0]); precondition(!residentStore.shortcuts.contains { $0.id == defaults[0].value })

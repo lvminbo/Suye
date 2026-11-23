@@ -11,12 +11,13 @@ struct SettingsView: View {
     @State private var selection = "通用"
     @State private var query = ""
     @State private var focusID: String?
-    @State private var panelKind: FloatingPanelSettingsKind = .addressInput
     @State private var tabAdvanced = false
     @State private var searchSection = "搜索引擎"
     @State private var importing = false
     @State private var clearing = false
     @State private var managingPasswords = false
+    @State private var changingDefaultBrowser = false
+    @State private var defaultBrowserStatus: String?
     @State private var settingsBackup: SettingsBackup?
     @State private var settingsBackupFilename = ""
     @State private var settingsBackupStatus: String?
@@ -122,10 +123,9 @@ struct SettingsView: View {
                     Text(tr("打开地址输入框")).tag(false)
                 }.labelsHidden().frame(width: 200)
             }
-            SettingsControlRow(title: "默认浏览器", symbol: "globe") {
-                Button(tr("打开系统设置…")) {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!)
-                }
+            SettingsControlRow(title: "默认浏览器", detail: defaultBrowserStatus ?? "", symbol: "globe") {
+                Button(tr("将 Suye 设置为默认浏览器"), action: setDefaultBrowser)
+                    .disabled(changingDefaultBrowser)
             }
             SettingsControlRow(title: "浏览器资料", symbol: "tray.and.arrow.down") {
                 Button(tr("导入…")) { importing = true }
@@ -174,8 +174,10 @@ struct SettingsView: View {
             }
         case "标签":
             TabSettings(preferences: preferences, advanced: $tabAdvanced)
-        case "浮层":
-            FloatingPanelSettings(preferences: preferences, kind: $panelKind)
+        case "输入弹层":
+            FloatingPanelSettings(preferences: preferences, kind: .addressInput)
+        case "链接预览":
+            FloatingPanelSettings(preferences: preferences, kind: .linkPreview)
         case "搜索":
             SettingsSubnavigation(selection: $searchSection,
                 items: [("搜索引擎", "搜索引擎", "magnifyingglass"),
@@ -218,6 +220,27 @@ struct SettingsView: View {
             ShortcutSettings(preferences: preferences)
         default:
             EmptyView()
+        }
+    }
+
+    private func setDefaultBrowser() {
+        changingDefaultBrowser = true
+        defaultBrowserStatus = nil
+        Task { @MainActor in
+            defer { changingDefaultBrowser = false }
+            let workspace = NSWorkspace.shared
+            let appURL = Bundle.main.bundleURL.standardizedFileURL
+            do {
+                for scheme in ["https", "http"] {
+                    let address = URL(string: scheme + "://example.com")!
+                    if workspace.urlForApplication(toOpen: address)?.standardizedFileURL != appURL {
+                        try await workspace.setDefaultApplication(at: appURL, toOpenURLsWithScheme: scheme)
+                    }
+                }
+                defaultBrowserStatus = tr("Suye 已设为默认浏览器")
+            } catch {
+                defaultBrowserStatus = tr("未能将 Suye 设为默认浏览器")
+            }
         }
     }
 
@@ -295,11 +318,16 @@ struct SettingsView: View {
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
             row("边框宽度") {
-                SettingsValueSlider(title: "边框宽度", value: Binding(
-                    get: { preferences.values.windowBorder.resolvedWidth },
-                    set: { preferences.values.windowBorder.width = $0 }
-                ), range: WindowBorderAppearance.widthRange, step: 1)
-                .disabled(!border.isVisible)
+                HStack(spacing: 8) {
+                    SettingsValueSlider(title: "边框宽度", value: Binding(
+                        get: { preferences.values.windowBorder.resolvedWidth },
+                        set: { preferences.values.windowBorder.width = $0 }
+                    ), range: WindowBorderAppearance.widthRange, step: 1)
+                    .disabled(!border.isVisible)
+                    SettingsIconButton("arrow.counterclockwise", title: "恢复默认边框宽度") {
+                        preferences.values.windowBorder.width = WindowBorderAppearance.defaultWidth
+                    }.disabled(border.width == WindowBorderAppearance.defaultWidth)
+                }
             }
             row("边框颜色") {
                 HStack {
@@ -332,7 +360,6 @@ struct SettingsView: View {
             ForEach(results) { entry in
                 Button {
                     if let section = entry.searchSection { searchSection = section }
-                    if let panel = entry.panel { panelKind = panel }
                     if entry.title == "高级设置" || entry.advancedTabSettings { tabAdvanced = true }
                     focusID = entry.targetID
                     selection = entry.category

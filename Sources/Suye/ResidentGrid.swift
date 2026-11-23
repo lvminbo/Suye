@@ -7,6 +7,7 @@ struct ResidentGrid: View {
     @ObservedObject var window: BrowserWindowState
     let width: CGFloat
     var maximumHeight: Double = 224
+    var importData: () -> Void
     @EnvironmentObject private var preferences: Preferences
     @State private var editing: ResidentReference?
     @State private var hoveredItem: ResidentReference?
@@ -50,12 +51,6 @@ struct ResidentGrid: View {
         }.frame(height: min(height + 4, maximumHeight))
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.87), value: items)
             .background { TabDropAnchor(kind: .residentArea, windowID: window.id) }
-            .overlay {
-                if items.isEmpty && store.draggingID != nil {
-                    RoundedRectangle(cornerRadius: 10).strokeBorder(SuyeStyle.accent, style: StrokeStyle(lineWidth: 1, dash: [4]))
-                        .overlay { Image(systemName: "pin").foregroundStyle(.secondary) }.allowsHitTesting(false)
-                }
-            }
             .sheet(item: $editing) { item in ResidentEditor(store: store, item: item) }
     }
     private func tile<Icon: View>(_ item: ResidentReference, title: String, selected: Bool, @ViewBuilder icon: () -> Icon, open: @escaping () -> Void) -> some View {
@@ -74,6 +69,10 @@ struct ResidentGrid: View {
     }
     private func menu(_ item: ResidentReference) -> NSMenu {
         let menu = NSMenu()
+        if !store.isPrivate {
+            menu.addItem(ActionMenuItem(tr("导入浏览器资料…"), handler: importData))
+            menu.addItem(.separator())
+        }
         menu.addItem(ActionMenuItem(tr("编辑名称与图标…")) { editing = item })
         let items = store.residentItems(in: window), index = items.firstIndex(of: item)
         let earlier = ActionMenuItem(tr("向前移动")) { store.moveResident(item, by: -1, in: window) }
@@ -151,7 +150,7 @@ private struct ResidentTabTile: View {
                 if !tab.suspended { ResidentOpenIndicator(pageColor: store.preferences.values.browsing.enabled(.tabPageColor) ? tab.contentColorHex : nil).padding(.bottom, 4) }
             })
         return visual.opacity(store.draggingID == tab.id ? 0 : 1)
-            .overlay { NativeTabDrag(id: tab.id, title: tab.displayTitle, store: store, allowsHoverPreview: true, hoverPreviewActive: hovered, preview: visual, middleClick: { store.closeFromInteraction(tab.id, middle: true) }, menuProvider: menu, hoverChanged: { hovered = $0 }, pressChanged: { pressed = $0 }, onSelect: { store.openResidentTab(tab.id) }).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            .overlay { NativeTabDrag(id: tab.id, title: tab.displayTitle, store: store, opensResidentCopy: true, allowsHoverPreview: true, hoverPreviewActive: hovered, preview: visual, middleClick: { store.closeFromInteraction(tab.id, middle: true) }, menuProvider: menu, hoverChanged: { hovered = $0 }, pressChanged: { pressed = $0 }, onSelect: { store.openResidentTab(tab.id) }).frame(maxWidth: .infinity, maxHeight: .infinity) }
             .background { if store.draggingID == tab.id { DragPlaceholder(radius: 8) } }
             .background { TabDropAnchor(kind: .resident(.tab(tab.id)), windowID: window.id) }
             .onHover { hovered = $0 }

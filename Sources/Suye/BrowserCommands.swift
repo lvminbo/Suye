@@ -87,7 +87,7 @@ struct CommandResult: Identifiable {
         case tab = "标签页"
         case favorite = "收藏"
         case bookmark = "书签"
-        case history = "浏览历史"
+        case history = "历史"
         case clipboard = "剪贴板网址"
         case recentSearch = "最近搜索"
         case webSearch = "网页搜索"
@@ -96,15 +96,18 @@ struct CommandResult: Identifiable {
 
         var symbol: String {
             switch self {
-            case .tab: return "rectangle.on.rectangle"
-            case .favorite: return "star.circle"
-            case .bookmark: return "star"
-            case .history: return "clock"
+            case .tab, .favorite, .bookmark, .history, .address: return "globe"
             case .clipboard: return "clipboard"
             case .recentSearch: return "clock.arrow.circlepath"
             case .webSearch: return "magnifyingglass"
-            case .address: return "globe"
             case .command: return "command"
+            }
+        }
+
+        var showsWebsiteIcon: Bool {
+            switch self {
+            case .tab, .favorite, .bookmark, .history: return true
+            default: return false
             }
         }
     }
@@ -113,4 +116,15 @@ struct CommandResult: Identifiable {
     var source: Source
     var address: String? = nil
     var target: Target
+
+    var displayTitle: String {
+        guard let address else { return title }
+        let site = SiteSuggestions.site(for: address)
+        if source == .address || source == .clipboard { return site ?? tr("打开网址") }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == address || trimmed == SiteSuggestions.displayAddress(address) {
+            return site ?? tr("无标题页面")
+        }
+        return trimmed
+    }
 }

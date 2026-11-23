@@ -15,6 +15,8 @@ static bool PermissionType(NSString *kind,cef_content_setting_types_t& type) {
   else if([kind isEqual:@"location"]) type=CEF_CONTENT_SETTING_TYPE_GEOLOCATION;
   else if([kind isEqual:@"notifications"]) type=CEF_CONTENT_SETTING_TYPE_NOTIFICATIONS;
   else if([kind isEqual:@"clipboard"]) type=CEF_CONTENT_SETTING_TYPE_CLIPBOARD_READ_WRITE;
+  else if([kind isEqual:@"localNetwork"]) type=CEF_CONTENT_SETTING_TYPE_LOCAL_NETWORK;
+  else if([kind isEqual:@"loopbackNetwork"]) type=CEF_CONTENT_SETTING_TYPE_LOOPBACK_NETWORK;
   else if([kind isEqual:@"popups"]) type=CEF_CONTENT_SETTING_TYPE_POPUPS;
   else return false;
   return true;
@@ -50,7 +52,7 @@ static NSArray *ConfigureWebsites(NSDictionary *preferences) {
     }
   }
   NSDictionary *defaults=[preferences[@"defaults"] isKindOfClass:NSDictionary.class] ? preferences[@"defaults"] : @{};
-  for(NSString *kind in @[@"camera",@"microphone",@"location",@"notifications",@"clipboard",@"popups"]) {
+  for(NSString *kind in @[@"camera",@"microphone",@"location",@"notifications",@"clipboard",@"localNetwork",@"loopbackNetwork",@"popups"]) {
     NSString *policy=[defaults[kind] isEqual:@"block"] ? @"block" : [kind isEqual:@"popups"] ? ([defaults[kind] isEqual:@"allow"] ? @"allow" : @"block") : @"ask";
     ApplySitePolicy(@"",kind,policy);
   }
@@ -75,7 +77,13 @@ static NSArray *ConfigureWebsites(NSDictionary *preferences) {
 }
 static NSArray *PermissionKinds(uint32_t flags) {
   NSMutableArray *kinds=[NSMutableArray array]; uint32_t recognized=0;
-  for(NSArray *pair in @[@[@(CEF_PERMISSION_TYPE_CAMERA_STREAM),@"camera"],@[@(CEF_PERMISSION_TYPE_MIC_STREAM),@"microphone"],@[@(CEF_PERMISSION_TYPE_GEOLOCATION),@"location"],@[@(CEF_PERMISSION_TYPE_NOTIFICATIONS),@"notifications"],@[@(CEF_PERMISSION_TYPE_CLIPBOARD),@"clipboard"]]) {
+  for(NSArray *pair in @[@[@(CEF_PERMISSION_TYPE_CAMERA_STREAM),@"camera"],
+                         @[@(CEF_PERMISSION_TYPE_MIC_STREAM),@"microphone"],
+                         @[@(CEF_PERMISSION_TYPE_GEOLOCATION),@"location"],
+                         @[@(CEF_PERMISSION_TYPE_NOTIFICATIONS),@"notifications"],
+                         @[@(CEF_PERMISSION_TYPE_CLIPBOARD),@"clipboard"],
+                         @[@(CEF_PERMISSION_TYPE_LOCAL_NETWORK),@"localNetwork"],
+                         @[@(CEF_PERMISSION_TYPE_LOOPBACK_NETWORK),@"loopbackNetwork"]]) {
     uint32_t flag=[pair[0] unsignedIntValue]; recognized|=flag; if(flags&flag) [kinds addObject:pair[1]];
   }
   return (flags&~recognized) ? nil : kinds;
@@ -106,7 +114,7 @@ static void RequestSitePermissions(PBWebView *view,CefRefPtr<CefBrowser> browser
   NSString *top=main ? SiteOrigin(String(main->GetURL())) : nil;
   NSURLComponents *parts=origin ? [NSURLComponents componentsWithString:origin] : nil;
   BOOL secure=[parts.scheme isEqual:@"https"] || [@[@"localhost",@"127.0.0.1",@"[::1]",@"::1"] containsObject:parts.host];
-  if(!origin || ![origin isEqual:top] || !secure || !kinds.count || !view.window) { completion(2); return; }
+  if(!origin || ![origin isEqual:top] || !secure || !kinds.count) { completion(0); return; }
   BOOL allAllowed=YES;
   BOOL privateBrowsing=view.isPrivateBrowsing;
   for(NSString *kind in kinds) {
@@ -115,13 +123,14 @@ static void RequestSitePermissions(PBWebView *view,CefRefPtr<CefBrowser> browser
     if(privateBrowsing || ![policy isEqual:@"allow"]) allAllowed=NO;
   }
   if(allAllowed) { completion(1); return; }
-  if(view.window.attachedSheet) { completion(0); return; }
+  if(!view.window || !view.window.isVisible || view.window.attachedSheet) { completion(0); return; }
   if(!sitePermissionPrompts) sitePermissionPrompts=[NSMutableArray array];
   PBSitePermissionPrompt *prompt=[PBSitePermissionPrompt new]; prompt.browserID=browser->GetIdentifier(); prompt.promptID=promptID;
   NSBundle *bundle=[NSBundle bundleWithPath:[NSBundle.mainBundle pathForResource:view.interfaceLanguage ofType:@"lproj"]];
   auto text=^(NSString *key){ return [bundle localizedStringForKey:key value:key table:nil]; };
   NSMutableArray *names=[NSMutableArray array];
-  NSDictionary *titles=@{@"camera":@"摄像头",@"microphone":@"麦克风",@"location":@"位置",@"notifications":@"通知",@"clipboard":@"读取剪贴板"};
+  NSDictionary *titles=@{@"camera":@"摄像头",@"microphone":@"麦克风",@"location":@"位置",@"notifications":@"通知",
+                         @"clipboard":@"读取剪贴板",@"localNetwork":@"访问本地网络",@"loopbackNetwork":@"访问此 Mac 上的服务"};
   for(NSString *kind in kinds) [names addObject:text(titles[kind])];
   prompt.alert=[NSAlert new]; prompt.alert.messageText=text(@"允许此网站使用以下功能？");
   prompt.alert.informativeText=[NSString stringWithFormat:@"%@\n\n%@\n\n%@",origin,[names componentsJoinedByString:@"、"],text(privateBrowsing ? @"此选择不会保存到常规浏览资料。" : @"记住的选择可在“网站设置”中更改。系统权限仍由 macOS 确认。")];

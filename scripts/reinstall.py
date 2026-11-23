@@ -169,7 +169,7 @@ def reinstall(target, optimized, launch):
         keep_previous = False
         try:
             env = dict(os.environ, SUYE_APP_PATH=str(candidate))
-            build = [sys.executable, str(ROOT / 'scripts/build.py')]
+            build = [sys.executable, str(ROOT / 'scripts/build.py'), '--local-install']
             if replacing:
                 build.extend(['--sign-like', str(target)])
             if not optimized:

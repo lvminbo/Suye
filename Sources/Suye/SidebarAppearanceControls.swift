@@ -8,7 +8,7 @@ struct SidebarAppearanceControls: View {
     var body: some View {
         SettingsControlRow(title: "侧栏主题", symbol: "paintpalette") {
             HStack(spacing: 6) {
-                SettingsIconButton("arrow.counterclockwise", title: "恢复默认") { appearance = SidebarAppearance() }
+                SettingsIconButton("arrow.counterclockwise", title: "恢复默认") { preferences.values.sidebarAppearance = nil }
                     .disabled(appearance == SidebarAppearance())
                 SettingsIconButton(title: "编辑侧栏主题", selected: editing, action: { editing.toggle() }) {
                     ThemeSwatch(colors: appearance.resolvedThemePoints.isEmpty ? [appearance.colorHex] : appearance.resolvedThemePoints.map(\.hex))

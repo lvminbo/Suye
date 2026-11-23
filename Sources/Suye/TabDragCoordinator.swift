@@ -2,7 +2,7 @@ import SwiftUI
 
 struct TabDropAnchor: NSViewRepresentable {
     enum Kind: Equatable {
-        case sidebar, group(UUID), pane(UUID), residentArea, resident(ResidentReference), favoriteArea, favoriteDivider
+        case sidebar, group(UUID), pane(UUID), emptyPage, residentArea, resident(ResidentReference), favoriteArea, favoriteDivider
         case liveFolderContent
         case favoriteFolder(UUID), favoriteRow(UUID, UUID?)
     }
@@ -52,6 +52,7 @@ final class TabDragCoordinator {
     private weak var sourceWindow: NSWindow?
     private var draggedID: UUID?
     private var draggingShortcut = false
+    private var opensResidentCopy = false
     private var sourceRect = NSRect.zero
     private var grabOffset = NSPoint.zero
     private let ghostMargin: CGFloat = 12
@@ -67,7 +68,7 @@ final class TabDragCoordinator {
     func register(_ view: TabDropAnchor.Region) {
         regions.removeAll { $0.value == nil }; regions.append(WeakRegion(view))
     }
-    @MainActor func begin(id: UUID, isShortcut: Bool = false, title: String, store: BrowserStore, source: NSView, window: NSWindow, grabPoint: NSPoint? = nil, preview: AnyView? = nil, extraWidth: CGFloat = 0) {
+    @MainActor func begin(id: UUID, isShortcut: Bool = false, opensResidentCopy: Bool = false, title: String, store: BrowserStore, source: NSView, window: NSWindow, grabPoint: NSPoint? = nil, preview: AnyView? = nil, extraWidth: CGFloat = 0) {
         cancel()
         guard isShortcut ? store.shortcuts.contains(where: { $0.id == id }) : store.owner(of: id) != nil else { return }
         retainedSource = source
@@ -76,6 +77,7 @@ final class TabDragCoordinator {
             return FrozenRegion(kind: region.kind, windowID: region.windowID, window: window, screenRect: rect)
         }
         draggingShortcut = isShortcut
+        self.opensResidentCopy = isShortcut || opensResidentCopy
         self.store = store; sourceWindow = window; draggedID = id
         sourceRect = window.convertToScreen(source.convert(source.bounds, to: nil))
         sourceRect.size.width += extraWidth
@@ -129,7 +131,11 @@ final class TabDragCoordinator {
         let item: ResidentReference = draggingShortcut ? .shortcut(draggedID!) : .tab(draggedID!)
         let next: TabDragPreviewState?
         if let action = proposal.action {
-            switch action { case .resident, .favorite, .tab: next = TabDragPreviewState(item: item, action: action); default: next = nil }
+            switch action {
+            case .resident, .favorite: next = TabDragPreviewState(item: item, action: action)
+            case .tab where !opensResidentCopy: next = TabDragPreviewState(item: item, action: action)
+            default: next = nil
+            }
         } else { next = nil }
         if store?.dragPreview != next { store?.dragPreview = next }
         if let window = proposal.window, window !== sourceWindow {
@@ -148,22 +154,26 @@ final class TabDragCoordinator {
         let final = resolve(at: point)
         trace("finish \(point) action=\(String(describing: final.action)) target=\(final.window?.identifier?.rawValue ?? "none")")
         var committed = false
+        var openedID: UUID?
         if let action = final.action {
-            if draggingShortcut, case .resident(let window, let before) = action {
-                committed = store.dropResident(.shortcut(id), in: window, before: before)
-            } else if draggingShortcut { committed = false }
-            else if action == .detach, store.owner(of: id)?.ids == [id] {
+            if case .resident(let window, let before) = action {
+                committed = store.dropResident(draggingShortcut ? .shortcut(id) : .tab(id), in: window, before: before)
+            } else if opensResidentCopy {
+                openedID = store.openResidentDrop(draggingShortcut ? .shortcut(id) : .tab(id), action: action)
+                committed = openedID != nil
+            } else if action == .detach, store.owner(of: id)?.ids == [id] {
                 // A sole tab is already independent; move its existing window.
-                if let window = sourceWindow { place(window, at: point); committed = true }
+                committed = sourceWindow != nil
             } else {
                 committed = store.applyDrop(id, action: action)
-                if committed, action == .detach, let owner = store.owner(of: id),
-                   let window = NSApp.windows.first(where: { $0.identifier?.rawValue == owner.id.uuidString }) { place(window, at: point) }
             }
         }
-        if committed, !draggingShortcut, let owner = store.owner(of: id) {
-            NSApp.windows.first { $0.identifier?.rawValue == owner.id.uuidString }?.makeKeyAndOrderFront(nil)
-            let active = owner.active ?? id
+        let finishedID = openedID ?? id
+        if committed, let owner = store.owner(of: finishedID),
+           let window = NSApp.windows.first(where: { $0.identifier?.rawValue == owner.id.uuidString }) {
+            if final.action == .detach { place(window, at: point) }
+            window.makeKeyAndOrderFront(nil)
+            let active = owner.active ?? finishedID
             DispatchQueue.main.async { [weak store] in store?.tabs[active]?.web?.focusPage() }
         }
         cleanup(animateBack: !committed)
@@ -179,13 +189,16 @@ final class TabDragCoordinator {
     func cancel() { cleanup(animateBack: draggedID != nil) }
     private func resolve(at point: NSPoint) -> Proposal {
         guard let store, let id = draggedID else { return Proposal() }
+        let item: ResidentReference = draggingShortcut ? .shortcut(id) : .tab(id)
+        func canDrop(_ action: TabDropAction) -> Bool {
+            opensResidentCopy ? store.canOpenResidentDrop(item, action: action) : store.canDrop(id, action: action)
+        }
         regions.removeAll { $0.value == nil }
         // Preview panels never participate in hit testing. Other Suye windows,
         // including Settings, prevent tearing off behind an invalid target.
         let hit = NSApp.orderedWindows.first { $0 !== ghost && $0 !== highlight && !$0.ignoresMouseEvents && $0.isVisible && !$0.isMiniaturized && $0.frame.contains(point) }
         guard let window = hit else {
             if sourceWindow?.frame.insetBy(dx: -14, dy: -14).contains(point) == true { return Proposal() }
-            if draggingShortcut { return Proposal() }
             return Proposal(action: .detach, rect: NSRect(x: point.x - 100, y: point.y - 95, width: 230, height: 135), label: tr("松开以新建窗口"), style: "window")
         }
         guard let rawID = window.identifier?.rawValue, let windowID = UUID(uuidString: rawID),
@@ -193,7 +206,7 @@ final class TabDragCoordinator {
         let candidates = frozenRegions.filter { $0.windowID == windowID && $0.window === window }
         let favoriteList = candidates.first(where: { $0.kind == .favoriteArea })?.screenRect
         let favoriteDivider = candidates.first(where: { $0.kind == .favoriteDivider })?.screenRect
-        if !draggingShortcut, let frame = favoriteList, (favoriteDivider.map { frame.union($0) } ?? frame).contains(point) {
+        if !opensResidentCopy, let frame = favoriteList ?? favoriteDivider, (favoriteDivider.map { frame.union($0) } ?? frame).contains(point) {
             if candidates.contains(where: { $0.kind == .liveFolderContent && $0.screenRect?.contains(point) == true }) {
                 return Proposal(window: window)
             }
@@ -221,16 +234,15 @@ final class TabDragCoordinator {
         if let area = candidates.first(where: { $0.kind == .residentArea }), let frame = area.screenRect, frame.contains(point) {
             let cells = candidates.compactMap { region -> (ResidentReference, CGRect)? in
                 guard case .resident(let item) = region.kind, let rect = region.screenRect else { return nil }
-                if item == (draggingShortcut ? .shortcut(id) : .tab(id)) { return nil }; return (item, rect)
+                if item.value == id { return nil }; return (item, rect)
             }
             let insertion = ResidentGridGeometry.insertion(at: point, cells: cells, spacing: store.preferences.values.resolvedResidentSpacing)
-            let item: ResidentReference = draggingShortcut ? .shortcut(id) : .tab(id)
             let before = insertion?.before
             guard store.canDropResident(item, in: windowID, before: before) else { return Proposal(window: window) }
+            let target = frame.height < 24 ? frame.insetBy(dx: 4, dy: (frame.height - 28) / 2) : frame.insetBy(dx: 4, dy: 4)
             return Proposal(action: .resident(window: windowID, before: before), window: window,
-                            rect: insertion?.rect ?? frame.insetBy(dx: 4, dy: 4), label: tr("松开以常驻"), style: insertion == nil ? "resident" : "resident-line")
+                            rect: insertion?.rect ?? target, label: tr("松开以常驻"), style: insertion == nil ? "resident" : "resident-line")
         }
-        if draggingShortcut { return Proposal(window: window) }
         if let sidebar = candidates.first(where: { $0.kind == .sidebar }), let frame = sidebar.screenRect, frame.contains(point) {
             let rows = candidates.compactMap { region -> (UUID, NSRect)? in
                 guard case .group(let first) = region.kind, first != id, let rect = region.screenRect else { return nil }; return (first, rect)
@@ -239,19 +251,27 @@ final class TabDragCoordinator {
             let next = before?.0
             let y = before?.1.maxY ?? rows.last?.1.minY ?? frame.maxY - 6
             let action = TabDropAction.tab(window: windowID, before: next)
-            guard store.canDrop(id, action: action) else { return Proposal(window: window) }
+            guard canDrop(action) else { return Proposal(window: window) }
             return Proposal(action: action, window: window, rect: NSRect(x: frame.minX + 5, y: y - 1.5, width: max(1,frame.width - 10), height: 3), style: "line")
         }
         guard !state.showCommand, state.preview == nil else { return Proposal(window: window) }
+        func openAsTab(in frame: NSRect) -> Proposal {
+            let action = TabDropAction.tab(window: windowID, before: nil)
+            guard opensResidentCopy, canDrop(action) else { return Proposal(window: window) }
+            return Proposal(action: action, window: window, rect: frame.insetBy(dx: 5, dy: 5), label: tr("松开以新建标签页"))
+        }
+        if let empty = candidates.first(where: { $0.kind == .emptyPage })?.screenRect, empty.contains(point) {
+            return openAsTab(in: empty)
+        }
         for region in candidates {
-            guard case .pane(let target) = region.kind, target != id, state.currentLayout?.ids.contains(target) == true,
+            guard case .pane(let target) = region.kind, opensResidentCopy || target != id, state.currentLayout?.ids.contains(target) == true,
                   let frame = region.screenRect, frame.contains(point) else { continue }
             let previous = proposal.pane == target ? proposal.edge : nil
-            guard let edge = TabDropGeometry.edge(at: point, in: frame, retaining: previous) else { return Proposal(window: window) }
+            guard let edge = TabDropGeometry.edge(at: point, in: frame, retaining: previous) else { return openAsTab(in: frame) }
             let action = TabDropAction.split(target: target, edge: edge)
-            let allowed = store.preferences.values.dragSplit && store.canDrop(id, action: action) && TabDropGeometry.fits(edge, in: frame)
+            let allowed = store.preferences.values.dragSplit && canDrop(action) && TabDropGeometry.fits(edge, in: frame)
             if allowed { return Proposal(action: action, window: window, rect: TabDropGeometry.preview(edge, in: frame).insetBy(dx: 5, dy: 5), pane: target, edge: edge) }
-            let label = !store.preferences.values.dragSplit ? tr("拖动分屏已关闭") : !store.canDrop(id, action: action) ? tr("同一窗口的分屏最多四页") : tr("空间不足，请放大窗口或调整分屏")
+            let label = !store.preferences.values.dragSplit ? tr("拖动分屏已关闭") : !canDrop(action) ? tr("同一窗口的分屏最多四页") : tr("空间不足，请放大窗口或调整分屏")
             return Proposal(window: window, rect: NSRect(x: frame.midX - min(150,frame.width/2-8), y: frame.midY - 24, width: min(300,frame.width-16), height: 48), label: label, style: "unavailable", pane: target, edge: edge)
         }
         return Proposal(window: window)
@@ -302,7 +322,7 @@ final class TabDragCoordinator {
         raiseTask?.cancel(); raiseTask = nil; hoverWindow = nil
         if cursorPushed { NSCursor.pop(); cursorPushed = false }
         retainedSource = nil; frozenRegions = []
-        store?.dragPreview = nil; store?.draggingID = nil; store?.draggingShortcutID = nil; draggingShortcut = false; store = nil; sourceWindow = nil; draggedID = nil; proposal = Proposal()
+        store?.dragPreview = nil; store?.draggingID = nil; store?.draggingShortcutID = nil; draggingShortcut = false; opensResidentCopy = false; store = nil; sourceWindow = nil; draggedID = nil; proposal = Proposal()
     }
 }
 private struct DragGhost: View {

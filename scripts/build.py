@@ -23,6 +23,7 @@ from sparkle import embed_sparkle, prepare_sparkle, sign_sparkle, update_configu
 
 APP_NAME = 'SUYE'
 APP_DISPLAY_NAME = 'Suye'
+APP_BUNDLE_NAME = f'{APP_DISPLAY_NAME}.app'
 HELPER_NAME = f'{APP_NAME} Helper'
 VERSION_PATTERN = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 
@@ -42,11 +43,12 @@ existing_app.add_argument('--notarize-app', type=Path, metavar='APP',
                           help='Use an existing Developer ID candidate with --notarize')
 existing_app.add_argument('--dmg-app', type=Path, metavar='APP',
                           help='Make a signed DMG for local review from an existing Developer ID candidate')
-parser.add_argument('--version', default='0.15.0', help='Set the public version (major.minor.patch)')
+parser.add_argument('--version', default='0.16.0', help='Set the public version (major.minor.patch)')
 parser.add_argument('--build-number', type=int, help='Set the integer bundle build number (local default: 4)')
 parser.add_argument('--update-feed-url', help='Set the signed Sparkle appcast URL')
 parser.add_argument('--update-public-key', help='Set the Sparkle EdDSA public key')
 parser.add_argument('--development', action='store_true', help='Use incremental, unoptimized Swift compilation for local iteration')
+parser.add_argument('--local-install', action='store_true', help='Sign a local app without contacting the secure timestamp service')
 parser.add_argument('--sign-like', type=Path, metavar='APP',
                     help='Prefer the signing identity of an installed app for this build')
 parser.add_argument('--reuse-icon-cache', action='store_true')
@@ -57,6 +59,8 @@ if options.export_cef_inputs and not options.prepare_only:
     parser.error('--export-cef-inputs requires --prepare-only.')
 if (options.prepare_only or options.check) and (options.zip or options.qa or options.gesture_qa or options.bookmark_qa or options.update_qa):
     parser.error('Dependency preparation and compilation checks cannot be combined with app packaging options.')
+if options.local_install and (options.prepare_only or options.check or options.notarize is not None or options.dmg_app or options.zip):
+    parser.error('--local-install requires a local app build without release or archive options.')
 if options.notarize is not None and (not options.notarize.strip() or options.prepare_only or options.check or options.qa or options.gesture_qa or options.bookmark_qa or options.update_qa or options.development):
     parser.error('--notarize requires a nonempty notarytool keychain profile and a production build.')
 if options.notarize_app is not None and not options.notarize:
@@ -235,10 +239,12 @@ def release_dmg(app, image_signer, keychain_profile=None):
         image = Path(staged) / archive.name
         contents = NATIVE / 'install-image'
         contents.mkdir()
-        run('ditto', app, contents / f'{APP_NAME}.app')
+        run('ditto', app, contents / APP_BUNDLE_NAME)
         (contents / 'Applications').symlink_to('/Applications', target_is_directory=True)
-        # This Finder layout gives the app icon and drop target fixed positions.
-        shutil.copyfile(ROOT / 'Resources/DmgFinderLayout.dsstore', contents / '.DS_Store')
+        # Update the Finder layout's fixed-length UTF-16 app filename in the staged image.
+        layout = (ROOT / 'Resources/DmgFinderLayout.dsstore').read_bytes()
+        (contents / '.DS_Store').write_bytes(layout.replace(
+            f'{APP_NAME}.app'.encode('utf-16-be'), APP_BUNDLE_NAME.encode('utf-16-be')))
         run('hdiutil', 'create', '-srcfolder', contents, '-volname', APP_DISPLAY_NAME,
             '-fs', 'HFS+', '-format', 'UDZO', image)
         run('codesign', '--sign', image_signer, '--timestamp', '--identifier', 'app.pace.browser.disk-image', image)
@@ -256,7 +262,7 @@ def release_dmg(app, image_signer, keychain_profile=None):
         try:
             if not (mounted / 'Applications').is_symlink() or (mounted / 'Applications').readlink() != Path('/Applications'):
                 sys.exit('The disk image is missing its Applications drop target.')
-            mounted_info = verify_release_app(mounted / f'{APP_NAME}.app')
+            mounted_info = verify_release_app(mounted / APP_BUNDLE_NAME)
             if mounted_info != info:
                 sys.exit('The app in the disk image does not match the release candidate.')
         finally:
@@ -283,7 +289,7 @@ if options.notarize_app:
     source_app = options.notarize_app.resolve()
     if options.zip:
         verify_release_app(source_app)
-        staged_app = NATIVE / f'{APP_NAME}.app'
+        staged_app = NATIVE / APP_BUNDLE_NAME
         run('ditto', source_app, staged_app)
         notarized_zip(staged_app, options.notarize)
     else:
@@ -368,9 +374,14 @@ qa_suffix = ' Update QA' if options.update_qa else ' Bookmarks QA' if bookmark_q
 app_display_name = APP_DISPLAY_NAME + qa_suffix
 profile = BUILD / ('qa-update-profile' if options.update_qa else 'qa-bookmarks-profile' if bookmark_qa else 'qa-drag-only-profile' if gesture_qa else 'qa-gestures-profile')
 app_override = os.environ.get('SUYE_APP_PATH') or os.environ.get('PACE_APP_PATH')
-app = Path(app_override).expanduser().resolve() if app_override else (BUILD if qa else ROOT / 'dist') / f'{APP_NAME}{qa_suffix}.app'
 if options.notarize:
-    app = NATIVE / f'{APP_NAME}.app'
+    app = NATIVE / APP_BUNDLE_NAME
+elif app_override:
+    app = Path(app_override).expanduser().resolve()
+elif qa:
+    app = BUILD / f'{APP_NAME}{qa_suffix}.app'
+else:
+    app = ROOT / 'dist' / APP_BUNDLE_NAME
 # Keep the original production identity for macOS permissions and upgrades.
 bundle_id = 'app.suye.browser.update.qa' if options.update_qa else 'app.suye.browser.bookmarks.qa' if bookmark_qa else 'app.suye.browser.drag.qa' if gesture_qa else 'app.suye.browser.qa' if qa else 'app.pace.browser'
 contents = app / 'Contents'
@@ -378,6 +389,12 @@ if not options.check:
     existing_plist = contents / 'Info.plist'
     if existing_plist.exists() and plistlib.loads(existing_plist.read_bytes()).get('CFBundleExecutable') != APP_NAME:
         sys.exit(f'Choose a clean SUYE_APP_PATH. The existing bundle is from another build: {app}')
+    if not (options.notarize or app_override or qa) and app.exists():
+        # A case-insensitive volume can resolve the new path to an old build.
+        names = os.listdir(app.parent)
+        legacy_name = f'{APP_NAME}.app'
+        if legacy_name in names and app.name not in names:
+            (app.parent / legacy_name).rename(app)
     for path in ('MacOS', 'Resources', 'Frameworks'):
         (contents / path).mkdir(parents=True, exist_ok=True)
 executable = (NATIVE if options.check else contents / 'MacOS') / APP_NAME
@@ -469,7 +486,11 @@ sparkle_framework = embed_sparkle(sparkle, contents)
 # Finder/iCloud metadata on generated bundle copies invalidates codesign. Keep
 # source files and quarantine attributes intact; remove only signing detritus.
 clean_signing_metadata(app)
-timestamp = ('--timestamp',) if developer_id else ()
+timestamp = ()
+if options.local_install:
+    timestamp = ('--timestamp=none',)
+elif developer_id:
+    timestamp = ('--timestamp',)
 sign_sparkle(sparkle_framework, signer, timestamp)
 for library in sorted((framework / 'Versions/A/Libraries').rglob('*.dylib')):
     if not library.is_symlink():

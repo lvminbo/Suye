@@ -77,6 +77,7 @@ class ReinstallTests(unittest.TestCase):
         def run(command, **options):
             if command[0] == '/usr/bin/osascript':
                 return subprocess.CompletedProcess(command, 0, stdout='等待 Suye 退出超时。\n')
+            self.assertEqual(command[2:], ['--local-install', '--sign-like', str(self.target)])
             fake_app(Path(options['env']['SUYE_APP_PATH']), 'built')
 
         with patch.object(reinstall, 'verify_candidate'), patch.object(reinstall, 'bundled_processes') as processes, \
@@ -96,8 +97,7 @@ class ReinstallTests(unittest.TestCase):
                 self.assertEqual((self.target / 'label').read_text(), 'built')
                 events.append('launch')
                 raise subprocess.CalledProcessError(1, command)
-            self.assertEqual(command[-1], '--development')
-            self.assertEqual(command[2:4], ['--sign-like', str(self.target)])
+            self.assertEqual(command[2:], ['--local-install', '--sign-like', str(self.target), '--development'])
             fake_app(Path(options['env']['SUYE_APP_PATH']), 'built')
             self.assertEqual((self.target / 'label').read_text(), 'existing')
             events.append('build')

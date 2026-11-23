@@ -147,6 +147,7 @@ final class LibrarySearchService {
     private var bookmarkRevision: UInt64?
     private var historyRevision: UInt64?
     private var bookmarkRows: [IndexedRow] = []
+    private var bookmarksByURL: [String: [IndexedRow]] = [:]
     private var historyRows: [IndexedRow] = []
     private var recommendations: (revision: UInt64, evaluatedAt: Date, fixedTime: Bool, rows: [LibrarySearchRow], total: Int)?
     @discardableResult
@@ -166,6 +167,7 @@ final class LibrarySearchService {
                     IndexedRow(row: LibrarySearchRow(id: item.id.uuidString, title: item.title, url: item.url, folder: item.folder),
                                search: LibrarySearchQuery.normalize(item.title + "\n" + item.url + "\n" + item.folder))
                 }
+                bookmarksByURL = Dictionary(grouping: bookmarkRows, by: \.row.url)
                 bookmarkRevision = revision.bookmarks
             }
             if includeHistory && historyRevision != revision.history {
@@ -184,7 +186,12 @@ final class LibrarySearchService {
             while let item = preferHistory ? (history.next() ?? bookmarks.next()) : (bookmarks.next() ?? history.next()) {
                 if uniqueURLs && !seen.insert(item.row.url).inserted { continue }
                 if rows.count >= limit { more = true; break }
-                rows.append(item.row)
+                if commandBar, uniqueURLs, includeBookmarks, item.row.date != nil,
+                   let bookmark = bookmarksByURL[item.row.url]?.first(where: { matcher.matchesIndexed($0.search) }) {
+                    rows.append(bookmark.row)
+                } else {
+                    rows.append(item.row)
+                }
                 if commandBar { preferHistory.toggle() }
             }
             let result = LibrarySearchPage(rows: rows, hasMore: more)

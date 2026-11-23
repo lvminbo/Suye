@@ -46,8 +46,10 @@ import Foundation
             return result!
         }
         precondition(commandSearch("ＯＰＵＳ").rows.map(\.title) ==
-                     ["Opus 編碼規範", "Opus RTP notes", "Opus RTP Payload", "Opus setup"],
-                     "The command bar mixes both sources and emits each URL once")
+                     ["Opus 編碼規範", "Opus duplicate", "Opus RTP Payload", "Opus setup"],
+                     "The command bar emits each URL once and prefers a matching bookmark to its visit")
+        precondition(commandSearch("opus rtp notes").rows.first?.date == opusHistory[0].date,
+                     "A bookmark that did not match must not hide a matching history result")
         precondition(commandSearch("codec 編碼 opu cafe").rows.first?.url == opusBookmarks[0].url,
                      "Every term can match a different indexed field, regardless of order or case")
         precondition(commandSearch("opu missing").rows.isEmpty && commandSearch("opuz").rows.isEmpty)

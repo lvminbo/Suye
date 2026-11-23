@@ -282,6 +282,13 @@ enum ModelTests {
         precondition(websites.rules.isEmpty && websites.policy(.camera, origin: "https://example.com") == "block")
         websites.setPolicy("allow", kind: .microphone)
         precondition(websites.policy(.microphone) == "ask", "Sensitive permissions cannot be globally allowed")
+        precondition(websites.policy(.localNetwork) == "ask" && websites.policy(.loopbackNetwork) == "ask")
+        websites.setPolicy("allow", kind: .localNetwork, origin: "https://example.com:8443")
+        precondition(websites.policy(.localNetwork, origin: "https://example.com:8443") == "allow")
+        precondition(websites.policy(.localNetwork, origin: "https://example.com") == "ask")
+        precondition(websites.policy(.loopbackNetwork, origin: "https://example.com:8443") == "ask")
+        websites.setPolicy("default", kind: .localNetwork, origin: "https://example.com:8443")
+        precondition(websites.rules.isEmpty)
         websites.languages = ["en-US", "EN-us", "zh-CN", "bad header\r\nInjected", "", "ja"]
         precondition(websites.resolvedLanguages == ["en-US", "zh-CN", "ja"])
         websites.appearance = "future-mode"; precondition(websites.resolvedAppearance == "system")
@@ -296,10 +303,11 @@ enum ModelTests {
         precondition(SettingsSearchEntry.all.contains { $0.matches("摄像头", localizedTitle: $0.title, localizedCategory: $0.category) && $0.category == "网站设置" })
         precondition(SettingsSearchEntry.all.contains { $0.matches("WEBSITE Language", localizedTitle: "Website languages", localizedCategory: "Languages") && $0.category == "语言" })
         precondition(!SettingsSearchEntry.all.contains { $0.matches("   ", localizedTitle: $0.title, localizedCategory: $0.category) })
+        let panelCategories = Set(["输入弹层", "链接预览"])
         let panelAppearance = SettingsSearchEntry.all.filter {
-            $0.matches("opacity", localizedTitle: $0.title, localizedCategory: $0.category) && $0.category == "浮层"
+            $0.matches("opacity", localizedTitle: $0.title, localizedCategory: $0.category) && panelCategories.contains($0.category)
         }
-        precondition(Set(panelAppearance.compactMap(\.panel)) == Set(FloatingPanelSettingsKind.allCases))
+        precondition(Set(panelAppearance.map(\.category)) == panelCategories)
         precondition(panelAppearance.allSatisfy { $0.targetID == "浮层外观" })
         precondition(SettingsSearchEntry.all.first { $0.title == "界面语言" }?.category == "语言")
         print("PASS: exact-origin permission isolation/default reset, safe language validation, old/partial preference migration and persistence")

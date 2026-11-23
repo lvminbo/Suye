@@ -86,6 +86,7 @@ struct SavedTab: Codable {
     var favoriteID: UUID? = nil
     var contentColorHex: String? = nil
     var lastUsedAt: Date? = nil
+    var openedFromResidentDrag: Bool? = nil
 }
 struct ArchivedTab: Codable, Identifiable {
     var id = UUID()
@@ -382,11 +383,14 @@ struct ExtensionSettings: Codable, Equatable {
     }
 }
 struct SidebarAppearance: Codable, Equatable {
-    static let editableTransparency = 0.0...0.7
+    static let editableTransparency = 0.0...1.0
+    static let defaultColorHex = "91AFA6"
+    private static let defaultOpacity = 0.55
+    private static let defaultGrain = 0.04
 
-    var colorHex = "8F9E91"
-    var opacity = 0.72
-    var grain = 0.08
+    var colorHex = Self.defaultColorHex
+    var opacity = Self.defaultOpacity
+    var grain = Self.defaultGrain
     var followPage = false
     // Optional additions preserve single-color themes saved by earlier builds.
     var gradientEnabled: Bool? = nil
@@ -411,12 +415,12 @@ struct SidebarAppearance: Codable, Equatable {
     }
     var resolvedGradientColorHex: String { gradientColorHex.flatMap { BrowserColor.rgb($0) == nil ? nil : $0 } ?? "527EF2" }
     var safeGradientAngle: Double { gradientAngle.flatMap { $0.isFinite ? min(360, max(0, $0)) : nil } ?? 45 }
-    var safeOpacity: Double { opacity.isFinite ? min(1, max(0, opacity)) : 0.72 }
+    var safeOpacity: Double { opacity.isFinite ? min(1, max(0, opacity)) : Self.defaultOpacity }
     var backgroundTransparency: Double {
         get { 1 - safeOpacity }
         set { opacity = 1 - newValue }
     }
-    var safeGrain: Double { grain.isFinite ? min(1, max(0, grain)) : 0.08 }
+    var safeGrain: Double { grain.isFinite ? min(1, max(0, grain)) : Self.defaultGrain }
 }
 
 // Normalized picker positions, independent of view size. The coordinate/color
@@ -429,7 +433,7 @@ struct ThemeColorPoint: Codable, Equatable {
     var lightness: Double
     var isValid: Bool { x.isFinite && y.isFinite && lightness.isFinite && (0...1).contains(x) && (0...1).contains(y) && (0...1).contains(lightness) && BrowserColor.rgb(hex) != nil }
     init(hex: String) {
-        self.hex = BrowserColor.rgb(hex) == nil ? "8F9E91" : hex
+        self.hex = BrowserColor.rgb(hex) == nil ? SidebarAppearance.defaultColorHex : hex
         let hsl = ThemeColorMath.hsl(self.hex)
         let radius = min(0.5, (hsl.s < 0.001 ? hsl.l : 1 - hsl.s) * 194 / 360)
         x = 0.5 + cos(hsl.h * .pi / 180) * radius
@@ -515,11 +519,12 @@ enum SidebarDensity: String, CaseIterable {
 
 struct WindowBorderAppearance: Codable, Equatable {
     static let widthRange: ClosedRange<Double> = 1...24
+    static let defaultWidth = 6.0
     var isVisible = true
-    var width = 6.0
+    var width = Self.defaultWidth
     var colorHex: String?
 
-    var resolvedWidth: Double { PreferencesData.bound(width, fallback: 6, range: Self.widthRange) }
+    var resolvedWidth: Double { PreferencesData.bound(width, fallback: Self.defaultWidth, range: Self.widthRange) }
     var inset: Double { isVisible ? resolvedWidth : 0 }
 }
 
@@ -873,7 +878,7 @@ enum BrowsingFlag: String, CaseIterable {
     case suggestTabs, suggestBookmarks, suggestHistory, suggestClipboard, suggestRecentSearches
     var defaultValue: Bool {
         switch self {
-        case .tabHoverPreview, .compactHover, .compactFlash, .newTabOverlay, .foregroundLinks, .popupsInTabs, .previewPinnedLinks,
+        case .tabHoverPreview, .compactHover, .compactFlash, .newTabOverlay, .newTabAdjacent, .foregroundLinks, .popupsInTabs, .previewPinnedLinks,
              .middleClickClose, .recentTabCycle, .recentOnClose, .suggestTabs, .suggestBookmarks, .suggestHistory, .suggestRecentSearches: return true
         default: return false
         }
@@ -1071,7 +1076,7 @@ enum SidebarButtonGeometry {
 
 // Website policies use exact origins: scheme and non-default port are part of identity.
 enum WebsitePermission: String, Codable, CaseIterable, Identifiable {
-    case camera, microphone, location, notifications, clipboard, popups
+    case camera, microphone, location, notifications, clipboard, localNetwork, loopbackNetwork, popups
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -1080,6 +1085,8 @@ enum WebsitePermission: String, Codable, CaseIterable, Identifiable {
         case .location: return "位置"
         case .notifications: return "通知"
         case .clipboard: return "读取剪贴板"
+        case .localNetwork: return "访问本地网络"
+        case .loopbackNetwork: return "访问此 Mac 上的服务"
         case .popups: return "弹出窗口"
         }
     }

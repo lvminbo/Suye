@@ -147,7 +147,8 @@ extension BrowserStore {
         // Use window/list order, never Dictionary order, when old sessions have duplicates.
         let ids = (window?.ids ?? []) + windows.filter { !$0.closing }.flatMap(\.ids)
         return ids.compactMap { tabs[$0] }.first {
-            $0.favoriteID == nil && residentShortcut(for: $0.id) == nil && BrowserTab.sameResidentAddress($0.pinnedURL ?? $0.url, shortcut.url)
+            !$0.openedFromResidentDrag && $0.favoriteID == nil && residentShortcut(for: $0.id) == nil &&
+                BrowserTab.sameResidentAddress($0.pinnedURL ?? $0.url, shortcut.url)
         }
     }
     func restoreShortcutTabs() {
@@ -160,6 +161,7 @@ extension BrowserStore {
     }
     func openShortcut(_ shortcut: BrowserShortcut, in window: BrowserWindowState) {
         guard !window.closing, let index = shortcuts.firstIndex(where: { $0.id == shortcut.id && $0.favoriteRow != true }) else { return }
+        dismissAddress(in: window, refocusPage: false)
         let current = shortcuts[index]
         let tab: BrowserTab
         if let existing = shortcutTab(current) ?? matchingShortcutTab(current, in: window) { tab = existing }

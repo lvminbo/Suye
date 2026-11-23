@@ -99,12 +99,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
     var pendingFavoriteRemoval = false
     var pendingArchive = false
     var lastUsedAt = Date()
+    var openedFromResidentDrag = false
     var web: PBWebView?
     private var siteAppearanceApplied = false
     weak var store: BrowserStore?
     init(id: UUID = UUID(), url: String = "about:blank", title: String = "") { self.id = id; self.url = url; self.title = title }
     var displayTitle: String { if let customTitle, !customTitle.isEmpty { return customTitle }; return url == "about:blank" ? tr("新标签页") : title.isEmpty ? (URL(string: url)?.host ?? url) : title }
     var domain: String { url == "about:blank" ? tr("搜索或输入网址") : URL(string: url)?.host ?? url }
+    var currentSiteIcon: NSImage? { iconAddress == url ? icon : nil }
     var residentAddress: String? { store?.residentShortcut(for: id)?.url ?? (pinned ? pinnedURL : nil) }
     var residentSiteIcon: NSImage? {
         guard let address = residentAddress else { return nil }
@@ -167,7 +169,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
         web?.loadURL(address)
         store?.scheduleSave()
     }
-    var snapshot: SavedTab { SavedTab(id: id, url: url, title: title, customTitle: customTitle, pinned: pinned, pinnedURL: pinnedURL, customIcon: customIcon, favoriteID: favoriteID, contentColorHex: contentColorHex, lastUsedAt: lastUsedAt) }
+    var snapshot: SavedTab {
+        SavedTab(id: id, url: url, title: title, customTitle: customTitle, pinned: pinned, pinnedURL: pinnedURL,
+                 customIcon: customIcon, favoriteID: favoriteID, contentColorHex: contentColorHex, lastUsedAt: lastUsedAt,
+                 openedFromResidentDrag: openedFromResidentDrag ? true : nil)
+    }
     func setZoom(_ percent: Int) {
         zoomOverride = min(300, max(50, percent)); web?.setPageZoom(Double(zoomOverride!) / 100)
     }
@@ -527,7 +533,23 @@ final class BrowserStore: ObservableObject {
             if preferences.values.restoreSession {
                 // Discard old uncommitted new-tab placeholders, preserving named/pinned pages.
                 let placeholders = Set(saved.tabs.filter { $0.url == "about:blank" && $0.customTitle == nil && $0.pinned != true && $0.favoriteID == nil }.map(\.id))
-                for tab in saved.tabs where !placeholders.contains(tab.id) { let item = BrowserTab(id: tab.id, url: tab.url, title: tab.title); item.customTitle = tab.customTitle; item.customIcon = tab.customIcon; item.pinned = tab.pinned ?? false; item.favoriteID = tab.favoriteID; item.contentColorHex = tab.contentColorHex; item.lastUsedAt = tab.lastUsedAt ?? Date(); item.pinnedURL = tab.pinnedURL ?? (item.pinned ? tab.url : nil); if item.pinned && preferences.values.websites.resetPinnedOnStartup, let original = item.pinnedURL { item.url = original; item.title = "" }; item.store = self; tabs[item.id] = item }
+                for tab in saved.tabs where !placeholders.contains(tab.id) {
+                    let item = BrowserTab(id: tab.id, url: tab.url, title: tab.title)
+                    item.customTitle = tab.customTitle
+                    item.customIcon = tab.customIcon
+                    item.pinned = tab.pinned ?? false
+                    item.favoriteID = tab.favoriteID
+                    item.contentColorHex = tab.contentColorHex
+                    item.lastUsedAt = tab.lastUsedAt ?? Date()
+                    item.openedFromResidentDrag = tab.openedFromResidentDrag == true
+                    item.pinnedURL = tab.pinnedURL ?? (item.pinned ? tab.url : nil)
+                    if item.pinned && preferences.values.websites.resetPinnedOnStartup, let original = item.pinnedURL {
+                        item.url = original
+                        item.title = ""
+                    }
+                    item.store = self
+                    tabs[item.id] = item
+                }
                 for window in saved.windows {
                     let pruned = window.groups.compactMap { layout -> PageLayout? in
                         placeholders.reduce(Optional(layout)) { $0?.removing($1) }
@@ -756,6 +778,7 @@ final class BrowserStore: ObservableObject {
         else if let destination, windows.contains(where: { $0 === destination && !$0.closing }) { window = destination }
         else { window = BrowserWindowState(); windows.append(window); createWindow?(window) }
         let tab = BrowserTab(url: saved.url, title: saved.title)
+        tab.openedFromResidentDrag = saved.openedFromResidentDrag == true
         tab.store = self; tab.customTitle = saved.customTitle; tab.customIcon = saved.customIcon; tab.pinned = saved.pinned ?? false; tab.favoriteID = saved.favoriteID; tab.contentColorHex = saved.contentColorHex; tab.pinnedURL = saved.pinnedURL
         tabs[tab.id] = tab
         let remaining = entry.layout.removing(saved.id)
@@ -934,9 +957,44 @@ final class BrowserStore: ObservableObject {
             return dropResident(.tab(id), in: windowID, before: before)
         }
         guard canDrop(id, action: action), let source = owner(of: id) else { return false }
+        let unpins: Bool
+        if case .tab = action { unpins = tabs[id]?.pinned == true && !preserveFavorite } else { unpins = false }
+        return applyPageDrop(id, action: action, source: source, unpins: unpins)
+    }
+    func canOpenResidentDrop(_ item: ResidentReference, action: TabDropAction) -> Bool {
+        guard !isQuitting, residentDropAddress(item) != nil else { return false }
+        switch action {
+        case .tab(let windowID, let before):
+            guard let window = windows.first(where: { $0.id == windowID && !$0.closing }) else { return false }
+            return before.map { window.ids.contains($0) } ?? true
+        case .split(let target, _):
+            guard let window = owner(of: target), !window.closing,
+                  let group = window.groups.first(where: { $0.ids.contains(target) }) else { return false }
+            return group.ids.count < 4
+        case .detach: return true
+        case .resident, .favorite: return false
+        }
+    }
+    func openResidentDrop(_ item: ResidentReference, action: TabDropAction) -> UUID? {
+        guard canOpenResidentDrop(item, action: action), let address = residentDropAddress(item) else { return nil }
+        let tab = BrowserTab(url: address)
+        tab.store = self
+        tab.openedFromResidentDrag = true
+        return applyPageDrop(tab.id, action: action, source: nil, opening: tab) ? tab.id : nil
+    }
+    private func residentDropAddress(_ item: ResidentReference) -> String? {
+        switch item {
+        case .shortcut(let id):
+            return shortcuts.first { $0.id == id && $0.favoriteRow != true }?.url
+        case .tab(let id):
+            guard let tab = tabs[id], tab.pinned, owner(of: id)?.closing == false else { return nil }
+            return tab.residentAddress
+        }
+    }
+    private func applyPageDrop(_ id: UUID, action: TabDropAction, source: BrowserWindowState?, unpins: Bool = false, opening: BrowserTab? = nil) -> Bool {
         let before = windows.map(\.snapshot)
         var proposed = before
-        for index in proposed.indices {
+        if let source, let index = proposed.firstIndex(where: { $0.id == source.id }) {
             let oldIDs = proposed[index].groups.flatMap(\.ids), oldIndex = oldIDs.firstIndex(of: id) ?? 0
             proposed[index].groups = proposed[index].groups.compactMap { $0.removing(id) }
             if proposed[index].active == id {
@@ -959,17 +1017,18 @@ final class BrowserStore: ObservableObject {
             proposed.append(SavedWindow(id: UUID(), groups: [.page(id)], active: id))
         }
         // Validate the complete transaction before touching any live layout.
-        let expected = before.flatMap { $0.groups.flatMap(\.ids) }, actual = proposed.flatMap { $0.groups.flatMap(\.ids) }
+        let expected = before.flatMap { $0.groups.flatMap(\.ids) } + (opening.map { [$0.id] } ?? [])
+        let actual = proposed.flatMap { $0.groups.flatMap(\.ids) }
         guard Set(expected) == Set(actual), actual.count == Set(actual).count,
               proposed.allSatisfy({ $0.groups.allSatisfy { $0.ids.count <= 4 } }) else { return false }
-        proposed.removeAll { $0.id == source.id && $0.groups.isEmpty }
-        let unpins: Bool
-        if case .tab = action { unpins = tabs[id]?.pinned == true && !preserveFavorite } else { unpins = false }
+        proposed.removeAll { $0.id == source?.id && $0.groups.isEmpty }
         guard before != proposed || unpins else { return false }
         captureLayout()
         // Unparent the persistent outer view before an empty source window is
         // torn down. The CEF child and BrowserTab stay alive throughout.
-        if proposed.first(where: { $0.groups.contains { $0.ids.contains(id) } })?.id != source.id {
+        if let opening {
+            tabs[id] = opening
+        } else if proposed.first(where: { $0.groups.contains { $0.ids.contains(id) } })?.id != source?.id {
             tabs[id]?.web?.removeFromSuperview()
         }
         for snapshot in proposed {
@@ -988,8 +1047,8 @@ final class BrowserStore: ObservableObject {
         windows.removeAll { !keep.contains($0.id) }
         for window in emptied { closeWindow?(window.id) }
         // A layout change must not leave an address/Peek overlay blocking the drop.
-        owner(of: id)?.showCommand = false
-        source.showCommand = false
+        if let destination = owner(of: id) { dismissAddress(in: destination, refocusPage: false) }
+        if let source { dismissAddress(in: source, refocusPage: false) }
         if unpins { setPinned(id, false) }
         scheduleSave(); return true
     }

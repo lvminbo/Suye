@@ -2,7 +2,7 @@ import SwiftUI
 
 struct FloatingPanelSettings: View {
     @ObservedObject var preferences: Preferences
-    @Binding var kind: FloatingPanelSettingsKind
+    let kind: FloatingPanelSettingsKind
 
     private var command: Bool { kind == .addressInput }
     private var defaultStyle: FloatingPanelStyle { command ? .command : .preview }
@@ -19,7 +19,6 @@ struct FloatingPanelSettings: View {
     var body: some View {
         let panel = style
         HStack {
-            SettingsSubnavigation(selection: $kind, items: FloatingPanelSettingsKind.allCases.map { ($0, $0.title, $0.symbol) })
             Spacer(minLength: 8)
             SettingsIconButton("arrow.counterclockwise", title: "恢复默认") { panel.wrappedValue = defaultStyle }
                 .disabled(panel.wrappedValue == defaultStyle)

@@ -60,6 +60,16 @@ enum ThemeTests {
     }
 
     private static func verifySidebarTransparency() throws {
+        let defaults = PreferencesData().resolvedSidebarAppearance
+        precondition(defaults.colorHex == "91AFA6" && defaults.safeGrain == 0.04)
+        precondition(abs(defaults.backgroundTransparency - 0.45) < 0.000001)
+        let saved = try JSONDecoder().decode(SidebarAppearance.self, from: Data(#"{"colorHex":"8F9E91","opacity":0.72,"grain":0.08,"followPage":false}"#.utf8))
+        var preferences = PreferencesData()
+        preferences.sidebarAppearance = saved
+        precondition(preferences.resolvedSidebarAppearance == saved)
+        preferences.sidebarAppearance = nil
+        precondition(preferences.resolvedSidebarAppearance == defaults)
+
         var appearance = SidebarAppearance()
         appearance.opacity = 0.8
         let legacy = try JSONDecoder().decode(SidebarAppearance.self, from: JSONEncoder().encode(appearance))
@@ -70,7 +80,7 @@ enum ThemeTests {
             let reduced = SidebarPalette(appearance: appearance, pageColor: nil, systemDark: true, opaque: true)
             precondition(abs(palette.fillOpacity - (1 - transparency)) < 0.000001 && reduced.fillOpacity == 1)
         }
-        print("PASS: sidebar transparency endpoints, legacy opacity storage and reduced transparency")
+        print("PASS: default and saved sidebar themes, transparency endpoints and reduced transparency")
     }
 
     private static func checkText(_ text: ThemeTextPalette, on background: ThemeRGB) {
@@ -116,7 +126,10 @@ enum ThemeTests {
             verifySidebar(webpage, pageColor: color, systemDark: false, opaque: false)
             verifySidebar(webpage, pageColor: color, systemDark: true, opaque: true)
         }
-        verifySidebar(SidebarAppearance(), systemDark: true, opaque: false)
+        for dark in [false, true] {
+            verifySidebar(SidebarAppearance(), systemDark: dark, opaque: false)
+            verifySidebar(SidebarAppearance(), systemDark: dark, opaque: true)
+        }
         print("PASS: sidebar, selected rows, empty state and floating-panel text contrast across custom, gradient, low-opacity and webpage-following themes")
     }
 

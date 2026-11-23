@@ -57,6 +57,7 @@ extension BrowserStore {
             tab.customTitle = saved.customTitle
             tab.customIcon = saved.customIcon
             tab.contentColorHex = saved.contentColorHex
+            tab.openedFromResidentDrag = saved.openedFromResidentDrag == true
         }
         scheduleSave()
     }
@@ -175,6 +176,7 @@ extension BrowserStore {
         var replacements: [UUID: UUID] = [:]
         for entry in batch.entries {
             let saved = entry.tab, tab = BrowserTab(url: saved.url, title: saved.title)
+            tab.openedFromResidentDrag = saved.openedFromResidentDrag == true
             tab.store = self; tab.customTitle = saved.customTitle; tab.customIcon = saved.customIcon; tab.contentColorHex = saved.contentColorHex
             tabs[tab.id] = tab; replacements[saved.id] = tab.id
         }

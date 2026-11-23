@@ -3,8 +3,6 @@ import Foundation
 enum FloatingPanelSettingsKind: CaseIterable, Hashable {
     case addressInput, linkPreview
 
-    var title: String { self == .addressInput ? "输入弹层" : "链接预览" }
-    var symbol: String { self == .addressInput ? "text.cursor" : "rectangle.on.rectangle" }
 }
 
 struct SettingsSearchEntry: Identifiable {
@@ -13,7 +11,6 @@ struct SettingsSearchEntry: Identifiable {
     var terms = ""
     var searchSection: String?
     var advancedTabSettings = false
-    var panel: FloatingPanelSettingsKind?
     var anchor: String?
     var targetID: String { anchor ?? title }
     var id: String { category + ":" + title }
@@ -52,15 +49,15 @@ struct SettingsSearchEntry: Identifiable {
         .init(category: "标签", title: "从其他应用打开链接", terms: "external link destination 站点规则"),
         .init(category: "标签", title: "拖动创建分屏", terms: "drag split"),
         .init(category: "标签", title: "高级设置", terms: "advanced width spacing 常驻 尺寸 间距"),
-        .init(category: "浮层", title: "输入弹层", terms: "new tab address input popup size position color opacity 新标签 地址 输入框 输入弹层外观 大小 位置 背景 透明度", panel: .addressInput, anchor: "浮层外观"),
-        .init(category: "浮层", title: "链接预览", terms: "peek glance preview popup size position color opacity 浮窗外观 大小 位置 背景 透明度", panel: .linkPreview, anchor: "浮层外观"),
-        .init(category: "浮层", title: "启用链接预览", terms: "peek glance 浮窗", panel: .linkPreview),
-        .init(category: "浮层", title: "预览链接修饰键", terms: "modifier option control shift command", panel: .linkPreview),
-        .init(category: "浮层", title: "常驻标签的站外链接使用预览", terms: "pinned links external 站外", panel: .linkPreview),
+        .init(category: "输入弹层", title: "输入弹层", terms: "new tab address input popup size position color opacity 新标签 地址 输入框 输入弹层外观 大小 位置 背景 透明度", anchor: "浮层外观"),
+        .init(category: "链接预览", title: "链接预览", terms: "peek glance preview popup size position color opacity 浮窗外观 大小 位置 背景 透明度", anchor: "浮层外观"),
+        .init(category: "链接预览", title: "启用链接预览", terms: "peek glance 浮窗"),
+        .init(category: "链接预览", title: "预览链接修饰键", terms: "modifier option control shift command"),
+        .init(category: "链接预览", title: "常驻标签的站外链接使用预览", terms: "pinned links external 站外"),
         .init(category: "搜索", title: "默认搜索引擎", terms: "search engine Google Bing 百度", searchSection: "搜索引擎"),
         .init(category: "搜索", title: "地址框里的建议", terms: "suggestions clipboard history bookmarks tabs 剪贴板 历史 书签", searchSection: "搜索来源", anchor: "search-sections"),
         .init(category: "搜索", title: "展示完整链接", terms: "full URL 草稿 address", searchSection: "地址显示"),
-        .init(category: "网站设置", title: "网站权限", terms: "permissions camera microphone location notifications clipboard 摄像头 麦克风 位置 通知 剪贴板 弹窗 popups"),
+        .init(category: "网站设置", title: "网站权限", terms: "permissions camera microphone location notifications clipboard 摄像头 麦克风 位置 通知 剪贴板 弹窗 popups 本地网络 局域网 回环 localhost local network loopback"),
         .init(category: "网站设置", title: "Cookie", terms: "third party 第三方 cookie"),
         .init(category: "网站设置", title: "按网站管理", terms: "site data storage localStorage indexedDB 单站点 数据 清理 缓存 权限"),
         .init(category: "语言", title: "网站语言", terms: "website language Accept-Language 网页 中文 English"),

@@ -158,7 +158,7 @@ struct SidebarPalette {
         usesThemePoints = themePoints
         let points = appearance.resolvedThemePoints.compactMap { ThemeRGB(hex: $0.hex) }
         let primary = ThemeRGB(hex: appearance.followPage ? pageColor ?? appearance.colorHex : appearance.colorHex)
-            ?? ThemeRGB(0.56, 0.62, 0.57)
+            ?? ThemeRGB(hex: SidebarAppearance.defaultColorHex)!
         let gradient = ThemeRGB(hex: appearance.resolvedGradientColorHex) ?? primary
         let pureBlack = !appearance.followPage && (themePoints
             ? !points.isEmpty && points.allSatisfy { $0 == .black }

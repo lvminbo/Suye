@@ -137,7 +137,6 @@ import SQLite3
         precondition(!unavailable.hasRecords && unavailable.items.allSatisfy { $0.error != nil })
         var token = ImportRequestState(); let old = token.begin(kind: chosen.id); _ = token.begin(kind: missing.id)
         precondition(!token.accepts(old, kind: chosen.id)); token.invalidate(); precondition(token.token == nil)
-        precondition(SidebarAppearance().colorHex == "8F9E91")
         let accountHome = root.appendingPathComponent("AccountHome")
         let accountRoot = BrowserImportSource.chrome.roots(home: accountHome)[0]
         let accountProfile = accountRoot.appendingPathComponent("Default")

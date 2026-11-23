@@ -48,8 +48,9 @@ struct FavoriteTabRows: View {
     }
     var body: some View {
         let entries = entries
+        if !entries.isEmpty {
         let spacing = preferences.values.resolvedTabSpacing
-        let height = max(6, CGFloat(entries.count) * (preferences.values.resolvedTabRowHeight + spacing) - spacing)
+        let height = CGFloat(entries.count) * (preferences.values.resolvedTabRowHeight + spacing) - spacing
         VStack(spacing: 6) {
             ScrollView(.vertical, showsIndicators: height > maximumHeight) {
                 VStack(spacing: spacing) {
@@ -62,6 +63,7 @@ struct FavoriteTabRows: View {
             .frame(maxWidth: .infinity)
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.87), value: entries.map(\.id))
             .background { TabDropAnchor(kind: .favoriteArea, windowID: window.id) }
+        }
     }
     @ViewBuilder private func row(_ row: Row) -> some View {
         switch row {

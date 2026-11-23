@@ -40,6 +40,13 @@ import AppKit
         restored.load(live)
         try await wait { !restored.entry(for: live).loading }
         precondition(restored.entry(for: live).image != nil)
+        let cachedOnly = WebsiteIconCache(directory: directory) { _ in
+            preconditionFailure("The command bar must never fetch a favicon")
+        }
+        await cachedOnly.loadCached(live)
+        await cachedOnly.loadCached("https://uncached.test/never-opened")
+        precondition(cachedOnly.entry(for: live).image != nil)
+        precondition(cachedOnly.entry(for: "https://uncached.test").image == nil)
         let racing = WebsiteIconCache(directory: directory.appendingPathComponent("race")) { _ in
             try? await Task.sleep(nanoseconds: 30_000_000); return data
         }

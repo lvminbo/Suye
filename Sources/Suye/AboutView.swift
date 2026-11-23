@@ -2,7 +2,7 @@ import SwiftUI
 
 enum SuyeVersion {
     static let display: String = {
-        let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.15.0"
+        let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.16.0"
         let version = bundleVersion.hasSuffix(".0") ? String(bundleVersion.dropLast(2)) : bundleVersion
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         return "\(version)\(build.map { " (\($0))" } ?? "")"

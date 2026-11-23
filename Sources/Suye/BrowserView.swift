@@ -19,6 +19,7 @@ struct BrowserView: View {
     @State private var renameTarget: BrowserTab?
     @State private var addressHovered = false
     @State private var extensionsOpen = false
+    @State private var importing = false
     @State private var pageTint: (id: UUID, hex: String?)?
     var sidebarWidth: Double { liveSidebarWidth ?? preferences.values.resolvedSidebarWidth }
     var sidebarVisible: Bool { !window.isQuickLink && preferences.values.sidebarVisible && !window.sidebarHidden }
@@ -54,6 +55,7 @@ struct BrowserView: View {
                             .id(window.presentationRevision)
                     } else {
                         BrowserEmptyState(store: store, window: window, text: palette.emptyText)
+                            .background { TabDropAnchor(kind: .emptyPage, windowID: window.id) }
                             .environment(\.sidebarPalette, palette)
                             .environment(\.colorScheme, palette.emptyText.scheme)
                     }
@@ -184,6 +186,7 @@ struct BrowserView: View {
         }
         .sheet(item: $renameTarget) { tab in RenameTabPanel(tab: tab) { store.renameTab(tab.id, to: $0) } }
         .sheet(item: $window.favoriteFolderEditor) { request in FavoriteFolderEditor(request: request, store: store, window: window) }
+        .sheet(isPresented: $importing) { BrowserImportPanel(store: store) }
         .sheet(item: $window.siteAppearanceTab, onDismiss: { store.beginSiteElementPick(in: window) }) { tab in
             if let origin = WebsiteOrigin.parse(tab.url) {
                 SiteAppearancePanel(store: store, window: window, tab: tab, origin: origin).environmentObject(preferences)
@@ -229,8 +232,18 @@ struct BrowserView: View {
                 if let tab = activeTab { NavigationButtons(tab: tab) }
                 else { NavigationButtons.placeholder }
             }.frame(height: 32).padding(.top, 6)
+            let hasResidents = !store.residentItems(in: window).isEmpty
             addressBar(palette)
-            ResidentGrid(store: store, window: window, width: max(1, sidebarWidth - 16), maximumHeight: sectionBudget.residents).padding(.top, 4).padding(.bottom, 6)
+                .background(alignment: .bottom) {
+                    if !hasResidents {
+                        TabDropAnchor(kind: .residentArea, windowID: window.id).frame(height: 8).offset(y: 8)
+                    }
+                }
+            if hasResidents {
+                ResidentGrid(store: store, window: window, width: max(1, sidebarWidth - 16),
+                             maximumHeight: sectionBudget.residents, importData: { importing = true })
+                    .padding(.top, 4).padding(.bottom, 6)
+            }
             FavoriteTabRows(store: store, window: window, maximumHeight: sectionBudget.favorites, rename: { renameTarget = $0 })
             HStack(spacing: 6) {
                 Rectangle().fill(.primary.opacity(0.08)).frame(height: 1)
@@ -254,7 +267,7 @@ struct BrowserView: View {
                         .help(tr("关闭当前窗口的普通标签，可整批恢复"))
                         .accessibilityLabel(tr("清理普通标签"))
                 }
-            }.frame(height: 22).padding(.horizontal, 2)
+            }.frame(height: ordinaryCount > 0 ? 22 : 4).padding(.horizontal, 2)
                 .background { TabDropAnchor(kind: .favoriteDivider, windowID: window.id) }
             let enteringNewTab = window.showCommand && !window.commandEditsCurrent
             Button { store.openAddress(in: window, newTab: true) } label: {
@@ -291,6 +304,7 @@ struct BrowserView: View {
                 }.animation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.87), value: sidebarGroups)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background { TabDropAnchor(kind: .sidebar, windowID: window.id) }
+                .background { newTabBackground(store: store, window: window) }
             HStack {
                 iconButton("arrow.down.to.line", "下载") { window.showDownloads.toggle() }.popover(isPresented: $window.showDownloads) {
                     DownloadsPanel(store: store, window: window)
@@ -300,6 +314,7 @@ struct BrowserView: View {
                 Menu {
                     Button(tr("新建窗口")) { store.newWindow() }
                     if !store.isPrivate {
+                        Button(tr("导入浏览器资料…")) { importing = true }
                         Button(tr("新建固定目录…")) { window.favoriteFolderEditor = FavoriteFolderEditorRequest() }
                         Button(tr("新建动态文件夹…")) { window.favoriteFolderEditor = FavoriteFolderEditorRequest(isLive: true) }
                     }
@@ -325,6 +340,7 @@ struct BrowserView: View {
             .onHover { window.sidebarHovered = $0 }
             .contextMenu {
                 if !store.isPrivate {
+                    Button(tr("导入浏览器资料…")) { importing = true }
                     Button(tr("新建固定目录…")) { window.favoriteFolderEditor = FavoriteFolderEditorRequest() }
                     Button(tr("新建动态文件夹…")) { window.favoriteFolderEditor = FavoriteFolderEditorRequest(isLive: true) }
                 }
@@ -340,6 +356,7 @@ struct BrowserView: View {
         let hasAddress = address.map { $0 != "about:blank" && !$0.isEmpty } ?? false
         let showsFullAddress = preferences.values.browsing.enabled(.fullAddress)
         let addressText = SidebarAddress.displayText(for: address, showsFullAddress: showsFullAddress) ?? tr("搜索或输入网址")
+        let showActions = window.sidebarHovered || extensionsOpen || window.showBookmarks
         return HStack(spacing: 2) {
             Button {
                 store.openAddress(in: window)
@@ -368,10 +385,10 @@ struct BrowserView: View {
                     }
                 }.frame(width: min(CGFloat(store.pinnedExtensions.count) * 28, CGFloat(sidebarWidth - 16) * 0.35), height: 28)
             }
-            if hasAddress, let address {
+            if showActions, hasAddress, let address {
                 iconButton("link", "复制网址", size: 14, width: 26, height: 28, weight: .bold) {
                     AddressCopy.copy(address, windowID: window.id)
-                }.opacity(addressHovered ? 1 : 0.85)
+                }
                     .contextMenu {
                         Button(tr("复制净化链接")) {
                             AddressCopy.copy(AddressCopyText.cleanLink(address), windowID: window.id)
@@ -381,11 +398,11 @@ struct BrowserView: View {
                         }
                     }
             }
-            if hasAddress && !store.isPrivate && preferences.values.showsBookmarkAddressBarIcon {
+            if showActions && hasAddress && !store.isPrivate && preferences.values.showsBookmarkAddressBarIcon {
                 iconButton(window.active.map { store.isBookmarked($0) } == true ? "star.fill" : "star", "书签", size: 15, width: 28, height: 28) { window.showBookmarks.toggle() }
                     .contextMenu { Button(tr("隐藏书签图标")) { store.setBookmarkAddressBarIconVisible(false) } }
             }
-            if hasAddress && !store.isPrivate { iconButton("slider.horizontal.3", "网站菜单", size: 15, width: 28, height: 28) { extensionsOpen.toggle() }
+            if showActions && hasAddress && !store.isPrivate { iconButton("slider.horizontal.3", "网站菜单", size: 15, width: 28, height: 28) { extensionsOpen.toggle() }
                 .popover(isPresented: $extensionsOpen, arrowEdge: .trailing) {
                     ExtensionPicker(store: store, window: window, url: extensionURL, showBookmarks: {
                         extensionsOpen = false
@@ -416,6 +433,11 @@ struct BrowserView: View {
 func iconButton(_ symbol: String, _ label: String, size: CGFloat = 12, width: CGFloat = 22, height: CGFloat = 24, weight: Font.Weight = .regular, action: @escaping () -> Void) -> some View {
     Button(action: action) { Image(systemName: symbol).font(.system(size: size, weight: weight)).frame(width: width, height: height).contentShape(Rectangle()) }.buttonStyle(ChromeIconButtonStyle()).help(tr(label)).accessibilityLabel(tr(label))
 }
+private func newTabBackground(store: BrowserStore, window: BrowserWindowState) -> some View {
+    Color.clear.contentShape(Rectangle()).onTapGesture(count: 2) {
+        store.openAddress(in: window, newTab: true)
+    }
+}
 private struct BrowserEmptyState: View {
     @EnvironmentObject private var preferences: Preferences
     let store: BrowserStore
@@ -435,6 +457,7 @@ private struct BrowserEmptyState: View {
         .frame(maxWidth: 204)
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { newTabBackground(store: store, window: window) }
     }
 
     private func actionRow(_ title: String, symbol: String, fixedShortcut: BrowserShortcutKey? = nil, action: @escaping () -> Void) -> some View {
@@ -639,20 +662,24 @@ struct CommandPanel: View {
     @State private var suggestions = CommandSuggestionState()
     @State private var libraryTask: DispatchWorkItem?
     @State private var initialSuggestionsReady = false
+    private let initialResultLimit = 5
     private var query: String { window.commandText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var commandsOnly: Bool { window.commandMode || query.hasPrefix(">") }
     private var commandQuery: String { query.hasPrefix(">") ? String(query.dropFirst()) : query }
 
     private var results: [CommandResult] {
-        if commandsOnly { return commandResults(for: commandQuery) }
-        guard !query.isEmpty else { return [] }
+        if commandsOnly {
+            let commands = commandResults(for: commandQuery)
+            return commandQuery.isEmpty ? Array(commands.prefix(initialResultLimit)) : commands
+        }
 
         let matcher = LibrarySearchQuery(query)
         let options = preferences.values.browsing
         let active = options.enabled(.suggestTabs) ? window.active.flatMap { store.tabs[$0] } : nil
-        let openTabs = store.commandSwitchTabs(in: window) + (active.map { [$0] } ?? [])
+        let recentTabs = store.commandSwitchTabs(in: window)
+        let openTabs = query.isEmpty ? recentTabs : recentTabs + (active.map { [$0] } ?? [])
         let tabByURL = Dictionary(openTabs.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
-        var seenURLs = Set<String>()
+        var seenURLs = Set(query.isEmpty ? active.map { [$0.url] } ?? [] : [])
         var rows: [CommandResult] = []
         func appendTab(_ tab: BrowserTab) {
             guard seenURLs.insert(tab.url).inserted else { return }
@@ -669,6 +696,12 @@ struct CommandPanel: View {
                                           address: item.url, target: .url(item.url)))
             }
         }
+        if query.isEmpty {
+            let shortcuts: [BrowserCommand] = [.history, .bookmarks, .settings, .downloads, .newWindow,
+                                                .toggleSidebar, .archive, .developerTools, .toggleFavorite]
+            let available = shortcuts.filter { store.commandAvailable($0, in: window) }
+            return Array((rows + available.map(commandResult)).prefix(initialResultLimit))
+        }
         if let clipboardURL, options.enabled(.suggestClipboard), !seenURLs.contains(clipboardURL), matcher.matches(clipboardURL) {
             rows.append(CommandResult(id: "clipboard", title: clipboardURL, source: .clipboard,
                                       address: clipboardURL, target: .url(clipboardURL)))
@@ -680,15 +713,18 @@ struct CommandPanel: View {
         }
         let matches = Array(rows.prefix(7)) + commandResults(for: query)
         let isAddress = AddressResolver.isAddress(query)
+        let address = isAddress ? AddressResolver.resolve(query, preferences: preferences.values) : nil
         return Array(matches.prefix(11)) + [CommandResult(id: "navigate",
             title: isAddress ? query : String(format: tr("搜索 %@"), query),
-            source: isAddress ? .address : .webSearch, address: isAddress ? query : nil, target: .navigate(query))]
+            source: isAddress ? .address : .webSearch, address: address, target: .navigate(query))]
     }
 
     private func commandResults(for term: String) -> [CommandResult] {
-        BrowserCommand.allCases.filter { $0.matches(term) && store.commandAvailable($0, in: window) }.map {
-            CommandResult(id: "command:" + $0.id, title: tr($0.titleKey), source: .command, target: .command($0))
-        }
+        BrowserCommand.allCases.filter { $0.matches(term) && store.commandAvailable($0, in: window) }.map(commandResult)
+    }
+
+    private func commandResult(_ command: BrowserCommand) -> CommandResult {
+        CommandResult(id: "command:" + command.id, title: tr(command.titleKey), source: .command, target: .command(command))
     }
 
     private var style: FloatingPanelStyle { preferences.values.resolvedCommandPanelStyle }
@@ -698,7 +734,7 @@ struct CommandPanel: View {
             let rows = results
             let headerHeight: CGFloat = 64
             let footerHeight: CGFloat = 35
-            let rowHeight: CGFloat = 48
+            let rowHeight: CGFloat = 44
             let showsEmptyMessage = commandsOnly && !commandQuery.isEmpty && rows.isEmpty
             let listHeight = showsEmptyMessage ? rowHeight + 1 : (rows.isEmpty ? 0 : CGFloat(rows.count) * rowHeight + 13)
             let panelRect = style.commandFrame(in: geometry.size, contentHeight: headerHeight + listHeight + footerHeight)
@@ -796,7 +832,7 @@ struct CommandPanel: View {
     }
     private var lookup: Lookup {
         let options = preferences.values.browsing
-        let searchPages = !query.isEmpty && !commandsOnly
+        let searchPages = !commandsOnly && !store.isPrivate
         let includeBookmarks = searchPages && options.enabled(.suggestBookmarks)
         let includeHistory = searchPages && options.enabled(.suggestHistory)
         return Lookup(query: .init(text: query, includeBookmarks: includeBookmarks, includeHistory: includeHistory),
@@ -839,25 +875,28 @@ struct CommandPanel: View {
     private func resultRow(_ row: CommandResult, selected: Bool, height: CGFloat, palette: FloatingPanelPalette) -> some View {
         let text = selected ? palette.selectionText : palette.surface.text
         let source = tr(row.source.rawValue)
+        let title = row.displayTitle
         let detail = [source, row.address].compactMap { $0 }.joined(separator: " · ")
         return Button { execute(row) } label: {
             HStack(spacing: 10) {
-                Image(systemName: row.source.symbol).font(.system(size: 16, weight: .medium))
-                    .frame(width: 24).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                    if let address = row.address, row.source != .address, row.source != .clipboard,
-                       let domain = SiteSuggestions.site(for: address) {
-                        Text(domain).font(.system(size: 11)).foregroundStyle(text.secondary.color).lineLimit(1)
+                Group {
+                    if case .tab(let id) = row.target, let tab = store.tabs[id] {
+                        CommandTabIcon(tab: tab, fallbackColor: text.secondary.color, isPrivate: store.isPrivate)
+                    } else if row.source.showsWebsiteIcon {
+                        WebsiteIcon(url: row.address, size: 18, cacheOnly: true, fallbackColor: text.secondary.color)
+                    } else {
+                        Image(systemName: row.source.symbol).font(.system(size: 16, weight: .medium))
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Text(source).font(.system(size: 11, weight: .medium)).foregroundStyle(text.secondary.color)
-                    .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                }.frame(width: 24).accessibilityHidden(true)
+                Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(source).font(.system(size: 12, weight: .medium)).foregroundStyle(text.secondary.color)
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: false).layoutPriority(1)
             }.padding(.horizontal, 10).frame(height: height).contentShape(Rectangle())
                 .foregroundStyle(text.primary.color)
                 .background(selected ? palette.selection.color : .clear, in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.plain).help(detail)
-            .accessibilityLabel(row.title + ", " + source)
+            .accessibilityLabel(title + ", " + source)
             .accessibilityHint([tr(actionTitle(row)), row.address].compactMap { $0 }.joined(separator: " · "))
             .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
@@ -886,7 +925,8 @@ struct CommandPanel: View {
         }
         libraryTask = store.librarySearch.search(query, revision: store.searchRevision, bookmarks: store.bookmarks, history: store.history,
             includeBookmarks: input.includeBookmarks, includeHistory: includeHistory, limit: 40,
-            uniqueURLs: true, debounce: initialSuggestionsReady, commandBar: true) { page in
+            uniqueURLs: true, recommendSites: query.isEmpty && includeHistory,
+            debounce: initialSuggestionsReady, commandBar: true) { page in
                 guard window.showCommand, suggestions.isCurrent(token), lookup == request else { return }
                 let selectedID = results.indices.contains(selectedIndex) ? results[selectedIndex].id : nil
                 var transaction = Transaction()
@@ -927,6 +967,16 @@ struct CommandPanel: View {
         }
     }
 
+}
+private struct CommandTabIcon: View {
+    @ObservedObject var tab: BrowserTab
+    let fallbackColor: Color
+    let isPrivate: Bool
+
+    var body: some View {
+        WebsiteIcon(url: isPrivate ? nil : tab.url, size: 18, cacheOnly: true,
+                    liveImage: tab.currentSiteIcon, fallbackColor: fallbackColor)
+    }
 }
 struct LibraryList: View {
     let title: String

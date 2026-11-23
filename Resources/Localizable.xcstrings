@@ -2,6 +2,30 @@
   "sourceLanguage": "zh-Hans",
   "version": "1.0",
   "strings": {
+    "导入浏览器资料…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Import Browser Data…" } } }
+    },
+    "访问本地网络": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Access your local network" } } }
+    },
+    "访问此 Mac 上的服务": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Access services on this Mac" } } }
+    },
+    "将 Suye 设置为默认浏览器": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Set Suye as Default Browser" } } }
+    },
+    "Suye 已设为默认浏览器": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Suye is set as the default browser." } } }
+    },
+    "未能将 Suye 设为默认浏览器": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn’t set Suye as the default browser." } } }
+    },
+    "恢复默认边框宽度": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Restore Default Border Width" } } }
+    },
+    "松开以新建标签页": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Drop to open a new tab" } } }
+    },
     "设置备份": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Settings Backup" } } }
     },
@@ -55,6 +79,12 @@
     },
     "标签页": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Tab" } } }
+    },
+    "历史": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "History" } } }
+    },
+    "无标题页面": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Untitled Page" } } }
     },
     "浏览历史": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "History" } } }
