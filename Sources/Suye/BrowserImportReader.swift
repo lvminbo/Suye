@@ -12,8 +12,9 @@ struct BrowserImportPreview {
     var kinds: Set<BrowserImportKind>
     var bookmarks: [Bookmark] = []
     var history: [HistoryEntry] = []
+    var arcSidebar: [ArcSidebarLink] = []
     var items: [BrowserImportItemResult] = []
-    var hasRecords: Bool { !bookmarks.isEmpty || !history.isEmpty }
+    var hasRecords: Bool { !bookmarks.isEmpty || !history.isEmpty || !arcSidebar.isEmpty }
 }
 enum BrowserImportReader {
     static func records(at file: URL, kind: BrowserImportKind) throws -> [[String: Any]] {
@@ -166,7 +167,7 @@ enum BrowserImportReader {
     private static func profileBookmarks(_ profile: BrowserImportProfile) throws -> (rows: [[String: Any]], warning: String?) {
         if profile.isArcSidebar {
             let rows = try records(at: profile.file(for: .bookmarks), kind: .bookmarks)
-            return (rows.filter { $0["arcRole"] as? String != ArcSidebarRole.open.rawValue }, nil)
+            return (rows, nil)
         }
         let files = profile.files(for: .bookmarks).filter { FileManager.default.fileExists(atPath: $0.path) }
         let protected = profile.protectedBookmarkFiles.contains { FileManager.default.fileExists(atPath: $0.path) }
@@ -199,7 +200,10 @@ enum BrowserImportReader {
             do {
                 let result = kind == .bookmarks ? try profileBookmarks(profile) : (rows: try records(at: profile.file(for: kind), kind: kind), warning: nil as String?)
                 let rows = result.rows
-                if kind == .bookmarks { preview.bookmarks = bookmarks(rows) }
+                if kind == .bookmarks {
+                    if profile.isArcSidebar { preview.arcSidebar = arcSidebarLinks(rows) }
+                    preview.bookmarks = bookmarks(rows.filter { $0["arcRole"] as? String != ArcSidebarRole.open.rawValue })
+                }
                 else { preview.history = history(rows) }
                 preview.items.append(BrowserImportItemResult(kind: kind, count: kind == .bookmarks ? preview.bookmarks.filter { !$0.url.isEmpty }.count : preview.history.count, warning: result.warning))
             } catch { preview.items.append(BrowserImportItemResult(kind: kind, count: 0, error: error.localizedDescription)) }

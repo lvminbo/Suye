@@ -119,6 +119,17 @@ func minimumThemeOpacity(from requested: Double, meetsContrast: (Double) -> Bool
     return upper
 }
 
+func floatingPanelBackground(style: FloatingPanelStyle, systemDark: Bool, neutral: Bool) -> ThemeRGB {
+    let light = neutral ? ThemeRGB(0.975, 0.981, 0.992) : ThemeRGB(0.962, 0.972, 0.991)
+    let dark = neutral ? ThemeRGB(0.10, 0.105, 0.12) : ThemeRGB(0.105, 0.112, 0.145)
+    switch style.safeBackground {
+    case .custom: return ThemeRGB(hex: style.safeColor) ?? light
+    case .light: return light
+    case .dark: return dark
+    case .system: return systemDark ? dark : light
+    }
+}
+
 struct FloatingThemeSurface {
     let opacity: Double
     let text: ThemeTextPalette
@@ -137,7 +148,7 @@ struct FloatingThemeSurface {
 }
 
 struct SidebarPalette {
-    static let materialOpacity = 0.65
+    static let materialOpacity = 0.83
     static let controlTint = 0.09
 
     let colors: [ThemeRGB]
@@ -163,8 +174,8 @@ struct SidebarPalette {
         let pureBlack = !appearance.followPage && (themePoints
             ? !points.isEmpty && points.allSatisfy { $0 == .black }
             : primary == .black && (!appearance.usesGradient || gradient == .black))
-        let darkNeutral = ThemeRGB(0.14, 0.15, 0.135)
-        let neutral = systemDark || pureBlack ? darkNeutral : ThemeRGB(0.956, 0.953, 0.933)
+        let darkNeutral = ThemeRGB(0.115, 0.126, 0.152)
+        let neutral = systemDark || pureBlack ? darkNeutral : ThemeRGB(0.955, 0.963, 0.981)
         base = neutral
 
         func darkStrength(_ color: ThemeRGB) -> Double {

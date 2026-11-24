@@ -7,6 +7,9 @@ extension StoreTests {
             let store = BrowserStore(preferences: Preferences())
             store.windows = []; store.tabs = [:]; store.shortcuts = []; store.residentOrder = []
             store.closedTabs = []; store.clearedTabBatches = []
+            // These cancellation scenarios use insertion order for their first close request.
+            store.preferences.values.browsing.set(.newTabOnTop, false)
+            store.preferences.values.browsing.set(.newTabAdjacent, true)
             return store
         }
         func add(_ store: BrowserStore, _ window: BrowserWindowState, _ url: String) -> UUID {
@@ -92,12 +95,12 @@ extension StoreTests {
         cw.active = viewed
         blocker.pageCloseCancelled(view); finish(changed, cw)
         precondition(changed.tabs.count == 8 && changed.clearedBatch(in: cw, deduplicated: true) == nil)
-        precondition(cw.deduplicationNotice == tr("未关闭重复标签"))
+        precondition(cw.transientNotice == tr("未关闭重复标签"))
         blocker.web = nil
         cw.active = keep; changed.deduplicateTabs(in: cw); finish(changed, cw)
         precondition(changed.tabs[first] == nil && changed.tabs[viewed] == nil)
         changed.deduplicateTabs(in: cw)
-        precondition(cw.deduplicationNotice == tr("没有重复标签"))
+        precondition(cw.transientNotice == tr("没有重复标签"))
         precondition(changed.clearHistory() && changed.clearedTabBatches.isEmpty && changed.closedTabs.isEmpty)
         precondition(!changed.canRestoreClearedTabs(in: cw, deduplicated: true))
         print("PASS: deduplication revalidates navigation, pinning, split, active and cross-window changes; no-duplicate feedback and privacy cleanup")
@@ -109,7 +112,7 @@ extension StoreTests {
         closing.web = closingView; vw.active = keepID; privacy.deduplicateTabs(in: vw)
         precondition(privacy.clearHistory())
         closing.pageClosed(closingView); finish(privacy, vw)
-        precondition(privacy.closedTabs.isEmpty && privacy.clearedTabBatches.isEmpty && vw.deduplicationNotice == nil)
+        precondition(privacy.closedTabs.isEmpty && privacy.clearedTabBatches.isEmpty && vw.transientNotice == nil)
         let legacy = ClearedTabsBatch(id: UUID(), window: vw.snapshot, entries: [])
         let decoded = try! JSONDecoder().decode(ClearedTabsBatch.self, from: JSONEncoder().encode(legacy))
         precondition(!decoded.isDeduplication)

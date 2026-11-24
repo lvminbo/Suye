@@ -26,6 +26,8 @@ struct BrowserImportPanel: View {
     @State private var result: BrowserImportCounts?
     @State private var error = ""
     @State private var fileImporting = false
+    @State private var restoreArcSidebar = true
+    @State private var arcCounts: [ArcSidebarRole: Int] = [:]
     private var selected: BrowserImportProfile? { profiles.first { $0.id == selectedID } }
     private var accent: Color { Color(nsColor: NSColor(suyeHex: scheme == .dark ? "B8C6B8" : "526959")!) }
 
@@ -45,6 +47,11 @@ struct BrowserImportPanel: View {
                     if let result {
                         summary(tr("书签"), value: String(result.bookmarks), symbol: "star")
                         summary(tr("访问历史记录"), value: String(result.history), symbol: "clock")
+                        ForEach(ArcSidebarRole.allCases, id: \.self) { role in
+                            if let count = arcCounts[role] {
+                                summary(tr(role.label), value: String(count), symbol: "sidebar.left")
+                            }
+                        }
                         ForEach((preview?.items ?? []).filter { $0.warning != nil }) { item in
                             if let warning = item.warning { Text(tr(warning)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                         }
@@ -60,6 +67,13 @@ struct BrowserImportPanel: View {
                         }
                         if let preview {
                             Divider()
+                            if !preview.arcSidebar.isEmpty {
+                                Toggle(tr("同时恢复 Arc 侧栏标签"), isOn: $restoreArcSidebar).disabled(busy)
+                                ForEach(ArcSidebarRole.allCases, id: \.self) { role in
+                                    let count = preview.arcSidebar.filter { $0.role == role }.count
+                                    if count > 0 { summary(tr(role.label), value: String(count), symbol: "sidebar.left") }
+                                }
+                            }
                             ForEach(preview.items.filter { $0.error != nil }) { item in
                                 if let error = item.error {
                                     Text(tr(item.kind.title) + " · " + tr(error)).font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -201,10 +215,17 @@ struct BrowserImportPanel: View {
     private func commit() {
         guard let preview, preview.profileID == selectedID, preview.kinds == kinds, preview.hasRecords, !busy, result == nil else { return }
         busy = true
+        let sidebar = restoreArcSidebar ? preview.arcSidebar : []
         store.importLibraryToChromium(bookmarks: preview.bookmarks, history: preview.history) { added in
             busy = false
-            if let added { result = added; error = store.bookmarkService.error ?? "" }
-            else { error = store.bookmarkService.error ?? "无法保存本地资料" }
+            guard let added else { error = store.bookmarkService.error ?? "无法保存本地资料"; return }
+            result = added
+            if let restored = store.importArcSidebar(sidebar) {
+                arcCounts = restored
+                error = store.bookmarkService.error ?? ""
+            } else {
+                error = tr("无法保存本地资料")
+            }
         }
     }
 }

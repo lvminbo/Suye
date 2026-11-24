@@ -2,7 +2,8 @@ import Foundation
 
 enum BrowserCommand: String, CaseIterable, Identifiable {
     case settings, newWindow, restoreClosed, clearTabs, restoreCleared, toggleSidebar, splitRight, splitBottom, unsplit, detach
-    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite, fillPassword
+    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite, fillPassword, notes, promotePreview
+    case minimizeWindow, closeWindow, manageExtensions
     case copyURL, copyCleanURL, copySplitLinks, pin, resetPinned, mute, find, printPage, zoomIn, zoomOut, resetZoom, history, bookmarks, downloads, developerTools
     var id: String { rawValue }
     var titleKey: String {
@@ -12,6 +13,11 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .copySplitLinks: return "复制分屏链接"
         case .capturePage: return "截取网页…"
         case .archive: return "已归档的标签"
+        case .promotePreview: return "转为标签"
+        case .minimizeWindow: return "最小化窗口"
+        case .closeWindow: return "关闭窗口"
+        case .manageExtensions: return "管理与迁移扩展…"
+        case .notes: return "笔记"
         case .fillPassword: return "填写网站密码…"
         case .settings: return "打开设置"
         case .newWindow: return "新建窗口"
@@ -47,6 +53,11 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .copySplitLinks: return "copy split links share 复制 分享 分屏 网页 链接"
         case .capturePage: return "capture screenshot image 截图 截取 网页"
         case .archive: return "archive archived tabs 归档 归档库 标签"
+        case .promotePreview: return "expand peek preview tab 展开 链接预览 转为标签"
+        case .minimizeWindow: return "minimize window 最小化 窗口"
+        case .closeWindow: return "close window 关闭 窗口"
+        case .manageExtensions: return "manage extensions add extension 扩展 管理扩展 扩展设置"
+        case .notes: return "notes markdown sticky note memo 笔记 便利贴 备忘"
         case .fillPassword: return "fill saved website login password credentials 填写 密码 登录"
         case .settings: return "settings preferences 设置 偏好"
         case .newWindow: return "new window 新窗口"

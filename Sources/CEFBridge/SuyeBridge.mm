@@ -10,6 +10,7 @@
 #include "include/cef_find_handler.h"
 #include "include/cef_devtools_message_observer.h"
 #include "include/cef_request_handler.h"
+#include "include/cef_resource_request_handler.h"
 #include "include/cef_permission_handler.h"
 #include "include/cef_jsdialog_handler.h"
 #include "include/cef_id_mappers.h"
@@ -207,6 +208,8 @@ class EngineApp final : public CefApp, public CefBrowserProcessHandler {
 };
 @interface PBWebView ()
 @property(nonatomic, weak, nullable) NSWindow *closeConfirmationWindow;
+- (instancetype)initForPopupWithPrivateBrowsing:(BOOL)privateBrowsing;
+- (void)attachBrowser:(CefRefPtr<CefBrowser>)browser;
 - (void)browserClosed;
 @end
 @protocol SuyeQuitDelegate <NSApplicationDelegate>
@@ -386,9 +389,12 @@ class ExtensionClient final : public CefClient, public CefLifeSpanHandler {
 @end
 
 class SuyeClient final : public CefClient, public CefLifeSpanHandler, public CefDisplayHandler,
- public CefPermissionHandler, public CefLoadHandler, public CefContextMenuHandler, public CefDownloadHandler, public CefFocusHandler, public CefFindHandler, public CefRequestHandler, public CefJSDialogHandler {
+ public CefPermissionHandler, public CefLoadHandler, public CefContextMenuHandler, public CefDownloadHandler, public CefFocusHandler, public CefFindHandler, public CefRequestHandler, public CefResourceRequestHandler, public CefJSDialogHandler {
  public:
   explicit SuyeClient(PBWebView *view, NSString *privateSessionID) : view_(view), privateSessionID_([privateSessionID copy]) {}
+  SuyeClient(PBWebView *popup, NSString *privateSessionID, PBWebView *opener, NSString *url, bool background)
+    : view_(popup), privateSessionID_([privateSessionID copy]), pendingPopup_(popup), popupOpener_(opener),
+      popupURL_([url copy]), popupBackground_(background) {}
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override {return this;}
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override {return this;}
   CefRefPtr<CefLoadHandler> GetLoadHandler() override {return this;}
@@ -420,11 +426,84 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     NSURL *url=[NSURL URLWithString:String(address)];
     if(!([url.scheme isEqualToString:@"https"] || [url.scheme isEqualToString:@"http"])) return false;
     NSEventModifierFlags modifier=[view.previewModifier isEqualToString:@"shift"] ? NSEventModifierFlagShift : [view.previewModifier isEqualToString:@"command"] ? NSEventModifierFlagCommand : [view.previewModifier isEqualToString:@"control"] ? NSEventModifierFlagControl : NSEventModifierFlagOption;
-    bool modified=linkWindow==view.window.windowNumber && NSProcessInfo.processInfo.systemUptime-linkTime<1.5 && (linkModifiers&modifier)!=0;
+    const auto navigationModifiers=NSEventModifierFlagShift|NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption;
+    bool modified=linkWindow==view.window.windowNumber && NSProcessInfo.processInfo.systemUptime-linkTime<1.5 && (linkModifiers&navigationModifiers)==modifier;
     return modified;
+  }
+  CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,
+    CefRefPtr<CefRequest> request,bool navigation,bool download,const CefString&,bool&) override {
+    if(browser && !download && isFeishuScheme(String(request->GetURL()))) return this;
+    return nullptr;
+  }
+  void OnProtocolExecution(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,CefRefPtr<CefRequest> request,bool& allow) override {
+    allow=false;
+    if(!browser) return;
+    const auto address=request->GetURL();
+    const auto referrer=request->GetReferrerURL();
+    CefRefPtr<SuyeClient> self(this);
+    dispatch_async(dispatch_get_main_queue(),^{
+      if(browser->IsValid()) self->handleFeishuLink(address, feishuSource(browser,frame,referrer));
+    });
+  }
+  static bool isFeishuScheme(NSString *address) {
+    NSString *scheme=[NSURL URLWithString:address].scheme.lowercaseString;
+    return [@[@"feishu",@"lark",@"x-feishu",@"x-lark"] containsObject:scheme ?: @""];
+  }
+  static CefString feishuSource(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const CefString& referrer) {
+    if(!referrer.empty()) return referrer;
+    if(frame) {
+      auto source=frame->GetURL();
+      if(!source.empty() && source!="about:blank" && !isFeishuScheme(String(source))) return source;
+      if(auto parent=frame->GetParent()) return parent->GetURL();
+    }
+    if(auto main=browser->GetMainFrame()) return main->GetURL();
+    return {};
+  }
+  bool handleFeishuLink(const CefString& target, const CefString& source) {
+    NSURL *url=[NSURL URLWithString:String(target)];
+    if(!isFeishuScheme(String(target))) return false;
+    NSURL *referrer=[NSURL URLWithString:String(source)];
+    NSString *host=referrer.host.lowercaseString;
+    bool trusted=false;
+    for(NSString *domain in @[@"feishu.cn",@"larksuite.com",@"larkoffice.com"]) {
+      if([host isEqualToString:domain] || [host hasSuffix:[@"." stringByAppendingString:domain]]) { trusted=true; break; }
+    }
+    PBWebView *view=view_;
+    NSWindow *window=view.window;
+    if(!trusted || ![referrer.scheme.lowercaseString isEqualToString:@"https"] || !url.host.length ||
+       url.user || url.password || !window.isKeyWindow || window.attachedSheet) return true;
+    NSWorkspace *workspace=NSWorkspace.sharedWorkspace;
+    NSURL *application=[workspace URLForApplicationToOpenURL:url];
+    NSBundle *applicationBundle=application ? [NSBundle bundleWithURL:application] : nil;
+    NSString *identifier=applicationBundle.bundleIdentifier;
+    auto localized=^(NSString *key) {
+      NSBundle *bundle=[NSBundle bundleWithPath:[[NSBundle mainBundle] pathForResource:view.interfaceLanguage ofType:@"lproj"]];
+      return [bundle localizedStringForKey:key value:key table:nil] ?: key;
+    };
+    NSAlert *alert=[NSAlert new];
+    if(![@[@"com.bytedance.macos.feishu",@"com.bytedance.macos.lark",@"com.electron.lark",@"com.larksuite.suite"] containsObject:identifier ?: @""]) {
+      alert.messageText=localized(@"找不到可打开链接的飞书客户端");
+      [alert addButtonWithTitle:localized(@"好")];
+      [alert beginSheetModalForWindow:window completionHandler:nil];
+      return true;
+    }
+    alert.messageText=localized(@"打开飞书客户端？");
+    alert.informativeText=[NSString stringWithFormat:localized(@"%@ 请求在飞书客户端中打开链接。"),host];
+    [alert addButtonWithTitle:localized(@"打开")];
+    [alert addButtonWithTitle:localized(@"取消")];
+    [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
+      if(response==NSAlertFirstButtonReturn)
+        [workspace openURLs:@[url] withApplicationAtURL:application configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
+    }];
+    return true;
   }
   bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,CefRefPtr<CefRequest> request,bool gesture,bool redirect) override {
     PBWebView *view=view_;
+    const auto address=request->GetURL();
+    if(isFeishuScheme(String(address))) {
+      // The Feishu Applink page launches the external protocol in a hidden iframe.
+      return handleFeishuLink(address,feishuSource(browser,frame,request->GetReferrerURL()));
+    }
     if(frame->IsMain()) {
       const auto transition=request->GetTransitionType();
       // Leave initial loads, history traversal and form submissions in Chromium.
@@ -442,6 +521,7 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
   bool OnOpenURLFromTab(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,const CefString& url,WindowOpenDisposition disposition,bool gesture) override {
     if(disposition==CEF_WOD_NEW_FOREGROUND_TAB || disposition==CEF_WOD_NEW_BACKGROUND_TAB || disposition==CEF_WOD_NEW_POPUP || disposition==CEF_WOD_NEW_WINDOW) {
       PBWebView *view=view_;
+      if(disposition==CEF_WOD_NEW_POPUP) return false;
       if(previewLink(view,url,gesture)) {
         [view.pageDelegate page:view openURL:String(url) preview:YES]; return true;
       }
@@ -477,7 +557,18 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     if(!urls.empty()) browser->GetHost()->DownloadImage(urls.back(),true,32,false,new FaviconCompletion(view_,browser));
   }
   void OnGotFocus(CefRefPtr<CefBrowser>) override { PBWebView *view=view_; [view.pageDelegate pageFocused:view]; }
-  void OnAfterCreated(CefRefPtr<CefBrowser> browser) override { browsers[browser->GetIdentifier()]=browser; browser->GetHost()->SetAccessibilityState(STATE_ENABLED); }
+  void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
+    browsers[browser->GetIdentifier()]=browser;
+    browser->GetHost()->SetAccessibilityState(STATE_ENABLED);
+    PBWebView *popup=pendingPopup_;
+    if(!popup) return;
+    pendingPopup_=nil;
+    PBWebView *opener=popupOpener_;
+    [popup attachBrowser:browser];
+    if(![opener.pageDelegate page:opener adoptPopup:popup URL:popupURL_ background:popupBackground_]) {
+      dispatch_async(dispatch_get_main_queue(),^{ browser->GetHost()->CloseBrowser(true); });
+    }
+  }
   bool DoClose(CefRefPtr<CefBrowser> browser) override {
     // An Alloy child view must be torn down after unload approval. Returning
     // false would close the entire native window, including its other tabs.
@@ -504,15 +595,29 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     PBWebView *view=view_; [view browserClosed]; [view.pageDelegate pageClosed:view];
     if(quitting && browsers.empty()) CefQuitMessageLoop();
   }
-  bool OnBeforePopup(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,int,const CefString& url,const CefString&,
-    WindowOpenDisposition disposition,bool gesture,const CefPopupFeatures&,CefWindowInfo&,CefRefPtr<CefClient>&,
+  bool OnBeforePopup(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,int,const CefString& url,const CefString&,
+    WindowOpenDisposition disposition,bool gesture,const CefPopupFeatures&,CefWindowInfo& info,CefRefPtr<CefClient>& client,
     CefBrowserSettings&,CefRefPtr<CefDictionaryValue>&,bool*) override {
     PBWebView *view=view_;
+    if(!view.pageDelegate || handleFeishuLink(url,frame->GetURL())) return true;
     const auto background=disposition==CEF_WOD_NEW_BACKGROUND_TAB;
-    if(previewLink(view,url,gesture)) [view.pageDelegate page:view openURL:String(url) preview:YES];
-    else if(![view.pageDelegate page:view routeResidentLink:String(url) newContext:YES background:background])
-      [view.pageDelegate page:view openURL:String(url) background:background];
-    return true;
+    NSString *address=url.empty() ? @"about:blank" : String(url);
+    NSURL *destination=[NSURL URLWithString:address];
+    if(![@[@"http",@"https"] containsObject:destination.scheme.lowercaseString ?: @""] &&
+       ![address isEqualToString:@"about:blank"]) return true;
+    if(disposition!=CEF_WOD_NEW_POPUP && previewLink(view,url,gesture)) {
+      [view.pageDelegate page:view openURL:address preview:YES];
+      return true;
+    }
+    if(disposition!=CEF_WOD_NEW_POPUP && [view.pageDelegate page:view routeResidentLink:address newContext:YES background:background])
+      return true;
+
+    // Keep the original Chromium WebContents and opener for OAuth and window.close().
+    PBWebView *popup=[[PBWebView alloc] initForPopupWithPrivateBrowsing:view.isPrivateBrowsing];
+    info.SetAsChild((__bridge void *)popup,CefRect(0,0,900,700));
+    info.runtime_style=CEF_RUNTIME_STYLE_ALLOY;
+    client=new SuyeClient(popup,privateSessionID_,view,address,background);
+    return false;
   }
   void OnTitleChange(CefRefPtr<CefBrowser>,const CefString& title) override {
     PBWebView *view=view_; [view.pageDelegate page:view titleChanged:String(title)];
@@ -535,10 +640,16 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
       PBWebView *view=view_; NSBundle *bundle=[NSBundle bundleWithPath:[[NSBundle mainBundle] pathForResource:view.interfaceLanguage ofType:@"lproj"]];
       NSString *label=[bundle localizedStringForKey:@"预览链接" value:@"预览链接" table:nil];
       model->AddSeparator(); model->AddItem(26501,label.UTF8String);
+      if([view.pageDelegate page:view canOpenLinkInSplit:String(params->GetLinkUrl())]) {
+        NSString *split=[bundle localizedStringForKey:@"在右侧分屏打开" value:@"在右侧分屏打开" table:nil];
+        model->AddItem(26502,split.UTF8String);
+      }
     }
   }
   bool OnContextMenuCommand(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefContextMenuParams> params,int command,EventFlags) override {
-    if(command!=26501)return false; PBWebView *view=view_;
+    PBWebView *view=view_;
+    if(command==26502) { [view.pageDelegate page:view openLinkInSplit:String(params->GetLinkUrl())]; return true; }
+    if(command!=26501)return false;
     [view.pageDelegate page:view openURL:String(params->GetLinkUrl()) preview:YES]; return true;
   }
   bool CanDownload(CefRefPtr<CefBrowser>,const CefString& url,const CefString&) override {
@@ -603,6 +714,10 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
   bool closeApproved_=false;
   __weak PBWebView *view_;
   NSString *privateSessionID_;
+  PBWebView *pendingPopup_=nil;
+  __weak PBWebView *popupOpener_=nil;
+  NSString *popupURL_=nil;
+  bool popupBackground_=false;
   IMPLEMENT_REFCOUNTING(SuyeClient);
 };
 // Capture the existing compositor surface without navigating, focusing, or
@@ -686,6 +801,31 @@ class SiteElementObserver final : public CefDevToolsMessageObserver {
   void (^completion_)(NSString *);
   IMPLEMENT_REFCOUNTING(SiteElementObserver);
 };
+class NavigationHistoryVisitor final : public CefNavigationEntryVisitor {
+ public:
+  using Completion = void (^)(NSArray<NSString *> *,NSInteger);
+  explicit NavigationHistoryVisitor(Completion completion) : completion_([completion copy]), titles_([NSMutableArray array]) {}
+  void Finish() {
+    if(!completion_) return;
+    auto reply=completion_; completion_=nil;
+    NSArray *titles=[titles_ copy];
+    NSInteger index=currentIndex_;
+    dispatch_async(dispatch_get_main_queue(),^{ reply(titles,index); });
+  }
+  bool Visit(CefRefPtr<CefNavigationEntry> entry,bool current,int index,int total) override {
+    if(!completion_) return false;
+    if(current) currentIndex_=index;
+    NSString *title=String(entry->GetTitle());
+    [titles_ addObject:title.length ? title : String(entry->GetDisplayURL())];
+    if(index+1==total) Finish();
+    return true;
+  }
+ private:
+  Completion completion_;
+  NSMutableArray<NSString *> *titles_;
+  int currentIndex_=-1;
+  IMPLEMENT_REFCOUNTING(NavigationHistoryVisitor);
+};
 static std::string SiteScript(const char *script, NSArray *arguments) {
   NSData *data=[NSJSONSerialization dataWithJSONObject:arguments options:0 error:nil];
   if(!data) return {};
@@ -720,27 +860,52 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
 - (instancetype)initWithURL:(NSString *)url {
   return [self initWithURL:url privateSession:nil];
 }
-- (instancetype)initWithURL:(NSString *)url privateSession:(PBPrivateSession *)session {
+- (instancetype)initForPopupWithPrivateBrowsing:(BOOL)privateBrowsing {
   self=[super initWithFrame:NSMakeRect(0,0,900,700)];
-  if(self){
-    self.wantsLayer=YES; _interfaceLanguage=@"zh-Hans"; _previewModifier=@"alt";
+  if(self) {
+    self.wantsLayer=YES; _interfaceLanguage=@"zh-Hans"; _previewModifier=@"shift";
     _downloadDirectory=[NSHomeDirectory() stringByAppendingPathComponent:@"Downloads"];
     _askDownloadLocation=YES;
-    CefWindowInfo info; info.SetAsChild((__bridge void *)self,CefRect(0,0,900,700));
-    info.runtime_style=CEF_RUNTIME_STYLE_ALLOY;
-    _privateBrowsing=session!=nil;
-    auto context=session ? [session requestContext] : nullptr;
-    if(session && (!context || context->IsGlobal() || !context->GetCachePath().empty())) return self;
-    _client=new SuyeClient(self,session.identifier); CefBrowserSettings settings;
-    _browser=CefBrowserHost::CreateBrowserSync(info,_client,url.UTF8String,settings,nullptr,context);
-    if(_browser){ NSView *child=(__bridge NSView *)_browser->GetHost()->GetWindowHandle(); child.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable; child.frame=self.bounds; }
-  } return self;
+    _privateBrowsing=privateBrowsing;
+  }
+  return self;
+}
+- (instancetype)initWithURL:(NSString *)url privateSession:(PBPrivateSession *)session {
+  self=[self initForPopupWithPrivateBrowsing:session!=nil];
+  if(!self) return nil;
+  auto context=session ? [session requestContext] : nullptr;
+  if(session && (!context || context->IsGlobal() || !context->GetCachePath().empty())) return self;
+  CefWindowInfo info; info.SetAsChild((__bridge void *)self,CefRect(0,0,900,700));
+  info.runtime_style=CEF_RUNTIME_STYLE_ALLOY;
+  _client=new SuyeClient(self,session.identifier); CefBrowserSettings settings;
+  [self attachBrowser:CefBrowserHost::CreateBrowserSync(info,_client,url.UTF8String,settings,nullptr,context)];
+  return self;
+}
+- (void)attachBrowser:(CefRefPtr<CefBrowser>)browser {
+  _browser=browser;
+  if(!browser) return;
+  NSView *child=(__bridge NSView *)browser->GetHost()->GetWindowHandle();
+  child.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable; child.frame=self.bounds;
 }
 - (BOOL)isLoading { return _browser && _browser->IsLoading(); }
 - (void)loadURL:(NSString *)url {if(_browser)_browser->GetMainFrame()->LoadURL(url.UTF8String);}
 - (void)downloadURL:(NSString *)url {if(_browser)_browser->GetHost()->StartDownload(url.UTF8String);}
 - (void)goBack {if(_browser)_browser->GoBack();}
 - (void)goForward {if(_browser)_browser->GoForward();}
+- (void)navigationHistory:(void (^)(NSArray<NSString *> *,NSInteger))completion {
+  if(!_browser) { completion(@[],-1); return; }
+  CefRefPtr<NavigationHistoryVisitor> visitor=new NavigationHistoryVisitor(completion);
+  _browser->GetHost()->GetNavigationEntries(visitor,false);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(),^{ visitor->Finish(); });
+}
+- (void)goToHistoryOffset:(int)offset {
+  if(!_browser || !offset || offset < -24 || offset > 24) return;
+  if(offset==-1) { _browser->GoBack(); return; }
+  if(offset==1) { _browser->GoForward(); return; }
+  // CEF exposes the history snapshot but only single-step native navigation.
+  if(auto frame=_browser->GetMainFrame())
+    frame->ExecuteJavaScript("window.history.go("+std::to_string(offset)+")",frame->GetURL(),0);
+}
 - (void)reload {if(_browser)_browser->Reload();}
 - (void)stop {if(_browser)_browser->StopLoad();}
 - (void)closePage {[self closePageWithConfirmationWindow:nil];}

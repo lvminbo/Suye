@@ -2,6 +2,10 @@ import SwiftUI
 
 enum TabActions {
     static func menu(tab: BrowserTab, store: BrowserStore, window: BrowserWindowState, rename: @escaping () -> Void) -> NSMenu {
+        let selection = Set(store.ordinaryTabIDs(in: window)).intersection(window.selectedSidebarTabs)
+        if selection.count > 1, selection.contains(tab.id) {
+            return selectionMenu(selection, store: store, window: window)
+        }
         let menu = NSMenu()
         menu.addItem(ActionMenuItem(tr("重命名…"), handler: rename))
         if tab.customTitle != nil { menu.addItem(ActionMenuItem(tr("恢复网页标题")) { store.renameTab(tab.id, to: "") }) }
@@ -41,7 +45,7 @@ enum TabActions {
             AddressCopy.copy(AddressCopyText.cleanLink(tab.url), windowID: window.id)
         }
         cleanLink.isEnabled = AddressCopyText.isWebLink(tab.url); menu.addItem(cleanLink)
-        menu.addItem(ActionMenuItem(tr("复制为 Markdown 链接")) { AddressCopy.copy("[" + tab.displayTitle.replacingOccurrences(of: "]", with: "\\]") + "](" + tab.url.replacingOccurrences(of: ")", with: "%29") + ")", windowID: window.id) })
+        menu.addItem(ActionMenuItem(tr("复制为 Markdown 链接")) { AddressCopy.copy(AddressCopyText.markdownLink(title: tab.displayTitle, url: tab.url), windowID: window.id) })
         if store.canArchiveTab(tab, in: window) {
             menu.addItem(ActionMenuItem(tr("归档标签")) { store.archiveTab(tab, in: window) })
         }
@@ -58,6 +62,27 @@ enum TabActions {
         menu.addItem(ActionMenuItem(tr("关闭标签页")) { if tab.favoriteID != nil { store.closeFromInteraction(tab.id) } else { store.close(tab.id) } })
         let restore = ActionMenuItem(tr("恢复最近关闭的标签")) { store.restoreClosedTab(in: window) }
         restore.isEnabled = !store.closedTabs.isEmpty; menu.addItem(restore)
+        return menu
+    }
+
+    private static func selectionMenu(_ selection: Set<UUID>, store: BrowserStore, window: BrowserWindowState) -> NSMenu {
+        let menu = NSMenu()
+        let links = window.ids.filter(selection.contains).compactMap { store.tabs[$0]?.url }.filter(AddressCopyText.isWebLink)
+        let copy = ActionMenuItem(tr("复制所选标签链接")) {
+            AddressCopy.copy(links.map(AddressCopyText.cleanLink).joined(separator: "\n"), windowID: window.id)
+        }
+        copy.isEnabled = !links.isEmpty
+        menu.addItem(copy)
+        let move = NSMenuItem(title: tr("移动所选标签"), action: nil, keyEquivalent: "")
+        let windows = NSMenu()
+        windows.addItem(ActionMenuItem(tr("移到新窗口")) { store.moveSidebarTabs(selection, from: window) })
+        for destination in store.windows where destination !== window && !destination.closing && !destination.isQuickLink {
+            let name = destination.active.flatMap { store.tabs[$0]?.displayTitle } ?? tr("空白窗口")
+            windows.addItem(ActionMenuItem(name) { store.moveSidebarTabs(selection, from: window, to: destination) })
+        }
+        move.submenu = windows
+        menu.addItem(move)
+        menu.addItem(ActionMenuItem(tr(store.isPrivate ? "关闭所选标签" : "归档所选标签")) { store.clearTabs(in: window, matching: selection) })
         return menu
     }
 

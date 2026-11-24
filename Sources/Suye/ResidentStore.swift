@@ -191,7 +191,11 @@ extension BrowserStore {
     }
     @discardableResult
     func openResidentLink(_ url: String, from id: UUID, newContext: Bool, background: Bool = false) -> Bool {
-        guard !isQuitting, let tab = tabs[id], let address = tab.residentAddress,
+        guard !isQuitting else { return false }
+        if let window = previewWindow(for: id), !newContext, !window.closing, let target = URL(string: url) {
+            return routePreviewLink(target, in: window)
+        }
+        guard let tab = tabs[id], let address = tab.residentAddress,
               let window = owner(of: id), !window.closing else { return false }
         let target = url.isEmpty && newContext ? "about:blank" : url
         if !newContext {

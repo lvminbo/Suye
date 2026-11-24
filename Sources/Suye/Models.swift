@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import Combine
 
 enum SplitEdge: String, CaseIterable { case left, right, top, bottom }
 enum TabDropAction: Equatable {
@@ -26,6 +27,18 @@ enum TabDropGeometry {
         let distances: [(SplitEdge, CGFloat, CGFloat)] = [(.left,x,horizontal),(.right,rect.width-x,horizontal),(.bottom,y,vertical),(.top,rect.height-y,vertical)]
         if let previous, let item = distances.first(where: { $0.0 == previous }), item.1 <= item.2 + 12 { return previous }
         return distances.filter { $0.1 <= $0.2 }.min { $0.1 / $0.2 < $1.1 / $1.2 }?.0
+    }
+    static func pageSplitEdge(at point: CGPoint, in rect: CGRect, retaining previous: SplitEdge? = nil,
+                              allowCenter: Bool) -> SplitEdge? {
+        guard rect.contains(point) else { return nil }
+        return edge(at: point, in: rect, retaining: previous) ?? (allowCenter ? .right : nil)
+    }
+    static func sidebarSplitEdge(at point: CGPoint, in rect: CGRect) -> SplitEdge? {
+        guard rect.insetBy(dx: 0, dy: rect.height / 4).contains(point) else { return nil }
+        let ratio = (point.x - rect.minX) / rect.width
+        if ratio <= 0.18 { return .left }
+        if ratio >= 0.82 { return .right }
+        return nil
     }
     static func fits(_ edge: SplitEdge, in rect: CGRect) -> Bool {
         if edge == .left || edge == .right { return rect.width >= minimumPane.width * 2 + 1 && rect.height >= minimumPane.height }
@@ -92,6 +105,7 @@ struct ArchivedTab: Codable, Identifiable {
     var id = UUID()
     var tab: SavedTab
     var date: Date
+    var recoveryID: UUID?
 }
 enum AutoArchiveInterval: String, CaseIterable, Identifiable {
     case off, halfDay, day, week
@@ -119,6 +133,7 @@ struct ClosedTab: Codable, Identifiable {
     var windowID: UUID
     var layout: PageLayout
     var index: Int
+    var previewOf: UUID?
 }
 struct ClearedTabsBatch: Codable, Identifiable {
     var id: UUID
@@ -384,9 +399,9 @@ struct ExtensionSettings: Codable, Equatable {
 }
 struct SidebarAppearance: Codable, Equatable {
     static let editableTransparency = 0.0...1.0
-    static let defaultColorHex = "91AFA6"
-    private static let defaultOpacity = 0.55
-    private static let defaultGrain = 0.04
+    static let defaultColorHex = "9EAFCB"
+    private static let defaultOpacity = 0.76
+    private static let defaultGrain = 0.02
 
     var colorHex = Self.defaultColorHex
     var opacity = Self.defaultOpacity
@@ -693,6 +708,13 @@ enum AddressResolver {
         return components.url?.absoluteString
     }
 }
+struct StickyNote: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var title = ""
+    var text = ""
+    var updated = Date()
+}
+
 enum LocalFiles {
     static func defaultDirectory(in applicationSupport: URL) -> URL {
         let current = applicationSupport.appendingPathComponent("Suye", isDirectory: true)
@@ -829,10 +851,15 @@ struct BrowsingOptions: Codable, Equatable {
         get { AutoArchiveInterval(rawValue: choices["archiveInterval"] ?? "") ?? .off }
         set { choices["archiveInterval"] = newValue.rawValue }
     }
-    func enabled(_ option: BrowsingFlag) -> Bool { flags[option.rawValue] ?? option.defaultValue }
+    func enabled(_ option: BrowsingFlag) -> Bool {
+        if let value = flags[option.rawValue] { return value }
+        if option == .newTabOnTop, flags[BrowsingFlag.newTabAdjacent.rawValue] != nil { return false }
+        return option.defaultValue
+    }
     mutating func set(_ option: BrowsingFlag, _ value: Bool) { flags[option.rawValue] = value }
     func choice(_ key: String, default fallback: String) -> String { choices[key] ?? fallback }
     var doubleClickCloses: Bool { enabled(.doubleClickClose) }
+    var previewModifier: String { choice("previewModifier", default: "shift") }
 }
 enum ExternalLinkDestination: String, Codable, CaseIterable, Identifiable {
     case currentWindow, quickWindow, newWindow
@@ -864,22 +891,43 @@ struct ExternalLinkRule: Codable, Equatable, Identifiable {
     }
     static func destination(for url: URL, options: BrowsingOptions) -> ExternalLinkDestination {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              let host = url.host.flatMap(normalizedDomain) else { return .currentWindow }
-        let rules = options.externalLinkRules ?? []
-        let rule = rules.filter { host == $0.domain || host.hasSuffix("." + $0.domain) }
-            .max { $0.domain.count < $1.domain.count }
-        return rule?.destination ?? options.externalLinkDestination
+              url.host.flatMap(normalizedDomain) != nil else { return .currentWindow }
+        return matchingDestination(for: url, options: options) ?? options.externalLinkDestination
+    }
+    static func matchingDestination(for url: URL, options: BrowsingOptions) -> ExternalLinkDestination? {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              let host = url.host.flatMap(normalizedDomain) else { return nil }
+        return (options.externalLinkRules ?? []).filter { host == $0.domain || host.hasSuffix("." + $0.domain) }
+            .max { $0.domain.count < $1.domain.count }?.destination
+    }
+    static func isMeetingLink(_ url: URL) -> Bool {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              let host = url.host.flatMap(normalizedDomain) else { return false }
+        let path = url.path.lowercased()
+        if host == "meet.google.com" {
+            return path.range(of: "^/[a-z]{3}-[a-z]{4}-[a-z]{3}/?$", options: .regularExpression) != nil
+        }
+        if host == "vc.feishu.cn" || host == "vc.larksuite.com" {
+            return path.hasPrefix("/j/")
+        }
+        if host == "zoom.us" || host.hasSuffix(".zoom.us") || host == "zoom.com" || host.hasSuffix(".zoom.com") {
+            return path == "/join" || ["/j/", "/my/", "/wc/join/"].contains(where: { path.hasPrefix($0) })
+        }
+        if ["teams.microsoft.com", "teams.cloud.microsoft", "teams.live.com"].contains(host) {
+            return ["/l/meetup-join/", "/meet/"].contains(where: { path.hasPrefix($0) })
+        }
+        return false
     }
 }
 enum BrowsingFlag: String, CaseIterable {
     case tabHoverPreview, tabPageColor, fullAddress, compactHover, compactFlash, floatingSidebarButton, rememberDraft, newTabOverlay, newTabOnTop, newTabAdjacent
     case foregroundLinks, popupsInTabs, middleClickClose, doubleClickClose, recentTabCycle, skipUnloaded, skipPinned
     case recentOnClose, closeOnBack, resetPinnedOnOpen, previewPinnedLinks
-    case suggestTabs, suggestBookmarks, suggestHistory, suggestClipboard, suggestRecentSearches
+    case suggestTabs, suggestBookmarks, suggestHistory, suggestClipboard, suggestRecentSearches, searchEngineSuggestions
     var defaultValue: Bool {
         switch self {
-        case .tabHoverPreview, .compactHover, .compactFlash, .newTabOverlay, .newTabAdjacent, .foregroundLinks, .popupsInTabs, .previewPinnedLinks,
-             .middleClickClose, .recentTabCycle, .recentOnClose, .suggestTabs, .suggestBookmarks, .suggestHistory, .suggestRecentSearches: return true
+        case .tabHoverPreview, .compactHover, .compactFlash, .newTabOverlay, .newTabOnTop, .foregroundLinks, .popupsInTabs, .previewPinnedLinks,
+             .middleClickClose, .recentTabCycle, .recentOnClose, .suggestTabs, .suggestBookmarks, .suggestHistory, .suggestRecentSearches, .searchEngineSuggestions: return true
         default: return false
         }
     }
@@ -941,7 +989,9 @@ struct KeyboardAction: Identifiable {
     static let addBookmark = KeyboardAction(title: "添加书签…", key: "", modifiers: 0)
     static let all: [KeyboardAction] = [
         .init(title: "新标签页", key: "t"), .init(title: "访问地址栏", key: "l"), .init(title: "新建窗口", key: "n"),
-        .init(title: "复制网址", key: "c", modifiers: 5), .init(title: "关闭标签页", key: "w"), .init(title: "关闭窗口", key: "w", modifiers: 5),
+        .init(title: "转为标签", key: "o"),
+        .init(title: "复制净化链接", key: "c", modifiers: 5, storedID: "复制网址"),
+        .init(title: "关闭标签页", key: "w"), .init(title: "关闭窗口", key: "w", modifiers: 5),
         .init(title: "恢复最近关闭的标签", key: "t", modifiers: 5), .init(title: "显示或隐藏侧栏", key: "s"),
         .init(title: "刷新", key: "r"), .init(title: "在网页中查找", key: "f"), .init(title: "下一个匹配", key: "g"),
         .init(title: "上一个匹配", key: "g", modifiers: 5), .init(title: "打印网页…", key: "p"),
@@ -989,8 +1039,14 @@ struct FloatingPanelStyle: Codable, Equatable {
     var colorHex: String?
     var opacity: Double?
     var dimming: Double?
+    var automaticPreviewSize: Bool?
     static let command = FloatingPanelStyle(width: 760, height: 440, position: "center", background: "system", opacity: 0.98, dimming: 0.10)
     static let preview = FloatingPanelStyle(width: 900, height: 640, position: "center", background: "system", opacity: 0.98, dimming: 0.22)
+    static let previewActionSize: CGFloat = 30
+    static let previewActionGap: CGFloat = 8
+    var usesAutomaticPreviewSize: Bool {
+        automaticPreviewSize ?? (width == Self.preview.width && height == Self.preview.height)
+    }
     var safeWidth: Double { PreferencesData.bound(width, fallback: 560, range: 320...1100) }
     var safeHeight: Double { PreferencesData.bound(height, fallback: 440, range: 220...850) }
     var safeOpacity: Double { PreferencesData.bound(opacity, fallback: 0.98, range: 0.40...1) }
@@ -1006,6 +1062,31 @@ struct FloatingPanelStyle: Codable, Equatable {
         var x = bounds.midX - w / 2, y = bounds.midY - h / 2
         switch safePosition { case .top: y = 72; case .bottom: y = bounds.maxY - h; case .leading: x = bounds.minX; case .trailing: x = bounds.maxX - w; case .center: break }
         return CGRect(x: min(max(bounds.minX, x), bounds.maxX - w), y: min(max(bounds.minY, y), bounds.maxY - h), width: w, height: h)
+    }
+
+    func previewFrame(in viewport: CGRect) -> CGRect {
+        let sideRoom = Self.previewActionSize + Self.previewActionGap + 6
+        let horizontalInset = min(sideRoom, max(0, (viewport.width - 1) / 2))
+        let verticalInset = min(12, max(0, (viewport.height - 1) / 2))
+        let bounds = viewport.insetBy(dx: horizontalInset, dy: verticalInset)
+        let automatic = usesAutomaticPreviewSize
+        let w = min(max(1, bounds.width), automatic ? max(1, floor(viewport.width * 0.83)) : safeWidth)
+        let h = min(max(1, bounds.height), automatic ? max(1, floor(viewport.height * 0.85)) : safeHeight)
+
+        let x: CGFloat
+        switch safePosition {
+        case .leading: x = bounds.minX
+        case .trailing: x = bounds.maxX - w
+        default: x = bounds.midX - w / 2
+        }
+
+        let y: CGFloat
+        switch safePosition {
+        case .top: y = bounds.minY
+        case .bottom: y = bounds.maxY - h
+        default: y = bounds.midY - h / 2
+        }
+        return CGRect(x: x, y: y, width: w, height: h)
     }
 
     func commandFrame(in available: CGSize, contentHeight: CGFloat) -> CGRect {
@@ -1127,11 +1208,24 @@ struct WebsitePreferences: Codable, Equatable {
     var resolvedLanguages: [String] {
         let source = languages.isEmpty ? Locale.preferredLanguages : languages
         var seen = Set<String>()
-        let result = source.filter { code in
-            let valid = code.range(of: "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$", options: .regularExpression) != nil
-            return valid && seen.insert(code.lowercased()).inserted
+        var result: [String] = []
+        for code in source {
+            guard code.range(of: #"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}\z"#, options: .regularExpression) != nil,
+                  seen.insert(code.lowercased()).inserted else { continue }
+            let candidate = result + [code]
+            guard Self.acceptLanguageByteCount(candidate) <= 128 else { break }
+            result = candidate
         }
-        return result.isEmpty ? ["en-US"] : Array(result.prefix(10))
+        return result.isEmpty ? ["en-US"] : result
+    }
+    static func acceptLanguageByteCount(_ languages: [String]) -> Int {
+        // Chromium adds each missing primary subtag and serializes every range
+        // after the first with a comma and a six-byte quality weight.
+        var ranges = Set(languages)
+        for code in languages {
+            if let primary = code.split(separator: "-").first { ranges.insert(String(primary)) }
+        }
+        return ranges.reduce(max(0, ranges.count - 1) * 7) { $0 + $1.utf8.count }
     }
     func policy(_ kind: WebsitePermission, origin: String? = nil) -> String {
         if let origin, let valid = WebsiteOrigin.parse(origin), let rule = rules[valid]?[kind.rawValue], ["allow", "block"].contains(rule) { return rule }

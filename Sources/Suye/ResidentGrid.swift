@@ -265,17 +265,15 @@ struct ResidentEditor: View {
 
 struct SidebarResizeHandle: NSViewRepresentable {
     let width: Double
-    var resize: (Double) -> Void
-    var commit: (Double) -> Void
-    var collapse: () -> Void
+    var resize: (Double, Bool) -> Void
+    var commit: (Double, Bool) -> Void
     var cancel: () -> Void
     func makeNSView(context: Context) -> Handle { let view = Handle(); updateNSView(view, context: context); return view }
-    func updateNSView(_ view: Handle, context: Context) { view.width = width; view.resize = resize; view.commit = commit; view.collapse = collapse; view.cancel = cancel; view.setAccessibilityLabel(tr("调整侧栏宽度")); view.setAccessibilityRole(.splitter) }
+    func updateNSView(_ view: Handle, context: Context) { view.width = width; view.resize = resize; view.commit = commit; view.cancel = cancel; view.setAccessibilityLabel(tr("调整侧栏宽度")); view.setAccessibilityRole(.splitter) }
     final class Handle: NSView {
         var width = 252.0
-        var resize: ((Double) -> Void)?
-        var commit: ((Double) -> Void)?
-        var collapse: (() -> Void)?
+        var resize: ((Double, Bool) -> Void)?
+        var commit: ((Double, Bool) -> Void)?
         var cancel: (() -> Void)?
         private var startX: CGFloat?
         private var original = 252.0
@@ -304,20 +302,18 @@ struct SidebarResizeHandle: NSViewRepresentable {
             }
             let proposed = original + offset
             let adjusted = min(360, max(210, proposed))
-            if proposed <= 160 { // Continue 50 pt beyond the minimum before folding.
-                self.startX = nil
+            let collapsed = proposed <= 160
+            if finished {
                 dragging = false
-                collapse?()
-            } else if finished {
-                dragging = false
-                commit?(adjusted)
+                resize?(adjusted, collapsed)
+                commit?(adjusted, collapsed)
             } else {
-                resize?(adjusted)
+                resize?(adjusted, collapsed)
             }
         }
         override func keyDown(with event: NSEvent) {
             if dragging && event.keyCode == 53 { startX = nil; dragging = false; cancel?() }
-            else if !dragging && (event.keyCode == 123 || event.keyCode == 124) { commit?(min(360, max(210, width + (event.keyCode == 123 ? -2 : 2)))) }
+            else if !dragging && (event.keyCode == 123 || event.keyCode == 124) { commit?(min(360, max(210, width + (event.keyCode == 123 ? -2 : 2))), false) }
             else { super.keyDown(with: event) }
         }
     }

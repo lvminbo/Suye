@@ -127,6 +127,7 @@ import SQLite3
         let arcProfiles = BrowserProfileDiscovery.discover(.arc, home: home).profiles
         precondition(arcProfiles.count == 2 && arcProfiles[0].isArcSidebar && arcProfiles[0].availableKinds == [.bookmarks])
         let sidebarPreview = BrowserImportReader.preview(arcProfiles[0], kinds: [.bookmarks])
+        precondition(sidebarPreview.arcSidebar.map(\.role) == [.favorite, .pinned, .open])
         precondition(sidebarPreview.bookmarks.map(\.url) == ["https://arc.example/fav", "https://arc.example/pin"])
         let zenRoot = BrowserImportSource.zen.roots(home: home)[0].appendingPathComponent("Profiles/zen.default")
         try fm.createDirectory(at: zenRoot, withIntermediateDirectories: true)

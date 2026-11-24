@@ -33,7 +33,10 @@ enum StoreTests {
         precondition(first.showCommand && first.ids.isEmpty, "Legacy overlay opt-out cannot restore the removed New tab page")
         store.submitAddress("https://example.org/first", in: first)
         precondition(first.ids.count == 1 && !first.showCommand && store.tabs[first.active!]?.url == "https://example.org/first")
-        precondition(store.preferences.values.browsing.enabled(.newTabAdjacent), "New tabs should open adjacent by default")
+        precondition(BrowsingOptions().enabled(.newTabOnTop), "New tabs start at the top by default")
+        var savedPosition = BrowsingOptions()
+        savedPosition.set(.newTabAdjacent, true)
+        precondition(savedPosition.enabled(.newTabAdjacent) && !savedPosition.enabled(.newTabOnTop))
         let sidebarTab = store.tabs[first.active!]!, sidebarRevision = first.presentationRevision
         let otherSidebarWindow = BrowserWindowState()
         otherSidebarWindow.sidebarHidden = true; otherSidebarWindow.floatingSidebar = true
@@ -51,11 +54,12 @@ enum StoreTests {
         precondition(first.sidebarHidden && !first.floatingSidebar && pendingReveal.isCancelled,
                      "Collapsing the sidebar cancels pending hover reveal")
         first.sidebarCollapsedDuringResize = true
-        first.updateSidebarPointer(inside: true, isDragging: true)
+        first.updateSidebarPointer(inside: true)
         precondition(first.sidebarRevealTask == nil && !first.floatingSidebar,
                      "The drag that collapsed the sidebar must not open it at the left edge")
+        first.sidebarCollapsedDuringResize = false
         first.updateSidebarPointer(inside: true)
-        precondition(!first.sidebarCollapsedDuringResize && first.sidebarRevealTask != nil,
+        precondition(first.sidebarRevealTask != nil,
                      "A subsequent pointer move can reveal the sidebar")
         store.preferences.values.sidebarVisible = false; first.floatingSidebar = true
         store.performCommand(.toggleSidebar, in: first)
@@ -141,13 +145,17 @@ enum StoreTests {
         let third = toolsWindow.active!
         store.selectTab(reopened); store.selectTab(right); store.selectTab(third)
         store.cycleRecentTab(in: toolsWindow)
-        precondition(toolsWindow.active == right)
+        precondition(toolsWindow.cycleCandidate == right && toolsWindow.active == third)
         store.cycleRecentTab(in: toolsWindow)
-        precondition(toolsWindow.active == reopened, "Holding Control must traverse a stable MRU list rather than bounce between two tabs")
+        precondition(toolsWindow.cycleCandidate == reopened && toolsWindow.active == third, "Holding Control previews a stable order until release")
         store.cycleRecentTab(in: toolsWindow, backwards: true)
-        precondition(toolsWindow.active == right)
-        store.finishTabCycle(); store.cycleRecentTab(in: toolsWindow)
-        precondition(toolsWindow.active == reopened, "A new Control-Tab gesture starts from the most recently selected tab")
+        precondition(toolsWindow.cycleCandidate == right)
+        store.finishTabCycle()
+        precondition(toolsWindow.active == right && toolsWindow.cycleCandidate == nil)
+        store.cycleRecentTab(in: toolsWindow)
+        precondition(toolsWindow.cycleCandidate == third, "A new Control-Tab gesture starts from the most recently selected tab")
+        store.finishTabCycle(activate: false)
+        precondition(toolsWindow.active == right && toolsWindow.cycleCandidate == nil)
         store.finishTabCycle()
         let zoomTab = store.tabs[reopened]!
         zoomTab.setZoom(300); zoomTab.changeZoom(1); precondition(zoomTab.zoomOverride == 300)
@@ -269,17 +277,37 @@ enum StoreTests {
         precondition(shortcutStore.openResidentLink(externalLink, from: shortcutID, newContext: false))
         let peek = shortcutWindow.preview!
         precondition(peek.url == externalLink && shortcutWindow.ids == [shortcutID] && shortcutWindow.active == shortcutID)
+        shortcutStore.preferences.values.browsing.set(.rememberDraft, true)
+        shortcutWindow.commandEditsCurrent = true
+        shortcutWindow.commandText = shortcutSubpage
+        shortcutStore.openAddress(in: shortcutWindow)
+        precondition(shortcutWindow.commandText == externalLink && shortcutStore.focusedTab(in: shortcutWindow) === peek)
+        let editedPreview = "https://elsewhere.example/edited"
+        shortcutStore.submitAddress(editedPreview, in: shortcutWindow)
+        precondition(peek.url == editedPreview && shortcutPage.url == shortcutSubpage)
+        shortcutStore.preferences.values.browsing.set(.rememberDraft, false)
         shortcutStore.close(peek.id)
         precondition(shortcutWindow.preview == nil && shortcutPage.url == shortcutSubpage)
-        precondition(shortcutStore.openResidentLink(externalLink, from: shortcutID, newContext: false))
+        precondition(shortcutStore.undoPreviewClose(in: shortcutWindow))
+        precondition(shortcutWindow.preview?.url == editedPreview && shortcutWindow.active == shortcutID)
+        shortcutStore.close(shortcutWindow.preview!.id)
+        shortcutStore.restoreClosedTab(in: shortcutWindow)
+        precondition(shortcutWindow.preview?.url == editedPreview && shortcutWindow.ids == [shortcutID])
         let external = shortcutWindow.preview!
-        shortcutStore.promotePreview(shortcutWindow)
+        shortcutStore.performCommand(.promotePreview, in: shortcutWindow)
         let externalID = external.id
         precondition(shortcutWindow.preview == nil && shortcutWindow.active == externalID && shortcutStore.tabs[externalID] === external &&
                      !shortcutStore.isResidentTab(externalID) && shortcutPage.url == shortcutSubpage,
                      "Expanding Peek moves the existing preview into the ordinary tab list")
         precondition(!shortcutStore.openResidentLink(shortcut.url, from: externalID, newContext: false), "Ordinary tabs keep their existing navigation")
         shortcutStore.close(externalID)
+        let meet = "https://meet.google.com/abc-defg-hij"
+        shortcutStore.openPreview(externalLink, from: shortcutID)
+        precondition(shortcutStore.openResidentLink(meet, from: shortcutWindow.preview!.id, newContext: false))
+        let meetingID = shortcutWindow.active!
+        precondition(shortcutWindow.preview == nil && shortcutStore.tabs[meetingID]?.url == meet)
+        shortcutStore.close(meetingID)
+        shortcutStore.selectTab(shortcutID)
         shortcutStore.replacePinnedAddress(shortcutID)
         precondition(shortcutStore.shortcuts[0].url == shortcutSubpage && shortcutStore.shortcutTab(shortcutStore.shortcuts[0]) === shortcutPage)
         shortcutPage.navigate(shortcut.url)
@@ -380,7 +408,7 @@ enum StoreTests {
         precondition(zen.commandSwitchTabs(in: zenWindow).map(\.id) == [b], "Empty input suggests switching away from the current tab")
         zen.toggleNewTabInput(in: zenWindow)
         zenWindow.commandText = "another draft"
-        zenWindow.pendingSplit = (a, .right)
+        zenWindow.pendingSplit = PendingSplit(target: a, edge: .right)
         zen.selectTab(b)
         precondition(zenWindow.active == b && !zenWindow.showCommand && zenWindow.commandText.isEmpty && zenWindow.pendingSplit == nil)
         zen.selectTab(a)
@@ -391,7 +419,8 @@ enum StoreTests {
         precondition(zenWindow.ids.first == zenWindow.active)
         zen.preferences.values.browsing.set(.recentTabCycle, false)
         zen.selectTab(a); zen.cycleRecentTab(in: zenWindow)
-        precondition(zenWindow.active == b, "List cycling must start from the active index")
+        precondition(zenWindow.cycleCandidate == zenWindow.ids[(zenWindow.ids.firstIndex(of: a)! + 1) % zenWindow.ids.count],
+                     "List cycling must start from the active index")
         zen.finishTabCycle(); zen.setPinned(a, true); zen.tabs[a]!.navigate("https://example.org/changed")
         zen.preferences.values.browsing.choices["pinnedClose"] = "reset-unload-switch"
         zen.selectTab(a); zen.closeFromInteraction(a)
@@ -545,13 +574,24 @@ enum StoreTests {
         inputStore.newWindow(url: "https://input.example/current")
         let inputWindow = inputStore.windows[0], current = inputWindow.active!, currentTab = inputStore.tabs[current]!
         inputStore.performCommand(.splitRight, in: inputWindow)
-        precondition(inputWindow.ids == [current] && inputWindow.showCommand, "Split input must not create a blank pane before submission")
+        precondition(inputWindow.ids == [current] && inputWindow.showCommand &&
+                     inputWindow.presentedLayout?.ids == [current, inputWindow.pendingSplit!.placeholder],
+                     "Split input presents a temporary pane without storing a blank tab")
         inputStore.toggleNewTabInput(in: inputWindow)
         precondition(!inputWindow.showCommand && inputWindow.pendingSplit == nil && inputWindow.ids == [current], "Toggling input off cancels the pending split")
         inputStore.performCommand(.splitRight, in: inputWindow)
         inputStore.openAddress(in: inputWindow, newTab: true)
         inputStore.submitAddress("https://input.example/ordinary", in: inputWindow)
         precondition(inputWindow.groups.count == 2, "A later new-tab action must not commit a cancelled split")
+        let ordinary = inputWindow.active!, ordinaryTab = inputStore.tabs[ordinary]!
+        let focusRequest = inputWindow.commandFocusRequest
+        inputStore.selectTab(current)
+        inputStore.performCommand(.splitRight, in: inputWindow)
+        precondition(inputWindow.commandFocusRequest != focusRequest && inputStore.canChooseTabForSplit(ordinary, in: inputWindow))
+        inputStore.chooseTabForSplit(ordinary, in: inputWindow)
+        precondition(inputWindow.currentLayout?.ids == [current, ordinary] && !inputWindow.showCommand &&
+                     inputWindow.pendingSplit == nil && inputStore.tabs[ordinary] === ordinaryTab)
+        inputStore.unsplit(ordinary)
         inputStore.selectTab(current); inputStore.performCommand(.splitBottom, in: inputWindow)
         inputStore.submitAddress("https://input.example/split", in: inputWindow)
         precondition(inputWindow.currentLayout?.ids == [current, inputWindow.active!] && inputStore.tabs[current] === currentTab)
@@ -565,6 +605,31 @@ enum StoreTests {
         let emptyRestored = BrowserStore(preferences: Preferences())
         precondition(emptyRestored.windows.count == 1 && emptyRestored.tabs.isEmpty && emptyRestored.windows[0].showCommand)
         print("PASS: new windows, legacy settings, deferred split submission and session restore do not leave New tab placeholders")
+        let groupStore = BrowserStore(preferences: Preferences())
+        groupStore.windows = []; groupStore.tabs = [:]; groupStore.shortcuts = []
+        groupStore.closedTabs = []; groupStore.archivedTabs = []
+        groupStore.newWindow(url: "https://batch.example/first")
+        let from = groupStore.windows[0], firstGrouped = from.active!
+        groupStore.newTab(url: "https://batch.example/second", in: from)
+        let secondGrouped = from.active!, original = groupStore.tabs[secondGrouped]!
+        groupStore.newTab(url: "https://batch.example/third", in: from)
+        let thirdGrouped = from.active!
+        groupStore.selectTab(firstGrouped)
+        groupStore.selectSidebarTab(secondGrouped, in: from, modifiers: .shift)
+        precondition(from.selectedSidebarTabs == [firstGrouped, secondGrouped] && from.active == firstGrouped)
+        groupStore.selectSidebarTab(thirdGrouped, in: from, modifiers: .command)
+        groupStore.selectSidebarTab(thirdGrouped, in: from, modifiers: .command)
+        precondition(from.selectedSidebarTabs == [firstGrouped, secondGrouped])
+        groupStore.moveSidebarTabs(from.selectedSidebarTabs, from: from)
+        let to = groupStore.owner(of: secondGrouped)!
+        precondition(to !== from && Set(to.ids) == [firstGrouped, secondGrouped] && from.ids == [thirdGrouped])
+        precondition(groupStore.tabs[secondGrouped] === original)
+        groupStore.close(secondGrouped)
+        let item = groupStore.archivedTabs.last!
+        precondition(item.recoveryID == groupStore.closedTabs.last?.id)
+        groupStore.restoreArchivedTab(item.id, in: to)
+        precondition(groupStore.archivedTabs.isEmpty && groupStore.closedTabs.isEmpty && to.ids.count == 2)
+        print("PASS: additive and range selection, batch moves preserve identity, Archive and reopen share recovery")
         let extensionStore = BrowserStore(preferences: Preferences())
         let legacyExtension = try! JSONDecoder().decode(ImportedExtension.self, from: Data("{\"id\":\"legacy\",\"name\":\"Legacy\",\"version\":\"1\"}".utf8))
         extensionStore.extensions = [legacyExtension, ImportedExtension(id: "disabled", name: "Disabled", version: "1", enabled: false, pinnedToAddressBar: true)]

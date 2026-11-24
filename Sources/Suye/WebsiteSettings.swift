@@ -1,5 +1,17 @@
 import SwiftUI
 
+extension Preferences {
+    func websitePolicy(_ kind: WebsitePermission, origin: String? = nil) -> Binding<String> {
+        Binding(get: {
+            if let origin { return self.values.websites.rules[origin]?[kind.rawValue] ?? "default" }
+            return self.values.websites.policy(kind)
+        }, set: { policy in
+            if let origin { PBEngine.setWebsitePermission(kind.rawValue, origin: origin, policy: policy) }
+            self.values.websites.setPolicy(policy, kind: kind, origin: origin)
+        })
+    }
+}
+
 struct WebsiteSettings: View {
     @ObservedObject var store: BrowserStore
     @ObservedObject var preferences: Preferences
@@ -21,7 +33,7 @@ struct WebsiteSettings: View {
         SettingsSectionHeading(title: "网站权限", symbol: "hand.raised", detail: "权限更改后可重新加载网页。系统权限由 macOS 管理。")
         ForEach(WebsitePermission.allCases) { kind in
             SettingsControlRow(title: kind.title) {
-                Picker(tr(kind.title), selection: policy(kind)) {
+                Picker(tr(kind.title), selection: preferences.websitePolicy(kind)) {
                     if kind == .popups { Text(tr("允许")).tag("allow") }
                     else { Text(tr("先询问")).tag("ask") }
                     Text(tr("阻止")).tag("block")
@@ -58,7 +70,7 @@ struct WebsiteSettings: View {
             Text(origin).font(.system(size: 12, design: .monospaced)).textSelection(.enabled).padding(.vertical, 6)
             ForEach(WebsitePermission.allCases) { kind in
                 SettingsControlRow(title: kind.title) {
-                    Picker(tr(kind.title), selection: policy(kind, origin: origin)) {
+                    Picker(tr(kind.title), selection: preferences.websitePolicy(kind, origin: origin)) {
                         Text(tr("使用默认设置")).tag("default")
                         Text(tr("允许")).tag("allow")
                         Text(tr("阻止")).tag("block")
@@ -90,15 +102,6 @@ struct WebsiteSettings: View {
         }
     }
 
-    private func policy(_ kind: WebsitePermission, origin: String? = nil) -> Binding<String> {
-        Binding(get: {
-            if let origin { return preferences.values.websites.rules[origin]?[kind.rawValue] ?? "default" }
-            return preferences.values.websites.policy(kind)
-        }, set: { policy in
-            if let origin { PBEngine.setWebsitePermission(kind.rawValue, origin: origin, policy: policy) }
-            preferences.values.websites.setPolicy(policy, kind: kind, origin: origin)
-        })
-    }
     private func clear(_ origin: String) {
         busy = true; result = nil
         Task { @MainActor in
@@ -117,7 +120,7 @@ struct WebsiteLanguageSettings: View {
     private let candidates = [("zh-CN", "简体中文"), ("en-US", "English"), ("zh-TW", "繁體中文"), ("ja", "日本語"), ("ko", "한국어"), ("fr", "Français"), ("de", "Deutsch"), ("es", "Español")]
     private var languages: [String] { preferences.values.websites.resolvedLanguages }
     var body: some View {
-        SettingsSectionHeading(title: "网站语言", symbol: "globe", detail: "按顺序向网站提供语言偏好，下次加载网页时生效。")
+        SettingsSectionHeading(title: "网站语言", symbol: "globe", detail: "按顺序向网站提供语言偏好。为兼容跨域请求，发送的语言列表最多占 128 字节。")
         ForEach(Array(languages.enumerated()), id: \.element) { index, code in
             SettingsControlRow(title: Locale(identifier: preferences.values.language).localizedString(forLanguageCode: code) ?? code, detail: code) {
                 HStack(spacing: 8) {
@@ -135,14 +138,14 @@ struct WebsiteLanguageSettings: View {
             Menu {
                 ForEach(candidates, id: \.0) { code, title in
                     Button(title) { preferences.values.websites.languages = languages + [code] }
-                        .disabled(languages.contains { $0.caseInsensitiveCompare(code) == .orderedSame })
+                        .disabled(languages.contains { $0.caseInsensitiveCompare(code) == .orderedSame } || WebsitePreferences.acceptLanguageByteCount(languages + [code]) > 128)
                 }
             } label: {
                 Label(tr("添加网站语言"), systemImage: "plus")
-            }.fixedSize().disabled(languages.count >= 10)
+            }.fixedSize()
             Spacer()
             SettingsIconButton("arrow.counterclockwise", title: "使用系统语言顺序") {
-                preferences.values.websites.languages = WebsitePreferences().resolvedLanguages
+                preferences.values.websites.languages = []
             }
         }.padding(.vertical, 8)
         if let error = preferences.websiteError { Text(error).font(.caption).foregroundStyle(.red) }

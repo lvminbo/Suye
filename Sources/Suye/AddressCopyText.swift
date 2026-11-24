@@ -34,6 +34,14 @@ enum AddressCopyText {
         return String(text[..<queryStart]) + query + text[fragmentStart...]
     }
 
+    static func markdownLink(title: String, url: String) -> String {
+        let label = title.split(whereSeparator: \.isNewline).joined(separator: " ")
+            .replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "[", with: "\\[")
+            .replacingOccurrences(of: "]", with: "\\]")
+        let address = url.replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
+        return "[" + label + "](" + address + ")"
+    }
+
     static func value(_ text: String, selection: NSRange) -> String {
         let units = text.utf16
         guard selection.location >= 0, selection.length > 0,

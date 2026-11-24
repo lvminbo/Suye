@@ -5,6 +5,7 @@ import SwiftUI
 enum SuyeMain {
     @MainActor
     static func main() {
+        if CommandLine.arguments.dropFirst().first == NoteDiagrams.workerArgument { NoteDiagrams.runWorker(); return }
         let profile: (directory: URL, keychainAccount: String?)
         do {
             profile = try LocalFiles.chromiumProfile(in: LocalFiles.directory)
@@ -65,6 +66,19 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     func prepare() {
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .mouseMoved, .leftMouseDown, .leftMouseDragged]) { [weak self] event in
             guard let self else { return event }
+            if let window = self.browserWindow {
+                if event.type == .leftMouseDown {
+                    window.undoPreviewCloseID = nil
+                    self.activeStore.finishTabCycle(activate: false)
+                }
+                if event.type == .keyDown, !event.isARepeat {
+                    let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                    if !window.notesVisible, modifiers == .command, event.charactersIgnoringModifiers == "z",
+                       NSApp.keyWindow?.attachedSheet == nil, !(NSApp.keyWindow?.firstResponder is NSTextView),
+                       self.activeStore.undoPreviewClose(in: window) { return nil }
+                    window.undoPreviewCloseID = nil
+                }
+            }
             if [.mouseMoved, .leftMouseDown, .leftMouseDragged].contains(event.type) {
                 let screenPoint = event.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
                 for controller in self.controllers.values {
@@ -85,24 +99,32 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                     if Bundle.main.bundleIdentifier?.hasSuffix(".qa") == true, !state.sidebarPointerKnown || state.sidebarHovered != inside {
                         try? LocalFiles.write(["point": NSStringFromPoint(point), "region": NSStringFromRect(region), "inside": inside.description], name: "SidebarPointer.json")
                     }
-                    state.updateSidebarPointer(inside: inside, isDragging: event.type == .leftMouseDragged)
+                    state.updateSidebarPointer(inside: inside)
                 }
                 return event
             }
             if event.type == .flagsChanged {
                 if !event.modifierFlags.contains(.control) { self.store.finishTabCycle(); self.privateStore?.finishTabCycle() }
+            } else if event.keyCode == 53, let window = self.browserWindow, window.cycleCandidate != nil {
+                self.activeStore.finishTabCycle(activate: false)
+                return nil
             } else if event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
-                      let window = self.browserWindow, !window.showCommand, let preview = window.preview {
+                      let window = self.browserWindow, !window.notesVisible, !window.showCommand, let preview = window.preview {
                 if !event.isARepeat { self.activeStore.close(preview.id) }
                 return nil
             } else if event.keyCode == 48, event.modifierFlags.contains(.control),
                       event.modifierFlags.intersection([.command, .option]).isEmpty,
                       let window = self.browserWindow, window.library == nil {
-                self.activeStore.cycleRecentTab(in: window, backwards: event.modifierFlags.contains(.shift))
+                if window.notesVisible { window.notesSession.step(backwards: event.modifierFlags.contains(.shift)) }
+                else { self.activeStore.cycleRecentTab(in: window, backwards: event.modifierFlags.contains(.shift)) }
                 return nil
             }
             if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
                let digit = Int(event.charactersIgnoringModifiers ?? ""), (1...9).contains(digit), let window = self.browserWindow {
+                if window.notesVisible {
+                    window.notesSession.select(index: digit == 9 ? window.notesSession.open.count - 1 : digit - 1)
+                    return nil
+                }
                 let ids = window.ids
                 if !ids.isEmpty { self.activeStore.selectTab(ids[digit == 9 ? ids.count - 1 : min(digit - 1, ids.count - 1)]) }
                 return nil
@@ -110,6 +132,8 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             return event
         }
         store.activateWindow = { [weak self] id in self?.controllers[id]?.window?.makeKeyAndOrderFront(nil) }
+        store.minimizeWindow = { [weak self] id in self?.controllers[id]?.window?.miniaturize(nil) }
+        store.requestWindowClose = { [weak self] id in self?.controllers[id]?.window?.performClose(nil) }
         store.pageCloseConfirmationWindow = { [weak self] id in self?.controllers[id]?.window }
         store.createWindow = { [weak self] state in
             if let self, self.onboardingController == nil { self.showBrowser(state, store: self.store) }
@@ -117,6 +141,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         store.closeWindow = { [weak self] id in self?.controllers.removeValue(forKey: id)?.window?.close() }
         store.showSettings = { [weak self] in self?.openSettings() }
         store.showTabSettings = { [weak self] in self?.openSettings(section: "标签") }
+        store.showNotesSettings = { [weak self] in self?.openSettings(section: "笔记") }
         store.showBookmarkManager = { [weak self] in self?.openBookmarkManager() }
         store.showBookmarkEditor = { [weak self] title, url in self?.openBookmarkEditor(title: title, url: url) }
         store.showAppearanceSettings = { [weak self] in self?.openSettings(section: "外观") }
@@ -245,6 +270,8 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             if let session, session.windows.isEmpty, self.privateStore === session { self.privateStore = nil }
         }
         session.activateWindow = store.activateWindow
+        session.minimizeWindow = store.minimizeWindow
+        session.requestWindowClose = store.requestWindowClose
         session.pageCloseConfirmationWindow = store.pageCloseConfirmationWindow
         session.showSettings = store.showSettings
         session.showTabSettings = store.showTabSettings
@@ -402,13 +429,23 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 else if NSApp.keyWindow === self.settingsWindow { self.settingsWindow?.performClose(nil) }
                 else if NSApp.keyWindow === self.bookmarkManagerWindow { self.bookmarkManagerWindow?.performClose(nil) }
                 else if NSApp.keyWindow === self.bookmarkEditorWindow { self.bookmarkEditorWindow?.performClose(nil) }
-                else if let id = self.activeWindow?.active { self.activeStore.closeFromInteraction(id) }
+                else if let window = self.activeWindow, window.notesVisible {
+                    if let note = window.notesSession.active { window.notesSession.close(note) }
+                    else { self.activeStore.setNotesVisible(false, in: window) }
+                }
+                else if let preview = self.browserWindow?.preview { self.activeStore.close(preview.id) }
+                else if let window = self.activeWindow {
+                    let selected = window.selectedSidebarTabs.intersection(self.activeStore.ordinaryTabIDs(in: window))
+                    if selected.count > 1 { self.activeStore.clearTabs(in: window, matching: selected) }
+                    else if let id = window.active { self.activeStore.closeFromInteraction(id) }
+                }
             },
             ActionMenuItem(tr("关闭窗口"), key: "w", modifiers: [.command, .shift]) {
                 if PBEngine.handleExtensionCommand("IDC_CLOSE_WINDOW") { return }
                 NSApp.keyWindow?.performClose(nil)
             }, .separator(),
             commandItem(.restoreClosed, key: "t", modifiers: [.command, .shift]),
+            commandItem(.promotePreview, key: "o"),
             commandItem(.printPage, key: "p"), .separator(),
             commandItem(.toggleFavorite, key: KeyboardAction.toggleFavorite.key),
             ActionMenuItem(tr(KeyboardAction.addBookmark.title)) { [weak self] in
@@ -417,8 +454,8 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 self.activeStore.addBookmarkForCurrentPage(in: window)
             }
         ])
-        menu(tr("编辑"), into: main, items: [NSMenuItem(title: tr("撤销"), action: Selector(("undo:")), keyEquivalent: "z"), NSMenuItem(title: tr("剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"), NSMenuItem(title: tr("复制"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"), NSMenuItem(title: tr("粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"), NSMenuItem(title: tr("全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"), .separator(), commandItem(.copyURL, key: "c", modifiers: [.command, .shift])])
-        main.items.last?.submenu?.addItem(commandItem(.copyCleanURL))
+        menu(tr("编辑"), into: main, items: [NSMenuItem(title: tr("撤销"), action: Selector(("undo:")), keyEquivalent: "z"), NSMenuItem(title: tr("剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"), NSMenuItem(title: tr("复制"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"), NSMenuItem(title: tr("粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"), NSMenuItem(title: tr("全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"), .separator(), commandItem(.copyCleanURL, key: "c", modifiers: [.command, .shift])])
+        main.items.last?.submenu?.addItem(commandItem(.copyURL))
         main.items.last?.submenu?.addItem(commandItem(.copySplitLinks))
         menu(tr("查找"), into: main, items: [
             commandItem(.find, key: "f"),
@@ -439,13 +476,17 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, let window = self.activeWindow else { return }; self.activeStore.openAddress(in: window)
             },
             ActionMenuItem(tr("显示或隐藏侧栏"), key: "s") { [weak self] in guard let self, let window = self.activeWindow else { return }; self.activeStore.performCommand(.toggleSidebar, in: window) },
-            ActionMenuItem(tr("刷新"), key: "r") { [weak self] in if PBEngine.handleExtensionCommand("IDC_RELOAD") { return }; if let self, let id = self.activeWindow?.active { self.activeStore.tabs[id]?.web?.reload() } }, .separator(),
+            ActionMenuItem(tr("刷新"), key: "r") { [weak self] in
+                if PBEngine.handleExtensionCommand("IDC_RELOAD") { return }
+                if let self, let window = self.activeWindow { self.activeStore.focusedTab(in: window)?.web?.reload() }
+            }, .separator(),
             commandItem(.zoomIn, key: "+"), commandItem(.zoomOut, key: "-"), commandItem(.resetZoom, key: "0"),
             commandItem(.mute), commandItem(.pin), commandItem(.resetPinned), .separator(),
             commandItem(.deduplicateTabs), commandItem(.restoreDeduplicated),
             commandItem(.clearTabs), commandItem(.restoreCleared), .separator(),
             commandItem(.history, key: "h", modifiers: [.command, .shift]),
             commandItem(.archive),
+            commandItem(.notes),
             commandItem(.fillPassword),
             commandItem(.bookmarks, key: "b", modifiers: [.command, .option]),
             commandItem(.downloads, key: "j", modifiers: [.command, .shift]),
@@ -531,6 +572,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func windowDidFailToExitFullScreen(_ window: NSWindow) { state.isFullScreen = true }
     func windowDidMove(_ notification: Notification) { rememberFrame() }
     func windowDidResize(_ notification: Notification) { rememberFrame() }
+    func windowDidResignKey(_ notification: Notification) { state.cycleIDs = [] }
     func windowWillClose(_ notification: Notification) {
         didClose?()
         if store.windows.contains(where: { $0 === state }) {

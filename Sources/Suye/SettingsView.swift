@@ -116,6 +116,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var settingsContent: some View {
         switch selection {
+        case "笔记": NotesSettingsPage(library: store.notes)
         case "通用":
             SettingsControlRow(title: "启动时", symbol: "arrow.clockwise") {
                 Picker(tr("启动时"), selection: $preferences.values.restoreSession) {
@@ -386,7 +387,7 @@ struct SettingsView: View {
         case "搜索引擎":
             row("默认搜索引擎") { Picker("", selection: $preferences.values.searchEngine) { ForEach(["Google", "Bing", "百度", "DuckDuckGo"], id: \.self) { Text($0).tag($0) }; ForEach(preferences.values.browsing.engines) { Text($0.name).tag($0.id.uuidString) } }.labelsHidden().frame(width: 165) }
             SearchProvidersSettings(preferences: preferences)
-            note("仅在确认搜索后向所选搜索引擎发送查询；不发送在线输入建议。")
+            option(.searchEngineSuggestions, "搜索引擎候选", "本地结果不足五项时，将输入的搜索词发送给内置搜索引擎获取候选。无痕窗口关闭此功能。")
         case "搜索来源":
             option(.suggestTabs, "地址栏搜索已打开的标签")
             option(.suggestBookmarks, "地址栏搜索书签")

@@ -2,6 +2,387 @@
   "sourceLanguage": "zh-Hans",
   "version": "1.0",
   "strings": {
+    "选择要分屏的网页": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Choose a Page for Split View" } } }
+    },
+    "打开为分屏": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open in Split View" } } }
+    },
+    "最近标签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Recent Tabs" } } }
+    },
+    "最小化窗口": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Minimize Window" } } }
+    },
+    "当前网站权限": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Current Site Permissions" } } }
+    },
+    "标签页导航历史": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Tab Navigation History" } } }
+    },
+    "没有导航历史": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No navigation history" } } }
+    },
+    "复制所选标签链接": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Selected Tab Links" } } }
+    },
+    "移动所选标签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Move Selected Tabs" } } }
+    },
+    "空白窗口": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Blank Window" } } }
+    },
+    "关闭所选标签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Close Selected Tabs" } } }
+    },
+    "归档所选标签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Archive Selected Tabs" } } }
+    },
+    "输入 Markdown…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Enter Markdown…" } } }
+    },
+    "%lld 列": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "%lld columns" } } }
+    },
+    "%lld 行": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "%lld rows" } } }
+    },
+    "PlantUML 图表仅使用本地源码": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "PlantUML diagrams use local source only" } } }
+    },
+    "一级标题": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Heading 1" } } }
+    },
+    "二级标题": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Heading 2" } } }
+    },
+    "代码块": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Code block" } } }
+    },
+    "代码语言": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Code language" } } }
+    },
+    "使用 Suye 笔记文件夹": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Use the Suye notes folder" } } }
+    },
+    "保存副本": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Save a copy" } } }
+    },
+    "关闭提示": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Dismiss notice" } } }
+    },
+    "关闭笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Close note" } } }
+    },
+    "分隔线": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Divider" } } }
+    },
+    "列 %lld": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Column %lld" } } }
+    },
+    "图片": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Image" } } }
+    },
+    "图表源码过长": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The diagram source is too long" } } }
+    },
+    "在 Finder 中显示": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Show in Finder" } } }
+    },
+    "复制源码": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy source" } } }
+    },
+    "宽": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Wide" } } }
+    },
+    "导入笔记目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Import notes folder" } } }
+    },
+    "导入笔记目录…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Import Notes Folder…" } } }
+    },
+    "将笔记移到废纸篓？": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Move this note to the Trash?" } } }
+    },
+    "已导入 %lld 篇笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Imported %lld notes" } } }
+    },
+    "已恢复": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Recovered" } } }
+    },
+    "引用": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Quote" } } }
+    },
+    "待办": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "To-do" } } }
+    },
+    "恢复的笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Recovered Notes" } } }
+    },
+    "所选目录中没有 Markdown 笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The selected folder contains no Markdown notes" } } }
+    },
+    "打开完整设置…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Full Settings…" } } }
+    },
+    "打开本地文件夹": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open local folder" } } }
+    },
+    "打开本地文件夹…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Local Folder…" } } }
+    },
+    "打开笔记时展开路径": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Reveal the path when opening a note" } } }
+    },
+    "插入": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Insert" } } }
+    },
+    "插入内容": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Insert content" } } }
+    },
+    "插入当前网页": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Insert current webpage" } } }
+    },
+    "插入菜单触发键": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Insert menu trigger" } } }
+    },
+    "插入表格": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Insert table" } } }
+    },
+    "搜索笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Search notes" } } }
+    },
+    "文件名": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Filename" } } }
+    },
+    "文件夹优先": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Folders first" } } }
+    },
+    "文件夹还没有笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This folder has no notes yet" } } }
+    },
+    "文件已在 Suye 外修改": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This file was changed outside Suye" } } }
+    },
+    "文内目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Document outline" } } }
+    },
+    "新建笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "New note" } } }
+    },
+    "无法打开笔记目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn’t open the notes folder" } } }
+    },
+    "无法渲染 PlantUML": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn’t render the PlantUML diagram" } } }
+    },
+    "显示 Markdown 扩展名": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Show Markdown extensions" } } }
+    },
+    "显示密度": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Display density" } } }
+    },
+    "暂无标题": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No headings yet" } } }
+    },
+    "最近修改": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Last modified" } } }
+    },
+    "未命名笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Untitled Note" } } }
+    },
+    "标准": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Standard" } } }
+    },
+    "标记待办为已完成": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Mark task complete" } } }
+    },
+    "标记待办为未完成": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Mark task incomplete" } } }
+    },
+    "正在导入笔记，请稍候": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Importing notes…" } } }
+    },
+    "正文字号": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Text size" } } }
+    },
+    "正文宽度": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Text width" } } }
+    },
+    "没有匹配的笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No matching notes" } } }
+    },
+    "添加列": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add column" } } }
+    },
+    "添加段落": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add paragraph" } } }
+    },
+    "添加行": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add row" } } }
+    },
+    "目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Outline" } } }
+    },
+    "移到废纸篓": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Move to Trash" } } }
+    },
+    "移除末列": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Remove last column" } } }
+    },
+    "移除末行": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Remove last row" } } }
+    },
+    "窄": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Narrow" } } }
+    },
+    "笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Notes" } } }
+    },
+    "笔记尚未保存": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The note hasn’t been saved" } } }
+    },
+    "笔记排序": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sort notes" } } }
+    },
+    "笔记文件夹": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Notes folder" } } }
+    },
+    "笔记显示与编辑": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Notes appearance and editing" } } }
+    },
+    "笔记设置": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Notes settings" } } }
+    },
+    "第 %lld 行，第 %lld 列": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Row %lld, column %lld" } } }
+    },
+    "紧凑": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Compact" } } }
+    },
+    "纯文本": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Plain text" } } }
+    },
+    "编辑 Markdown 段落": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Edit Markdown paragraph" } } }
+    },
+    "编辑 Markdown 源码": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Edit Markdown source" } } }
+    },
+    "编辑器": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Editor" } } }
+    },
+    "编辑源码": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Edit source" } } }
+    },
+    "编辑空行": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Edit blank line" } } }
+    },
+    "舒适": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Comfortable" } } }
+    },
+    "草稿已保存到恢复的笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Draft saved in Recovered Notes" } } }
+    },
+    "表格": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Table" } } }
+    },
+    "表格操作": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Table actions" } } }
+    },
+    "请选择当前笔记目录之外的来源": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Choose a source that doesn’t contain the current notes folder" } } }
+    },
+    "读取磁盘上的文件？": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Reload the file from disk?" } } }
+    },
+    "输入代码…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Enter code…" } } }
+    },
+    "这篇笔记不是有效的 UTF-8 文本": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This note isn’t valid UTF-8 text" } } }
+    },
+    "选择一篇笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Select a note" } } }
+    },
+    "重命名笔记": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Rename note" } } }
+    },
+    "重新读取": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Reload" } } }
+    },
+    "重新读取笔记目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Refresh notes folder" } } }
+    },
+    "链接": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Link" } } }
+    },
+    "项目列表": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Bulleted list" } } }
+    },
+    "浏览": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Browse" } } }
+    },
+    "预览尺寸随网页区域调整": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Fit preview to webpage area" } } }
+    },
+    "侧栏已保持打开": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sidebar kept open" } } }
+    },
+    "便利贴": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sticky Notes" } } }
+    },
+    "搜索便利贴": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Search notes" } } }
+    },
+    "新建便利贴": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "New note" } } }
+    },
+    "便利贴正文": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Note text" } } }
+    },
+    "删除这张便利贴？": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Delete this note?" } } }
+    },
+    "无法保存便利贴": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn’t save the note" } } }
+    },
+    "无标题": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Untitled" } } }
+    },
+    "预选颜色": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Color presets" } } }
+    },
+    "淡紫": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Lilac" } } }
+    },
+    "浅青": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Pale Teal" } } }
+    },
+    "暖沙": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Warm Sand" } } }
+    },
+    "深蓝": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Deep Blue" } } }
+    },
+    "搜索引擎候选": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Search engine suggestions" } } }
+    },
+    "本地结果不足五项时，将输入的搜索词发送给内置搜索引擎获取候选。无痕窗口关闭此功能。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "When fewer than five local results are available, send typed search terms to the built-in engine for suggestions. Suggestions are off in private windows." } } }
+    },
+    "按顺序向网站提供语言偏好。为兼容跨域请求，发送的语言列表最多占 128 字节。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Offer websites your languages in priority order. For cross-origin compatibility, the language header uses at most 128 bytes." } } }
+    },
+    "找不到可打开链接的飞书客户端": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn’t find a Feishu or Lark app that can open this link" } } }
+    },
+    "打开飞书客户端？": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Feishu or Lark?" } } }
+    },
+    "%@ 请求在飞书客户端中打开链接。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "%@ wants to open a link in Feishu or Lark." } } }
+    },
     "导入浏览器资料…": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Import Browser Data…" } } }
     },
@@ -293,8 +674,8 @@
     "按站点指定打开方式": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Links by Site" } } }
     },
-    "规则匹配域名及其子域。域名更具体的规则优先。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Rules match domains and their subdomains. More specific domains take priority." } } }
+    "来自其他应用和链接预览的链接均可匹配域名及其子域。更具体的规则优先。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Links from other apps and link previews can match a domain or subdomain. More specific rules take priority." } } }
     },
     "域名": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Domain" } } }

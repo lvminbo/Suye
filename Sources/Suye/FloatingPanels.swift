@@ -8,17 +8,7 @@ struct FloatingPanelPalette {
 
     init(style: FloatingPanelStyle, systemScheme: ColorScheme, neutral: Bool = false, themeColor: ThemeRGB? = nil, opaque: Bool = false) {
         let background = style.safeBackground
-        let prefersDark = background == .dark || (background == .system && systemScheme == .dark)
-        let base = neutral ? ThemeRGB(gray: prefersDark ? 0.15 : 0.98)
-            : prefersDark ? ThemeRGB(0.13, 0.14, 0.18) : ThemeRGB(0.98, 0.975, 0.995)
-        let panel: ThemeRGB
-        if background == .custom {
-            panel = ThemeRGB(hex: style.safeColor) ?? base
-        } else if background == .system, let themeColor {
-            panel = base.mixed(with: themeColor, amount: 0.16)
-        } else {
-            panel = base
-        }
+        let panel = floatingPanelBackground(style: style, systemDark: systemScheme == .dark, neutral: neutral)
         let panelSurface = FloatingThemeSurface(color: panel, requestedOpacity: opaque ? 1 : style.safeOpacity)
         let tint = background == .custom ? panel : themeColor ?? panel
         let themedSelection = panel.mixed(with: tint, amount: 0.46)
@@ -37,37 +27,98 @@ struct LinkPreviewPanel: View {
     @ObservedObject var tab: BrowserTab
     @ObservedObject var store: BrowserStore
     @ObservedObject var window: BrowserWindowState
+    let webpageInsets: EdgeInsets
+    var showsOrigin = false
     var themeColor: ThemeRGB? = nil
     @EnvironmentObject private var preferences: Preferences
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var dragOffset: CGFloat = 0
     private var style: FloatingPanelStyle { preferences.values.resolvedPreviewPanelStyle }
+
     var body: some View {
         let palette = FloatingPanelPalette(style: style, systemScheme: scheme, themeColor: themeColor, opaque: reduceTransparency)
         GeometryReader { geometry in
-            let rect = style.frame(in: geometry.size)
+            let webpage = CGRect(x: webpageInsets.leading, y: webpageInsets.top,
+                                 width: max(0, geometry.size.width - webpageInsets.leading - webpageInsets.trailing),
+                                 height: max(0, geometry.size.height - webpageInsets.top - webpageInsets.bottom))
+            let originRoom: CGFloat = showsOrigin ? 18 : 0
+            let area = CGRect(x: webpageInsets.trailing, y: webpage.minY + originRoom,
+                              width: max(0, geometry.size.width - 2 * webpageInsets.trailing),
+                              height: max(0, webpage.height - originRoom))
+            let rect = style.previewFrame(in: area)
+            let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+            let offset = reduceMotion ? 0 : dragOffset
+
             ZStack(alignment: .topLeading) {
-                Color.black.opacity(style.safeDimming).contentShape(Rectangle()).onTapGesture { store.close(tab.id) }
-                VStack(spacing: 0) {
-                    HStack {
-                        Text(tab.domain).font(.system(size: 12)).foregroundStyle(palette.surface.text.secondary.color).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Button(tr("转为标签")) { store.promotePreview(window) }
-                        Button(tr("在右侧分屏打开")) { store.splitPreview(window) }.disabled((window.currentLayout?.ids.count ?? 4) >= 4)
-                        iconButton("xmark", "关闭预览") { store.close(tab.id) }
-                    }.padding(12)
-                    Rectangle().fill(.primary.opacity(0.08)).frame(height: TabDropGeometry.stackedDividerHeight)
-                        .overlay { PageLoadingIndicator(isLoading: tab.loading && tab.failure == nil) }
-                    WebPage(tab: tab, windowID: window.id, revision: window.presentationRevision)
-                        .overlay(alignment: .topTrailing) { if tab.showFind { PageFindBar(tab: tab).id(tab.findFocusRequest).padding(10) } }
-                }.frame(width: rect.width, height: rect.height)
-                    .foregroundStyle(palette.foreground).background { palette.background }
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(palette.foreground.opacity(0.10)))
-                    .shadow(color: .black.opacity(0.22), radius: 24, y: 10)
-                    .environment(\.colorScheme, palette.surface.text.scheme)
-                    .position(x: rect.midX, y: rect.midY)
+                Color.black.opacity(style.safeDimming * (1 - min(0.8, offset / 240)))
+                    .frame(width: webpage.width, height: webpage.height)
+                    .contentShape(Rectangle())
+                    .onTapGesture { store.close(tab.id) }
+                    .gesture(dismissDrag)
+                    .accessibilityHidden(true)
+                    .offset(x: webpage.minX, y: webpage.minY)
+
+                if showsOrigin {
+                    Text(tab.domain).font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .padding(.horizontal, 9).frame(height: 18)
+                        .background(palette.color.opacity(palette.surface.opacity), in: Capsule())
+                        .help(tab.url)
+                        .offset(x: rect.minX, y: rect.minY - 22 + offset)
+                }
+
+                WebPage(tab: tab, windowID: window.id, revision: nil)
+                    .overlay(alignment: .top) {
+                        PageLoadingIndicator(isLoading: tab.loading && tab.failure == nil)
+                            .frame(height: TabDropGeometry.stackedDividerHeight)
+                            .allowsHitTesting(false)
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if tab.showFind { PageFindBar(tab: tab).id(tab.findFocusRequest).padding(10) }
+                    }
+                    .frame(width: rect.width, height: rect.height)
+                    .background { palette.background }
+                    .clipShape(shape)
+                    .overlay { shape.strokeBorder(palette.foreground.opacity(0.14)).allowsHitTesting(false) }
+                    .shadow(color: .black.opacity(0.22), radius: 18, y: 7)
+                    .offset(x: rect.minX, y: rect.minY + offset)
+                    .accessibilityIdentifier("link-preview")
+
+                VStack(spacing: 6) {
+                    action("xmark", title: "关闭预览", palette: palette) { store.close(tab.id) }
+                    action("arrow.up.left.and.arrow.down.right", title: "转为标签", palette: palette) { store.promotePreview(window) }
+                    action("rectangle.split.2x1", title: "在右侧分屏打开", palette: palette) { store.splitPreview(window) }
+                        .disabled((window.currentLayout?.ids.count ?? 4) >= 4)
+                }
+                .offset(x: rect.maxX + FloatingPanelStyle.previewActionGap, y: rect.minY + offset)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("link-preview-actions")
             }
+            .foregroundStyle(palette.foreground)
+            .environment(\.colorScheme, palette.surface.text.scheme)
         }
+    }
+
+    private var dismissDrag: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .updating($dragOffset) { value, offset, _ in
+                offset = max(0, value.translation.height)
+            }
+            .onEnded { value in
+                if value.translation.height >= 80, value.translation.height > abs(value.translation.width) {
+                    store.close(tab.id)
+                }
+            }
+    }
+
+    private func action(_ symbol: String, title: String, palette: FloatingPanelPalette, perform: @escaping () -> Void) -> some View {
+        let size = FloatingPanelStyle.previewActionSize
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        return iconButton(symbol, title, size: 13, width: size, height: size, weight: .medium, action: perform)
+            .background(palette.color.opacity(palette.surface.opacity), in: shape)
+            .overlay { shape.strokeBorder(palette.foreground.opacity(0.15)).allowsHitTesting(false) }
+            .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
     }
 }

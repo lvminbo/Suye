@@ -33,6 +33,7 @@ final class BrowserNativeWindow: NSWindow {
     }
 
     var allowsTopPageDrag = false
+    var showsSidebarWindowControls = true
     private var topDrag: TopDrag?
 
     override func sendEvent(_ event: NSEvent) {
@@ -111,7 +112,7 @@ struct WindowDragRegion: NSViewRepresentable {
 struct WindowControlsVisibility: NSViewRepresentable {
     var visible: Bool
     func makeNSView(context: Context) -> VisibilityView { VisibilityView(visible: visible) }
-    func updateNSView(_ view: VisibilityView, context: Context) { view.visible = visible; view.updateButtons() }
+    func updateNSView(_ view: VisibilityView, context: Context) { view.visible = visible; view.updateButtons(); view.scheduleUpdate() }
     final class VisibilityView: NSView {
         var visible: Bool
         private var observers: [NSObjectProtocol] = []
@@ -129,7 +130,11 @@ struct WindowControlsVisibility: NSViewRepresentable {
             updateButtons()
         }
         override func layout() { super.layout(); updateButtons() }
+        func scheduleUpdate() {
+            DispatchQueue.main.async { [weak self] in self?.updateButtons() }
+        }
         func updateButtons() {
+            (window as? BrowserNativeWindow)?.showsSidebarWindowControls = visible
             for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 guard let button = window?.standardWindowButton(type), button.isHidden == visible else { continue }
                 button.isHidden = !visible
@@ -172,6 +177,7 @@ struct WindowControlsAnchor: NSViewRepresentable {
                 let center = convert(NSPoint(x: 8 + CGFloat(index) * 20, y: bounds.midY), to: parent)
                 let origin = NSPoint(x: (center.x - button.frame.width / 2).rounded(), y: (center.y - button.frame.height / 2).rounded())
                 if button.frame.origin != origin { button.setFrameOrigin(origin) }
+                if button.isHidden, (window as? BrowserNativeWindow)?.showsSidebarWindowControls == true { button.isHidden = false }
             }
             if Bundle.main.bundleIdentifier?.hasSuffix(".qa") == true {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self, weak window] in

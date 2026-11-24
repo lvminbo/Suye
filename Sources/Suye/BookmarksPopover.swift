@@ -65,7 +65,7 @@ struct BookmarksPopover: View {
                                     .contextMenu { contextActions(row.node) }.id(row.id)
                             }
                         }.padding(.horizontal, 6).padding(.vertical, 3)
-                    }.frame(height: min(CGFloat(visibleRows.count) * 31 + 6, 334))
+                    }.frame(height: min(CGFloat(visibleRows.count) * 44 + 6, 434))
                         .onChange(of: selection) { _, id in if let id { proxy.scrollTo(id) } }
                 }
             }
@@ -80,7 +80,7 @@ struct BookmarksPopover: View {
                     Image(systemName: "arrow.up.right.square").frame(width: 28, height: 28).contentShape(Rectangle())
                 }.buttonStyle(ChromeIconButtonStyle()).help(tr("管理书签…")).accessibilityLabel(tr("管理书签…"))
             }.font(.system(size: 11)).foregroundStyle(.secondary).padding(6)
-        }.frame(width: 340).fixedSize(horizontal: false, vertical: true)
+        }.frame(width: 470).fixedSize(horizontal: false, vertical: true)
             .background(Color(nsColor: .windowBackgroundColor))
             .environment(\.locale, Locale(identifier: preferences.values.language))
             .onAppear { searchFocused = true; refresh() }
@@ -134,7 +134,7 @@ private struct BookmarkQuickRow: View {
                 .foregroundStyle(.tertiary).accessibilityHidden(true)
         } else if let detail {
             Text(detail).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                .frame(maxWidth: 132, alignment: .trailing).layoutPriority(1)
+                .frame(maxWidth: 155, alignment: .trailing)
         }
     }
     var body: some View {
@@ -143,10 +143,10 @@ private struct BookmarkQuickRow: View {
                 if node.isFolder {
                     Image(systemName: "folder").font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 15).accessibilityHidden(true)
                 } else { WebsiteIcon(url: node.url) }
-                Text(node.displayTitle).font(.system(size: 12)).lineLimit(1).truncationMode(.tail).foregroundStyle(.primary)
+                Text(node.displayTitle).font(.system(size: 13)).lineLimit(1).truncationMode(.tail).foregroundStyle(.primary)
                 Spacer(minLength: 6)
                 accessory
-            }.padding(.leading, 8 + CGFloat(depth) * 12).padding(.trailing, 10).frame(height: 30).contentShape(Rectangle())
+            }.padding(.leading, 8 + CGFloat(depth) * 12).padding(.trailing, 10).frame(height: 43).contentShape(Rectangle())
                 .background(selected || hovered ? Color.primary.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 6))
         }.buttonStyle(.plain).onHover { hovered = $0 }
             .help(([node.displayTitle, node.url ?? "", path].filter { !$0.isEmpty }).joined(separator: "\n"))

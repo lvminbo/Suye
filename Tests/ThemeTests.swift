@@ -56,13 +56,22 @@ enum ThemeTests {
         print("PASS: five harmony relationships, bounded pointer input, invalid colors, three-point cap and grayscale")
 
         try verifySidebarTransparency()
+        for neutral in [true, false] {
+            var explicit = FloatingPanelStyle.command
+            explicit.background = FloatingPanelBackground.dark.rawValue
+            precondition(floatingPanelBackground(style: .command, systemDark: true, neutral: neutral) ==
+                         floatingPanelBackground(style: explicit, systemDark: false, neutral: neutral))
+            explicit.background = FloatingPanelBackground.light.rawValue
+            precondition(floatingPanelBackground(style: .command, systemDark: false, neutral: neutral) ==
+                         floatingPanelBackground(style: explicit, systemDark: true, neutral: neutral))
+        }
         verifyThemeContrast()
     }
 
     private static func verifySidebarTransparency() throws {
         let defaults = PreferencesData().resolvedSidebarAppearance
-        precondition(defaults.colorHex == "91AFA6" && defaults.safeGrain == 0.04)
-        precondition(abs(defaults.backgroundTransparency - 0.45) < 0.000001)
+        precondition(defaults.colorHex == "9EAFCB" && defaults.safeGrain == 0.02)
+        precondition(abs(defaults.backgroundTransparency - 0.24) < 0.000001)
         let saved = try JSONDecoder().decode(SidebarAppearance.self, from: Data(#"{"colorHex":"8F9E91","opacity":0.72,"grain":0.08,"followPage":false}"#.utf8))
         var preferences = PreferencesData()
         preferences.sidebarAppearance = saved

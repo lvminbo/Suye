@@ -119,7 +119,6 @@ func openExtensions(_ store: BrowserStore, url: String) {
 }
 struct ExtensionPicker: View {
     @ObservedObject var store: BrowserStore
-    @ObservedObject var window: BrowserWindowState
     @EnvironmentObject private var preferences: Preferences
     var url: String
     var showBookmarks: () -> Void
@@ -127,6 +126,18 @@ struct ExtensionPicker: View {
     var dismiss: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if let origin = WebsiteOrigin.parse(url), !store.isPrivate {
+                Menu {
+                    ForEach(WebsitePermission.allCases) { kind in
+                        Picker(tr(kind.title), selection: preferences.websitePolicy(kind, origin: origin)) {
+                            Text(tr("使用默认设置")).tag("default")
+                            Text(tr("允许")).tag("allow")
+                            Text(tr("阻止")).tag("block")
+                        }.pickerStyle(.menu)
+                    }
+                } label: { Label(tr("当前网站权限"), systemImage: "hand.raised") }
+                .help(origin)
+            }
             if let showSiteAppearance {
                 Button(action: showSiteAppearance) {
                     Label(tr("站点外观…"), systemImage: "paintbrush").frame(maxWidth: .infinity, alignment: .leading)
@@ -166,10 +177,6 @@ struct ExtensionPicker: View {
             Text(tr("点按图钉，将扩展固定到网址栏。")).font(.system(size: 11)).foregroundStyle(.secondary)
             if store.extensionRestartNeeded { Text(tr("扩展配置已保存，重启后生效。")).font(.system(size: 11)).foregroundStyle(.secondary) }
             Divider()
-            Button(tr(window.active.map { store.isBookmarked($0) } == true ? "编辑书签…" : "添加书签…")) {
-                dismiss(); store.addBookmarkForCurrentPage(in: window)
-            }.disabled(store.focusedTab(in: window).map { $0.url == "about:blank" } ?? true)
-                .help(tr("保存到长期书签"))
             Button(tr("管理与迁移扩展…")) { dismiss(); store.showExtensionSettings?() }
         }.padding(16).frame(width: 320)
     }

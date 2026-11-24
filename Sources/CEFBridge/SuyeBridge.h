@@ -6,9 +6,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)page:(PBWebView *)page addressChanged:(NSString *)address;
 - (void)page:(PBWebView *)page loading:(BOOL)loading back:(BOOL)back forward:(BOOL)forward;
 - (void)page:(PBWebView *)page openURL:(NSString *)url preview:(BOOL)preview;
+- (BOOL)page:(PBWebView *)page canOpenLinkInSplit:(NSString *)url;
+- (void)page:(PBWebView *)page openLinkInSplit:(NSString *)url;
 - (BOOL)page:(PBWebView *)page routeResidentLink:(NSString *)url newContext:(BOOL)newContext background:(BOOL)background;
 - (void)pageCloseCancelled:(PBWebView *)page;
-- (void)page:(PBWebView *)page openURL:(NSString *)url background:(BOOL)background;
+- (BOOL)page:(PBWebView *)page adoptPopup:(PBWebView *)popup URL:(NSString *)url background:(BOOL)background
+    NS_SWIFT_NAME(page(_:adoptPopup:url:background:));
 - (void)pageClosed:(PBWebView *)page;
 - (void)pageFocused:(PBWebView *)page;
 - (void)page:(PBWebView *)page loadFailed:(NSString *)message;
@@ -58,6 +61,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)downloadURL:(NSString *)url;
 - (void)goBack;
 - (void)goForward;
+- (void)navigationHistory:(void (^)(NSArray<NSString *> *titles, NSInteger currentIndex))completion;
+- (void)goToHistoryOffset:(int)offset;
 - (void)reload;
 - (void)stop;
 - (void)closePage;

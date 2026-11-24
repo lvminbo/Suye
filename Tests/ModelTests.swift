@@ -77,6 +77,13 @@ enum ModelTests {
         precondition(!OnboardingPolicy.shouldPresent(completed: finished.onboardingCompleted, existingProfile: true), "Completed or skipped onboarding must stay dismissed after restart")
         precondition(GestureLesson.split.accepts(CGPoint(x: 312, y: 190)))
         precondition(!GestureLesson.split.accepts(CGPoint(x: 210, y: 190)), "The practice must not teach dropping in the page center")
+        let pane = CGRect(x: 0, y: 0, width: 640, height: 480)
+        precondition(TabDropGeometry.pageSplitEdge(at: CGPoint(x: 320, y: 240), in: pane, allowCenter: true) == .right)
+        precondition(TabDropGeometry.pageSplitEdge(at: CGPoint(x: 320, y: 240), in: pane, allowCenter: false) == nil)
+        let row = CGRect(x: 0, y: 0, width: 200, height: 30)
+        precondition(TabDropGeometry.sidebarSplitEdge(at: CGPoint(x: 180, y: 15), in: row) == .right)
+        precondition(TabDropGeometry.sidebarSplitEdge(at: CGPoint(x: 20, y: 15), in: row) == .left)
+        precondition(TabDropGeometry.sidebarSplitEdge(at: CGPoint(x: 100, y: 15), in: row) == nil)
         precondition(GestureLesson.detach.accepts(CGPoint(x: 430, y: 190)))
         precondition(!GestureLesson.detach.accepts(CGPoint(x: 310, y: 190)), "Tearing out requires leaving the illustrated window")
         precondition(GestureLesson.merge.accepts(CGPoint(x: 65, y: 190)) && GestureLesson.merge.accepts(CGPoint(x: 312, y: 190)), "Both sidebar and page-edge merge paths should be available")
@@ -226,6 +233,32 @@ enum ModelTests {
                 precondition(rect.minX >= 0 && rect.minY >= 0 && rect.maxX <= viewport.width && rect.maxY <= viewport.height)
             }
         }
+        let previewViewport = CGRect(x: 6, y: 6, width: 1148, height: 768)
+        let previewFrame = FloatingPanelStyle.preview.previewFrame(in: previewViewport)
+        precondition(previewFrame.size == CGSize(width: 952, height: 652))
+        precondition(previewFrame.midX == previewViewport.midX && previewFrame.midY == previewViewport.midY)
+        let narrowArea = CGRect(x: 6, y: 6, width: 808, height: 538)
+        let narrowPreview = FloatingPanelStyle.preview.previewFrame(in: narrowArea)
+        precondition(narrowPreview.size == CGSize(width: 670, height: 457))
+        precondition(narrowPreview.maxX + FloatingPanelStyle.previewActionGap + FloatingPanelStyle.previewActionSize <= narrowArea.maxX)
+        let legacyPreview = try JSONDecoder().decode(FloatingPanelStyle.self, from: Data(#"{"width":900,"height":640,"dimming":0.3}"#.utf8))
+        precondition(legacyPreview.usesAutomaticPreviewSize && legacyPreview.safeDimming == 0.3)
+        var fixedPreview = legacyPreview
+        fixedPreview.automaticPreviewSize = false
+        fixedPreview.position = "trailing"
+        let wideArea = CGRect(x: 252, y: 6, width: 1300, height: 850)
+        let fixedFrame = fixedPreview.previewFrame(in: wideArea)
+        precondition(fixedFrame.size == CGSize(width: 900, height: 640))
+        precondition(fixedFrame.maxX + FloatingPanelStyle.previewActionGap + FloatingPanelStyle.previewActionSize < wideArea.maxX)
+        let migratedPreview = try JSONDecoder().decode(FloatingPanelStyle.self, from: JSONEncoder().encode(fixedPreview))
+        precondition(!migratedPreview.usesAutomaticPreviewSize)
+        var previewOptions = BrowsingOptions()
+        precondition(previewOptions.previewModifier == "shift")
+        previewOptions.choices["previewModifier"] = "alt"
+        precondition(previewOptions.previewModifier == "alt")
+        precondition(ExternalLinkRule.isMeetingLink(URL(string: "https://vc.feishu.cn/j/1234")!))
+        precondition(!ExternalLinkRule.isMeetingLink(URL(string: "https://vc.feishu.cn/help")!))
+        print("PASS: preview sizing, actions, shortcut preference and meeting link matching")
         let trailing = refined.resolvedCommandPanelStyle.frame(in: CGSize(width: 1160, height: 780))
         precondition(trailing.width == 720 && trailing.height == 360 && trailing.maxX == 1144)
         for position in FloatingPanelPosition.allCases {
@@ -244,7 +277,8 @@ enum ModelTests {
         let invalidPanel = FloatingPanelStyle(width: .nan, height: -5, position: "unknown", background: "unknown", colorHex: "bad", opacity: .infinity, dimming: 2)
         precondition(invalidPanel.safeWidth == 560 && invalidPanel.safeHeight == 220 && invalidPanel.safeOpacity == 0.98 && invalidPanel.safeDimming == 0.5)
         precondition(invalidPanel.safeBackground == .system && invalidPanel.safePosition == .center && invalidPanel.safeColor == "E9E3F7")
-        precondition(KeyboardAction.conflict(.init(key: "c", modifiers: 5), for: "新标签页", overrides: [:]) == "复制网址")
+        precondition(KeyboardAction.conflict(.init(key: "c", modifiers: 5), for: "新标签页", overrides: [:]) == "复制净化链接")
+        precondition(KeyboardAction.all.first { $0.title == "复制净化链接" }?.id == "复制网址", "Existing shortcut overrides migrate to the cleaning action")
         precondition(!upgraded.browsing.enabled(.floatingSidebarButton) && upgraded.sidebarButtonPosition == nil, "Legacy profiles must keep the optional floating button off")
         var floatingPrefs = upgraded
         floatingPrefs.browsing.set(.floatingSidebarButton, true)
@@ -293,6 +327,12 @@ enum ModelTests {
         precondition(websites.resolvedLanguages == ["en-US", "zh-CN", "ja"])
         websites.appearance = "future-mode"; precondition(websites.resolvedAppearance == "system")
         websites.recordHistory = false; websites.resetPinnedOnStartup = true
+        var multilingual = WebsitePreferences()
+        multilingual.languages = ["zh-Hans-CN", "eng-US", "fra-FR", "de-DE", "ja-JP", "ko-KR", "it-IT", "es-ES", "pt-BR", "nl-NL"]
+        let websiteLanguages = multilingual.resolvedLanguages
+        precondition(websiteLanguages == Array(multilingual.languages.prefix(6)))
+        precondition(WebsitePreferences.acceptLanguageByteCount(websiteLanguages) == 128)
+        precondition(WebsitePreferences.acceptLanguageByteCount(["en-US", "en-GB", "en"]) == 26)
         let websiteRestored = try JSONDecoder().decode(WebsitePreferences.self, from: JSONEncoder().encode(websites))
         precondition(websiteRestored == websites)
         let minimalWebsites = try JSONDecoder().decode(WebsitePreferences.self, from: Data("{}".utf8))

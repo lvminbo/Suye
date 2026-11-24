@@ -20,6 +20,7 @@ import urllib.parse
 import urllib.request
 from signing import SigningError, requested_identity, resolve_identity, save_identity, signing_fingerprint
 from sparkle import embed_sparkle, prepare_sparkle, sign_sparkle, update_configuration
+from plantuml import embed_plantuml
 
 APP_NAME = 'SUYE'
 APP_DISPLAY_NAME = 'Suye'
@@ -43,7 +44,7 @@ existing_app.add_argument('--notarize-app', type=Path, metavar='APP',
                           help='Use an existing Developer ID candidate with --notarize')
 existing_app.add_argument('--dmg-app', type=Path, metavar='APP',
                           help='Make a signed DMG for local review from an existing Developer ID candidate')
-parser.add_argument('--version', default='0.16.0', help='Set the public version (major.minor.patch)')
+parser.add_argument('--version', default='0.17.0', help='Set the public version (major.minor.patch)')
 parser.add_argument('--build-number', type=int, help='Set the integer bundle build number (local default: 4)')
 parser.add_argument('--update-feed-url', help='Set the signed Sparkle appcast URL')
 parser.add_argument('--update-public-key', help='Set the Sparkle EdDSA public key')
@@ -404,7 +405,7 @@ swift_driver = ('xcrun', 'swiftc', '-sdk', sdk, '-target', 'arm64-apple-macos14.
 swift_options = ('-swift-version', '5', '-parse-as-library', '-import-objc-header', bridge_header, '-F', sparkle)
 link_options = (*objects, wrapper, '-F', sparkle, '-framework', 'Sparkle', '-Xlinker', '-rpath',
                 '-Xlinker', '@executable_path/../Frameworks', '-Xlinker', '-lc++', '-framework', 'Cocoa',
-                '-framework', 'SwiftUI', '-framework', 'IOSurface', '-lxml2', '-lsqlite3', '-o', executable)
+                '-framework', 'SwiftUI', '-framework', 'IOSurface', '-framework', 'JavaScriptCore', '-lxml2', '-lsqlite3', '-o', executable)
 if options.development:
     compiler_version = subprocess.check_output(['xcrun', 'swiftc', '--version'])
     sdk_configuration = Path(sdk) / 'SDKSettings.json'
@@ -461,6 +462,7 @@ plist(contents / 'Info.plist', {
 })
 catalog_path = ROOT / 'Resources/Localizable.xcstrings'
 shutil.copytree(ROOT / 'Resources/BookmarkAdapter', contents / 'Resources/BookmarkAdapter', dirs_exist_ok=True)
+embed_plantuml(VENDOR, contents / 'Resources')
 catalog = json.loads(catalog_path.read_text()) if catalog_path.exists() else None
 localized_name = json.dumps(app_display_name)
 for language in ('zh-Hans', 'en'):

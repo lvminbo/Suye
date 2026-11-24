@@ -2,7 +2,7 @@ import SwiftUI
 
 struct TabDropAnchor: NSViewRepresentable {
     enum Kind: Equatable {
-        case sidebar, group(UUID), pane(UUID), emptyPage, residentArea, resident(ResidentReference), favoriteArea, favoriteDivider
+        case sidebar, group(UUID), tabRow(UUID), pane(UUID), emptyPage, residentArea, resident(ResidentReference), favoriteArea, favoriteDivider
         case liveFolderContent
         case favoriteFolder(UUID), favoriteRow(UUID, UUID?)
     }
@@ -202,7 +202,7 @@ final class TabDragCoordinator {
             return Proposal(action: .detach, rect: NSRect(x: point.x - 100, y: point.y - 95, width: 230, height: 135), label: tr("松开以新建窗口"), style: "window")
         }
         guard let rawID = window.identifier?.rawValue, let windowID = UUID(uuidString: rawID),
-              let state = store.windows.first(where: { $0.id == windowID && !$0.closing && !$0.isQuickLink }) else { return Proposal(window: window) }
+              let state = store.windows.first(where: { $0.id == windowID && !$0.closing && !$0.isQuickLink && !$0.notesVisible }) else { return Proposal(window: window) }
         let candidates = frozenRegions.filter { $0.windowID == windowID && $0.window === window }
         let favoriteList = candidates.first(where: { $0.kind == .favoriteArea })?.screenRect
         let favoriteDivider = candidates.first(where: { $0.kind == .favoriteDivider })?.screenRect
@@ -244,6 +244,17 @@ final class TabDragCoordinator {
                             rect: insertion?.rect ?? target, label: tr("松开以常驻"), style: insertion == nil ? "resident" : "resident-line")
         }
         if let sidebar = candidates.first(where: { $0.kind == .sidebar }), let frame = sidebar.screenRect, frame.contains(point) {
+            if !opensResidentCopy, !store.isResidentTab(id), store.preferences.values.dragSplit,
+               !state.showCommand, state.preview == nil {
+                for row in candidates {
+                    guard case .tabRow(let target) = row.kind, target != id, let bounds = row.screenRect,
+                          let edge = TabDropGeometry.sidebarSplitEdge(at: point, in: bounds) else { continue }
+                    let action = TabDropAction.split(target: target, edge: edge)
+                    if canDrop(action) {
+                        return Proposal(action: action, window: window, rect: TabDropGeometry.preview(edge, in: bounds).insetBy(dx: 2, dy: 2), style: "resident")
+                    }
+                }
+            }
             let rows = candidates.compactMap { region -> (UUID, NSRect)? in
                 guard case .group(let first) = region.kind, first != id, let rect = region.screenRect else { return nil }; return (first, rect)
             }.sorted { $0.1.midY > $1.1.midY }
@@ -267,7 +278,8 @@ final class TabDragCoordinator {
             guard case .pane(let target) = region.kind, opensResidentCopy || target != id, state.currentLayout?.ids.contains(target) == true,
                   let frame = region.screenRect, frame.contains(point) else { continue }
             let previous = proposal.pane == target ? proposal.edge : nil
-            guard let edge = TabDropGeometry.edge(at: point, in: frame, retaining: previous) else { return openAsTab(in: frame) }
+            let ordinary = !opensResidentCopy && !store.isResidentTab(id)
+            guard let edge = TabDropGeometry.pageSplitEdge(at: point, in: frame, retaining: previous, allowCenter: ordinary) else { return openAsTab(in: frame) }
             let action = TabDropAction.split(target: target, edge: edge)
             let allowed = store.preferences.values.dragSplit && canDrop(action) && TabDropGeometry.fits(edge, in: frame)
             if allowed { return Proposal(action: action, window: window, rect: TabDropGeometry.preview(edge, in: frame).insetBy(dx: 5, dy: 5), pane: target, edge: edge) }

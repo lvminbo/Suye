@@ -15,6 +15,9 @@ struct TabSettings: View {
                     Text(tr("自定义")).tag(SidebarDensity.custom)
                 }.labelsHidden().frame(width: 190)
             }
+            if preferences.values.resolvedSidebarDensity == .custom {
+                densityDimensions
+            }
             row("始终显示关闭按钮") {
                 Toggle("", isOn: Binding(get: { preferences.values.resolvedCloseButton }, set: { preferences.values.showTabCloseButton = $0 }))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(tr("始终显示关闭按钮"))
@@ -63,7 +66,6 @@ struct TabSettings: View {
             var values = preferences.values
             values.selectSidebarDensity(preset)
             preferences.values = values
-            if preset == .custom { advanced = true }
         })
     }
 
@@ -79,13 +81,18 @@ struct TabSettings: View {
         })
     }
 
-    private var advancedSettings: some View {
+    private var densityDimensions: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsSectionHeading(title: "尺寸与间距", symbol: "ruler")
             dimension("常驻标签高度", value: preferences.values.resolvedResidentHeight, range: 32...56, step: 1) { $0.residentHeight = $1 }
             dimension("常驻标签间隔", value: preferences.values.resolvedResidentSpacing, range: 2...12, step: 0.5) { $0.residentSpacing = $1 }
             dimension("标签行高", value: preferences.values.resolvedTabRowHeight, range: 28...40, step: 1) { $0.tabRowHeight = $1 }
             dimension("标签之间的间隔", value: preferences.values.resolvedTabSpacing, range: 0...16, step: 0.5) { $0.tabSpacing = $1 }
+        }
+    }
+
+    private var advancedSettings: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsSectionHeading(title: "尺寸与间距", symbol: "ruler")
             dimension("标签栏宽度", value: preferences.values.resolvedSidebarWidth, range: 210...360, step: 2, marksCustomDensity: false) { $0.sidebarWidth = $1 }
 
             SettingsSectionHeading(title: "颜色与侧栏", symbol: "sidebar.left")
@@ -161,7 +168,7 @@ private struct ExternalLinkSettings: View {
         }
         DisclosureGroup(tr("按站点指定打开方式")) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(tr("规则匹配域名及其子域。域名更具体的规则优先。"))
+                Text(tr("来自其他应用和链接预览的链接均可匹配域名及其子域。更具体的规则优先。"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(rules) { rule in
                     HStack(spacing: 10) {

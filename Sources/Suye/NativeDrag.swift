@@ -17,11 +17,15 @@ struct NativeTabDrag: NSViewRepresentable {
     var menuProvider: (() -> NSMenu)? = nil
     var hoverChanged: ((Bool) -> Void)? = nil
     var pressChanged: ((Bool) -> Void)? = nil
+    var selectWithModifiers: ((NSEvent.ModifierFlags) -> Void)? = nil
+    var selectedForAccessibility: Bool? = nil
     var onSelect: () -> Void
     func makeNSView(context: Context) -> DragSource { let view = DragSource(); update(view); return view }
     func updateNSView(_ view: DragSource, context: Context) { update(view) }
     static func dismantleNSView(_ view: DragSource, coordinator: ()) { TabHoverPreview.shared.dismiss(for: view) }
     private func update(_ view: DragSource) { view.preview = preview; view.previewExtraWidth = previewExtraWidth; view.middleClick = middleClick; view.doubleClick = doubleClick; view.tabID = id; view.isShortcut = isShortcut; view.opensResidentCopy = opensResidentCopy; view.tabTitle = title; view.allowsHoverPreview = allowsHoverPreview; view.toolTip = allowsHoverPreview && store.preferences.values.browsing.enabled(.tabHoverPreview) ? nil : title; view.store = store; view.menuProvider = menuProvider; view.hoverChanged = hoverChanged; view.pressChanged = pressChanged; view.onSelect = onSelect; view.setAccessibilityLabel(title); view.setAccessibilityRole(.button)
+        view.selectWithModifiers = selectWithModifiers
+        if let selectedForAccessibility { view.setAccessibilitySelected(selectedForAccessibility) }
         if view.hoverPreviewActive != hoverPreviewActive {
             view.hoverPreviewActive = hoverPreviewActive
             if hoverPreviewActive { TabHoverPreview.shared.enter(view) }
@@ -41,6 +45,7 @@ struct NativeTabDrag: NSViewRepresentable {
         var doubleClick: (() -> Void)?
         weak var store: BrowserStore?
         var onSelect: (() -> Void)?
+        var selectWithModifiers: ((NSEvent.ModifierFlags) -> Void)?
         var menuProvider: (() -> NSMenu)?
         var hoverChanged: ((Bool) -> Void)?
         var pressChanged: ((Bool) -> Void)?
@@ -72,7 +77,12 @@ struct NativeTabDrag: NSViewRepresentable {
         }
         override func mouseUp(with event: NSEvent) {
             if dragged { TabDragCoordinator.shared.finish(at: screenPoint(event)) }
-            else if start != nil && bounds.contains(convert(event.locationInWindow, from: nil)) { if event.clickCount == 2, let doubleClick { doubleClick() } else { onSelect?() } }
+            else if let start, bounds.contains(convert(event.locationInWindow, from: nil)) {
+                if let selectWithModifiers, !start.modifierFlags.intersection([.shift, .command]).isEmpty {
+                    selectWithModifiers(start.modifierFlags)
+                } else if event.clickCount == 2, let doubleClick { doubleClick() }
+                else { onSelect?() }
+            }
             start = nil; dragged = false; pressChanged?(false)
             hoverChanged?(bounds.contains(convert(event.locationInWindow, from: nil)))
         }

@@ -30,8 +30,8 @@ extension BrowserStore {
         tab.pendingArchive = true
         close(tab.id)
     }
-    func recordArchive(_ tab: BrowserTab, date: Date) {
-        archivedTabs.append(ArchivedTab(tab: tab.snapshot, date: date))
+    func recordArchive(_ tab: BrowserTab, date: Date, recoveryID: UUID) {
+        archivedTabs.append(ArchivedTab(tab: tab.snapshot, date: date, recoveryID: recoveryID))
         if archivedTabs.count > 500 { archivedTabs.removeFirst(archivedTabs.count - 500) }
     }
     func archiveInactiveTabs(now: Date = Date()) {
@@ -50,6 +50,13 @@ extension BrowserStore {
     func restoreArchivedTab(_ id: UUID, in window: BrowserWindowState) {
         guard !isPrivate, !isQuitting, !window.closing, windows.contains(where: { $0 === window }),
               let index = archivedTabs.firstIndex(where: { $0.id == id }) else { return }
+        let archived = archivedTabs[index]
+        if let recoveryID = archived.recoveryID,
+           closedTabs.contains(where: { $0.id == recoveryID }) ||
+           clearedTabBatches.contains(where: { $0.entries.contains { $0.id == recoveryID } }) {
+            restoreClosedTab(in: window, entryID: recoveryID)
+            return
+        }
         let saved = archivedTabs.remove(at: index).tab
         newTab(url: saved.url, in: window)
         if let id = window.active, let tab = tabs[id] {
@@ -90,18 +97,21 @@ extension BrowserStore {
         guard !isQuitting, !window.closing, windows.contains(where: { $0 === window }),
               pendingTabClears[window.id] == nil, draggingID == nil, draggingShortcutID == nil else { return }
         let matches = duplicateTabMatches(in: window)
-        guard !matches.isEmpty else { window.showDeduplicationNotice(tr("没有重复标签")); return }
-        window.deduplicationNoticeTask?.cancel(); window.deduplicationNotice = nil
+        guard !matches.isEmpty else { window.showTransientNotice(tr("没有重复标签")); return }
+        window.transientNoticeTask?.cancel(); window.transientNotice = nil
         window.clearConfirmationTask?.cancel(); window.clearConfirmationBatchID = nil
         pendingTabClears[window.id] = PendingTabClear(window: window, ids: window.ids.filter { matches[$0] != nil }, duplicateMatches: matches)
         advanceTabClear(in: window.id)
     }
     func clearOrdinaryTabs(in window: BrowserWindowState) {
+        clearTabs(in: window, matching: Set(ordinaryTabIDs(in: window)))
+    }
+    func clearTabs(in window: BrowserWindowState, matching selected: Set<UUID>) {
         guard !isQuitting, !window.closing, windows.contains(where: { $0 === window }),
               pendingTabClears[window.id] == nil, draggingID == nil, draggingShortcutID == nil else { return }
-        let ids = ordinaryTabIDs(in: window)
+        let ids = ordinaryTabIDs(in: window).filter { selected.contains($0) }
         guard !ids.isEmpty else { return }
-        window.deduplicationNoticeTask?.cancel(); window.deduplicationNotice = nil
+        window.transientNoticeTask?.cancel(); window.transientNotice = nil
         window.clearConfirmationTask?.cancel(); window.clearConfirmationBatchID = nil
         pendingTabClears[window.id] = PendingTabClear(window: window, ids: ids)
         advanceTabClear(in: window.id)
@@ -131,7 +141,7 @@ extension BrowserStore {
             window.clearConfirmationTask = task
             DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: task)
         } else if operation.isDeduplication && operation.keepRecovery {
-            window.showDeduplicationNotice(tr("未关闭重复标签"))
+            window.showTransientNotice(tr("未关闭重复标签"))
         }
         scheduleSave()
     }
@@ -173,6 +183,7 @@ extension BrowserStore {
         clearedTabBatches.removeAll { $0.id == batch.id }
         let entryIDs = Set(batch.entries.map(\.id))
         closedTabs.removeAll { entryIDs.contains($0.id) }
+        archivedTabs.removeAll { $0.recoveryID.map(entryIDs.contains) == true }
         var replacements: [UUID: UUID] = [:]
         for entry in batch.entries {
             let saved = entry.tab, tab = BrowserTab(url: saved.url, title: saved.title)
