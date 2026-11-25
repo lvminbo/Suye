@@ -2,6 +2,219 @@
   "sourceLanguage": "zh-Hans",
   "version": "1.0",
   "strings": {
+    "速查": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Snippets" } } }
+    },
+    "打开速查": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Snippets" } } }
+    },
+    "关闭速查": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Close Snippets" } } }
+    },
+    "存入速查": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Save to Snippets" } } }
+    },
+    "新增速查": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "New Snippet" } } }
+    },
+    "编辑速查": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Edit Snippet" } } }
+    },
+    "返回速查结果": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Back to Snippets" } } }
+    },
+    "速查条目操作": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Snippet Actions" } } }
+    },
+    "搜索已保存的文本、链接和表格": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Search saved text, links, and tables" } } }
+    },
+    "还没有速查条目": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No snippets yet" } } }
+    },
+    "没有匹配的条目": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No matching snippets" } } }
+    },
+    "置顶": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Pin" } } }
+    },
+    "取消速查置顶": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Unpin" } } }
+    },
+    "最近使用": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Recently Used" } } }
+    },
+    "新增": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add" } } }
+    },
+    "查看": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "View" } } }
+    },
+    "文本": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Text" } } }
+    },
+    "类型": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Type" } } }
+    },
+    "标题": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Title" } } }
+    },
+    "内容": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Content" } } }
+    },
+    "链接地址": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Link URL" } } }
+    },
+    "粘贴表格（含表头）": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Paste a table with headers" } } }
+    },
+    "返回浏览": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Back to Browsing" } } }
+    },
+    "来源网页": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Source Page" } } }
+    },
+    "复制全文": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Text" } } }
+    },
+    "复制整表": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Table" } } }
+    },
+    "复制单元格 %@": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy cell %@" } } }
+    },
+    "复制链接": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Link" } } }
+    },
+    "删除这条速查？": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Delete this snippet?" } } }
+    },
+    "无法复制速查内容。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Could not copy this snippet." } } }
+    },
+    "无法保存速查，请重试。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Could not save snippets. Try again." } } }
+    },
+    "请输入完整的 HTTP 或 HTTPS 地址。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Enter a complete HTTP or HTTPS URL." } } }
+    },
+    "请粘贴带表头、各行列数一致的表格。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Paste a table with headers and the same number of columns in each row." } } }
+    },
+    "请填写标题和内容。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Enter a title and content." } } }
+    },
+    "这条速查已被删除。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This snippet was deleted." } } }
+    },
+    "常驻方块": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Resident Tiles" } } }
+    },
+    "固定区": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Pinned Section" } } }
+    },
+    "普通标签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Regular Tabs" } } }
+    },
+    "固定目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Pinned Folder" } } }
+    },
+    "查看固定目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Show Pinned Folders" } } }
+    },
+    "同时导入普通标签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Also Import Regular Tabs" } } }
+    },
+    "加入或移出常驻方块": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add or Remove Resident Tile" } } }
+    },
+    "移入或移出固定区": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Pin or Unpin Tab" } } }
+    },
+    "移入固定区": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Move to Pinned Section" } } }
+    },
+    "移出固定区": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Remove from Pinned Section" } } }
+    },
+    "加入常驻方块": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Resident Tiles" } } }
+    },
+    "移出常驻方块": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Remove from Resident Tiles" } } }
+    },
+    "关闭网页，保留固定入口": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Close Page and Keep Pin" } } }
+    },
+    "已固定到 %@": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Pinned to %@" } } }
+    },
+    "已移出固定区": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Removed from Pinned Section" } } }
+    },
+    "已加入常驻方块": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Added to Resident Tiles" } } }
+    },
+    "其他窗口": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Other Window" } } }
+    },
+    "定位固定目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Reveal Pinned Folder" } } }
+    },
+    "在当前页打开": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open in Current Tab" } } }
+    },
+    "打开到右侧分屏": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open in Right Split" } } }
+    },
+    "打开到左侧分屏": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open in Left Split" } } }
+    },
+    "打开到上方分屏": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open in Top Split" } } }
+    },
+    "打开到下方分屏": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open in Bottom Split" } } }
+    },
+    "移入目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Move into Folder" } } }
+    },
+    "移到固定区顶层": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Move to Pinned Section Root" } } }
+    },
+    "导入 Arc 侧栏": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Import Arc Sidebar" } } }
+    },
+    "Arc 侧栏书签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Arc Sidebar Bookmarks" } } }
+    },
+    "访问历史需从 Arc 个人资料导入。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Import browsing history from an Arc profile." } } }
+    },
+    "在新标签页打开": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open in New Tab" } } }
+    },
+    "切换到已有标签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Switch to Existing Tab" } } }
+    },
+    "有新的下载": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "New Downloads" } } }
+    },
+    "始终允许此网站打开飞书": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Always Allow This Site to Open Feishu" } } }
+    },
+    "打开飞书客户端": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Feishu" } } }
+    },
+    "此网站已获准打开飞书。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This site is allowed to open Feishu." } } }
+    },
+    "撤销允许": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Revoke Permission" } } }
+    },
+    "无法记住打开飞书的选择": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Could Not Save the Permission to Open Feishu" } } }
+    },
     "选择要分屏的网页": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Choose a Page for Split View" } } }
     },

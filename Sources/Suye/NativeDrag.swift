@@ -7,6 +7,7 @@ struct NativeTabDrag: NSViewRepresentable {
     let title: String
     let store: BrowserStore
     var isShortcut = false
+    var isFolder = false
     var opensResidentCopy = false
     var allowsHoverPreview = false
     var hoverPreviewActive = false
@@ -19,12 +20,15 @@ struct NativeTabDrag: NSViewRepresentable {
     var pressChanged: ((Bool) -> Void)? = nil
     var selectWithModifiers: ((NSEvent.ModifierFlags) -> Void)? = nil
     var selectedForAccessibility: Bool? = nil
+    var accessibilityValue: String? = nil
     var onSelect: () -> Void
     func makeNSView(context: Context) -> DragSource { let view = DragSource(); update(view); return view }
     func updateNSView(_ view: DragSource, context: Context) { update(view) }
     static func dismantleNSView(_ view: DragSource, coordinator: ()) { TabHoverPreview.shared.dismiss(for: view) }
     private func update(_ view: DragSource) { view.preview = preview; view.previewExtraWidth = previewExtraWidth; view.middleClick = middleClick; view.doubleClick = doubleClick; view.tabID = id; view.isShortcut = isShortcut; view.opensResidentCopy = opensResidentCopy; view.tabTitle = title; view.allowsHoverPreview = allowsHoverPreview; view.toolTip = allowsHoverPreview && store.preferences.values.browsing.enabled(.tabHoverPreview) ? nil : title; view.store = store; view.menuProvider = menuProvider; view.hoverChanged = hoverChanged; view.pressChanged = pressChanged; view.onSelect = onSelect; view.setAccessibilityLabel(title); view.setAccessibilityRole(.button)
         view.selectWithModifiers = selectWithModifiers
+        view.isFolder = isFolder
+        view.setAccessibilityValue(accessibilityValue)
         if let selectedForAccessibility { view.setAccessibilitySelected(selectedForAccessibility) }
         if view.hoverPreviewActive != hoverPreviewActive {
             view.hoverPreviewActive = hoverPreviewActive
@@ -36,6 +40,7 @@ struct NativeTabDrag: NSViewRepresentable {
         var tabID = UUID()
         var tabTitle = ""
         var isShortcut = false
+        var isFolder = false
         var opensResidentCopy = false
         var allowsHoverPreview = false
         var hoverPreviewActive = false
@@ -91,7 +96,7 @@ struct NativeTabDrag: NSViewRepresentable {
             if !dragged {
                 guard hypot(event.locationInWindow.x-start.locationInWindow.x, event.locationInWindow.y-start.locationInWindow.y) >= 6 else { return }
                 dragged = true; pressChanged?(false)
-                TabDragCoordinator.shared.begin(id: tabID, isShortcut: isShortcut, opensResidentCopy: opensResidentCopy, title: tabTitle, store: store, source: self, window: window, grabPoint: screenPoint(start), preview: preview, extraWidth: previewExtraWidth)
+                TabDragCoordinator.shared.begin(id: tabID, isShortcut: isShortcut, isFolder: isFolder, opensResidentCopy: opensResidentCopy, title: tabTitle, store: store, source: self, window: window, grabPoint: screenPoint(start), preview: preview, extraWidth: previewExtraWidth)
             }
             TabDragCoordinator.shared.update(at: screenPoint(event))
         }

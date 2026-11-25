@@ -20,6 +20,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)page:(PBWebView *)page iconChanged:(NSImage * _Nullable)image;
 - (void)page:(PBWebView *)page download:(NSString *)path complete:(BOOL)complete;
 - (void)page:(PBWebView *)page findResult:(int)identifier count:(int)count ordinal:(int)ordinal final:(BOOL)finalUpdate;
+@optional
+- (BOOL)canSaveSnippetFromPage:(PBWebView *)page NS_SWIFT_NAME(canSaveSnippet(from:));
+- (void)page:(PBWebView *)page saveSnippet:(NSString *)selection source:(NSString *)url asLink:(BOOL)asLink;
+- (BOOL)page:(PBWebView *)page allowsExternalApplication:(NSString *)application scheme:(NSString *)scheme origin:(NSString *)origin;
+- (void)page:(PBWebView *)page rememberExternalApplication:(NSString *)application scheme:(NSString *)scheme origin:(NSString *)origin;
 @end
 @interface PBEngine : NSObject
 + (BOOL)startWithCachePath:(NSString *)path

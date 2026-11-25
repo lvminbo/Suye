@@ -24,9 +24,11 @@ struct WebsiteSettings: View {
     private var knownOrigins: [String] {
         Set(store.history.compactMap { WebsiteOrigin.parse($0.url) }
             + store.tabs.values.compactMap { WebsiteOrigin.parse($0.url) }
-            + preferences.values.websites.rules.keys).sorted()
+            + savedOrigins).sorted()
     }
-    private var savedOrigins: [String] { preferences.values.websites.rules.keys.sorted() }
+    private var savedOrigins: [String] {
+        Set(preferences.values.websites.rules.keys).union(preferences.externalAppPermissions.map(\.origin)).sorted()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -52,7 +54,7 @@ struct WebsiteSettings: View {
             TextField(tr("网站网址，例如 https://example.com"), text: $originInput).textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("website-origin")
             if !knownOrigins.isEmpty {
-                let recentOrigins = knownOrigins.filter { preferences.values.websites.rules[$0] == nil }
+                let recentOrigins = knownOrigins.filter { !savedOrigins.contains($0) }
                 Menu {
                     if !savedOrigins.isEmpty {
                         Section(tr("已记住的权限")) { originOptions(savedOrigins) }
@@ -77,8 +79,18 @@ struct WebsiteSettings: View {
                     }.labelsHidden().frame(width: 160)
                 }
             }
+            let remaining = preferences.externalAppPermissions.filter { $0.origin != origin }
+            if remaining.count != preferences.externalAppPermissions.count {
+                SettingsControlRow(title: "打开飞书客户端", detail: "此网站已获准打开飞书。") {
+                    Button(tr("撤销允许")) { preferences.updateExternalAppPermissions(remaining) }
+                }
+            }
             HStack {
-                Button(tr("重置此网站权限")) { for kind in WebsitePermission.allCases { PBEngine.setWebsitePermission(kind.rawValue, origin: origin, policy: "default") }; preferences.values.websites.rules[origin] = nil }
+                Button(tr("重置此网站权限")) {
+                    for kind in WebsitePermission.allCases { PBEngine.setWebsitePermission(kind.rawValue, origin: origin, policy: "default") }
+                    preferences.values.websites.rules[origin] = nil
+                    preferences.updateExternalAppPermissions(remaining)
+                }
                 Spacer()
                 Button(tr("清除此网站数据…")) { selectedOrigin = origin; confirmingClear = true }.disabled(busy)
             }.padding(.vertical, 12)

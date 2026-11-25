@@ -34,6 +34,36 @@ struct ChromeControlHighlight: View {
     }
 }
 
+struct DownloadButton: View {
+    @ObservedObject var store: BrowserStore
+    @ObservedObject var window: BrowserWindowState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var floating = false
+
+    var body: some View {
+        Button { window.showDownloads.toggle() } label: {
+            Image(systemName: "arrow.down.to.line")
+                .font(.system(size: floating ? 14 : 12))
+                .symbolEffect(.bounce, value: reduceMotion ? 0 : window.downloadPulse)
+                .frame(width: floating ? 36 : 22, height: floating ? 36 : 24)
+                .overlay(alignment: .topTrailing) {
+                    if window.hasUnseenDownloads {
+                        Circle().fill(SuyeStyle.accent).frame(width: 6, height: 6).padding(3)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ChromeIconButtonStyle())
+        .background {
+            if floating { RoundedRectangle(cornerRadius: 9).fill(.regularMaterial) }
+        }
+        .help(tr("下载")).accessibilityLabel(tr("下载"))
+        .accessibilityValue(window.hasUnseenDownloads ? tr("有新的下载") : "")
+        .popover(isPresented: $window.showDownloads) { DownloadsPanel(store: store, window: window) }
+    }
+}
+
 struct FloatingSidebarButton: View {
     @ObservedObject var window: BrowserWindowState
     @EnvironmentObject private var preferences: Preferences

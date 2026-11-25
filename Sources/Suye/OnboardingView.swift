@@ -59,6 +59,7 @@ struct OnboardingView: View {
     @State private var fileImporting = false
     @State private var lesson = GestureLesson.split
     @State private var completedLessons: Set<GestureLesson> = []
+    @State private var isDefaultBrowser = false
     private var dark: Bool { scheme == .dark }
     private var ink: Color { Color(nsColor: NSColor(suyeHex: dark ? "F1F2ED" : "2B302D")!) }
     private var secondary: Color { Color(nsColor: NSColor(suyeHex: dark ? "BCBFB7" : "70766D")!) }
@@ -93,6 +94,10 @@ struct OnboardingView: View {
             }.foregroundStyle(ink)
         }
         .environment(\.locale, Locale(identifier: preferences.values.language))
+        .onChange(of: step) { _, step in if step == .ready { isDefaultBrowser = DefaultBrowser.isSuye } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if step == .ready { isDefaultBrowser = DefaultBrowser.isSuye }
+        }
         .sheet(item: $importSelection) { selection in BrowserImportPanel(store: store, initialSource: selection.source) }
         .sheet(isPresented: $fileImporting) { ImportPanel(store: store) }
     }
@@ -182,16 +187,21 @@ struct OnboardingView: View {
                 }
             }
         case .ready:
-            Button {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!)
-            } label: {
-                HStack(spacing: 16) {
-                    Text(tr("设为默认浏览器…"))
-                    Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold))
-                }.font(.system(size: 13, weight: .semibold))
+            if isDefaultBrowser {
+                Label(tr("Suye 已设为默认浏览器"), systemImage: "checkmark.circle")
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(secondary)
+            } else {
+                Button {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!)
+                } label: {
+                    HStack(spacing: 16) {
+                        Text(tr("设为默认浏览器…"))
+                        Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold))
+                    }.font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 18).frame(minHeight: 44)
                     .contentShape(RoundedRectangle(cornerRadius: 12))
-            }.buttonStyle(WelcomeDefaultBrowserStyle(background: accent, foreground: dark ? Color(nsColor: NSColor(suyeHex: "252624")!) : .white))
+                }.buttonStyle(WelcomeDefaultBrowserStyle(background: accent, foreground: dark ? Color(nsColor: NSColor(suyeHex: "252624")!) : .white))
+            }
         }
     }
     private var siteChoices: some View {

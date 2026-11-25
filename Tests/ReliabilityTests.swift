@@ -41,14 +41,21 @@ import AppKit
         print("PASS: cancelled quit re-enables session persistence")
 
         let migration = [ArcSidebarLink(role: .favorite, url: "https://arc.example/fav", title: "Favorite"),
-                         ArcSidebarLink(role: .pinned, url: "https://arc.example/pin", title: "Pinned"),
+                         ArcSidebarLink(role: .pinned, url: "https://arc.example/pin", title: "Pinned", folderPath: ["Work", "Reference"]),
+                         ArcSidebarLink(role: .pinned, url: "https://arc.example/pin", title: "Pinned again", folderPath: ["Home", "Reference"]),
                          ArcSidebarLink(role: .open, url: "https://arc.example/open", title: "Open")]
-        precondition(store.importArcSidebar(migration) == [.favorite: 1, .pinned: 1, .open: 1])
+        precondition(store.importArcSidebar(migration) == [.favorite: 1, .pinned: 2, .open: 1])
         precondition(store.importArcSidebar(migration) == [:] && window.active == afterCancel)
         let persisted = LocalFiles.read(BrowserSession.self, name: "Session.json")!
         precondition(persisted.shortcuts?.contains(where: { $0.url == migration[0].url }) == true)
         precondition(persisted.tabs.contains { $0.customTitle == "Pinned" && $0.pinnedURL == migration[1].url })
-        precondition(persisted.tabs.contains { $0.url == migration[2].url && $0.pinned != true })
+        precondition(persisted.tabs.contains { $0.url == migration[3].url && $0.pinned != true })
+        let favoritePins = store.favoriteDefinitions.filter { $0.url == migration[1].url }
+        precondition(favoritePins.count == 2 && store.residentItems(in: window).allSatisfy { item in
+            if case .tab(let id) = item { return store.tabs[id]?.url != migration[1].url }
+            return true
+        })
+        precondition(Set(favoritePins.map { store.favoriteFolderPath($0.folderID) }) == Set([["Work", "Reference"], ["Home", "Reference"]]))
         print("PASS: Arc sidebar import preserves selection, maps shortcut and tabs, and deduplicates retries")
 
         let sessionFile = LocalFiles.directory.appendingPathComponent("Session.json")

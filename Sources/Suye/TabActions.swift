@@ -10,11 +10,14 @@ enum TabActions {
         menu.addItem(ActionMenuItem(tr("重命名…"), handler: rename))
         if tab.customTitle != nil { menu.addItem(ActionMenuItem(tr("恢复网页标题")) { store.renameTab(tab.id, to: "") }) }
         if tab.favoriteID != nil {
-            menu.addItem(ActionMenuItem(tr("移出收藏区")) { store.setPinned(tab.id, false) })
-            menu.addItem(ActionMenuItem(tr("改为常驻方块")) { store.dropResident(.tab(tab.id), in: window.id, before: nil) })
+            menu.addItem(ActionMenuItem(tr("移出固定区")) { store.removeFromFixedArea(tab.id, in: window) })
+            menu.addItem(ActionMenuItem(tr("加入常驻方块")) { store.dropResident(.tab(tab.id), in: window.id, before: nil) })
         } else {
-            menu.addItem(ActionMenuItem(tr(tab.pinned ? "取消置顶" : "置顶标签")) { store.setPinned(tab.id, !tab.pinned) })
-            let favorite = ActionMenuItem(tr("移到收藏区")) { store.dropFavorite(tab.id, in: window.id, before: nil) }
+            menu.addItem(ActionMenuItem(tr(tab.pinned ? "移出常驻方块" : "加入常驻方块")) {
+                if tab.pinned { store.setPinned(tab.id, false) }
+                else { store.dropResident(.tab(tab.id), in: window.id, before: nil) }
+            })
+            let favorite = ActionMenuItem(tr("移入固定区")) { store.dropFavorite(tab.id, in: window.id, before: nil) }
             favorite.isEnabled = store.canDropFavorite(tab.id, in: window.id, before: nil); menu.addItem(favorite)
         }
         appendPinnedAddressItems(to: menu, tab: tab, store: store)
@@ -57,7 +60,7 @@ enum TabActions {
         after.isEnabled = !trailing.isEmpty; menu.addItem(after)
         menu.addItem(.separator())
         if tab.favoriteID != nil {
-            menu.addItem(ActionMenuItem(tr("关闭网页，保留收藏")) { store.closeFavoritePage(tab.id) })
+            menu.addItem(ActionMenuItem(tr("关闭网页，保留固定入口")) { store.closeFavoritePage(tab.id) })
         }
         menu.addItem(ActionMenuItem(tr("关闭标签页")) { if tab.favoriteID != nil { store.closeFromInteraction(tab.id) } else { store.close(tab.id) } })
         let restore = ActionMenuItem(tr("恢复最近关闭的标签")) { store.restoreClosedTab(in: window) }

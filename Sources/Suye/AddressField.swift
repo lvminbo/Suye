@@ -10,6 +10,7 @@ struct AddressField: NSViewRepresentable {
     var cancel: () -> Void
     var moveSelection: ((Int) -> Void)? = nil
     var submitBackwards: (() -> Void)? = nil
+    var submitAlternate: (() -> Void)? = nil
     var handleTab: (() -> Bool)? = nil
     var handleBackspace: (() -> Bool)? = nil
     var placeholder = "搜索或输入网址"
@@ -52,6 +53,7 @@ struct AddressField: NSViewRepresentable {
         weak var field: NSTextField?
         private var observer: NSObjectProtocol?
         private var keyObserver: NSObjectProtocol?
+        private var alternateKeyMonitor: Any?
         private var didFocus = false
         private var focusQueued = false
         init(_ parent: AddressField) {
@@ -67,10 +69,23 @@ struct AddressField: NSViewRepresentable {
                 guard let self, let window = self.field?.window, note.object as? NSWindow === window else { return }
                 self.requestInitialFocus()
             }
+            if parent.submitAlternate != nil {
+                alternateKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    guard event.keyCode == 36 || event.keyCode == 76,
+                          event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+                          let self, let field = self.field, let window = field.window, event.window === window,
+                          let editor = field.currentEditor() as? NSTextView, window.firstResponder === editor,
+                          !editor.hasMarkedText(), let alternate = self.parent.submitAlternate else { return event }
+                    self.parent.text = field.stringValue
+                    alternate()
+                    return nil
+                }
+            }
         }
         deinit {
             if let observer { NotificationCenter.default.removeObserver(observer) }
             if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+            if let alternateKeyMonitor { NSEvent.removeMonitor(alternateKeyMonitor) }
         }
         func requestInitialFocus() {
             guard !didFocus, !focusQueued else { return }; focusQueued = true

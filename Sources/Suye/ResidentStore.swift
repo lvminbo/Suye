@@ -96,6 +96,7 @@ extension BrowserStore {
     @discardableResult
     func dropResident(_ item: ResidentReference, in windowID: UUID, before: ResidentReference?) -> Bool {
         guard canDropResident(item, in: windowID, before: before), let window = windows.first(where: { $0.id == windowID }) else { return false }
+        let addsResident = !residentItems(in: window).contains(item)
         var changed = false
         if case .tab(let id) = item {
             guard let tab = tabs[id], let source = owner(of: id) else { return false }
@@ -122,6 +123,7 @@ extension BrowserStore {
         else { order.append(item) }
         changed = changed || order != previous
         residentOrder = order
+        if changed && addsResident { window.showTransientNotice(tr("已加入常驻方块")) }
         scheduleSave(); return changed
     }
     func moveResident(_ item: ResidentReference, by offset: Int, in window: BrowserWindowState) {
@@ -227,15 +229,45 @@ extension BrowserStore {
         guard let favoriteID = tabs[tabID]?.favoriteID else { return nil }
         return shortcuts.first { $0.id == favoriteID }?.folderID
     }
-    func favoriteFolderPath(_ folderID: UUID?) -> [String] {
-        var path: [String] = []
+    func favoriteFolderPath(_ folderID: UUID?) -> [String] { favoriteFolderAncestors(folderID).map(\.title) }
+
+    func favoriteFolderPaths() -> [UUID: [String]] {
+        let folders = Dictionary(favoriteFolders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return folders.mapValues { folder in favoriteFolderAncestors(folder.id, index: folders).map(\.title) }
+    }
+
+    private func favoriteFolderAncestors(_ folderID: UUID?, index: [UUID: FavoriteFolder]? = nil) -> [FavoriteFolder] {
+        var path: [FavoriteFolder] = []
         var current = folderID
-        while let id = current, path.count < FavoriteFolder.maximumDepth,
-              let folder = favoriteFolders.first(where: { $0.id == id }) {
-            path.insert(folder.title, at: 0)
+        var seen = Set<UUID>()
+        while let id = current, seen.insert(id).inserted, path.count < FavoriteFolder.maximumDepth,
+              let folder = index?[id] ?? favoriteFolders.first(where: { $0.id == id }) {
+            path.insert(folder, at: 0)
             current = folder.parentID
         }
         return path
+    }
+
+    func revealFavoriteFolder(_ id: UUID, in window: BrowserWindowState, tabID: UUID? = nil) {
+        guard !isPrivate, !window.closing, !window.isQuickLink else { return }
+        let path = favoriteFolderAncestors(id)
+        guard !path.isEmpty else { return }
+        if expandFavoriteFolders(path) { scheduleSave() }
+        if tabID == nil {
+            if window.notesVisible { setNotesVisible(false, in: window) }
+            if window.sidebarHidden || !preferences.values.sidebarVisible { performCommand(.toggleSidebar, in: window) }
+        }
+        window.favoriteReveal = FavoriteReveal(folderID: id, tabID: tabID)
+    }
+
+    @discardableResult
+    private func expandFavoriteFolders(_ path: [FavoriteFolder]) -> Bool {
+        let collapsed = Set(path.filter(\.collapsed).map(\.id))
+        guard !collapsed.isEmpty else { return false }
+        var folders = favoriteFolders
+        for index in folders.indices where collapsed.contains(folders[index].id) { folders[index].collapsed = false }
+        favoriteFolders = folders
+        return true
     }
     func canEditFavoriteFolder(_ request: FavoriteFolderEditorRequest, title: String, in window: BrowserWindowState, repository: GitHubRepository? = nil) -> Bool {
         guard !isPrivate, !isQuitting, !window.closing, !title.isEmpty, title.count <= 80 else { return false }
@@ -280,6 +312,74 @@ extension BrowserStore {
         guard let index = favoriteFolders.firstIndex(where: { $0.id == id }) else { return }
         favoriteFolders[index].collapsed.toggle()
         scheduleSave()
+    }
+
+    @discardableResult
+    func reorderFavoriteFolder(_ id: UUID, relativeTo target: UUID, after: Bool) -> Bool {
+        guard let folder = favoriteFolders.first(where: { $0.id == id }),
+              favoriteFolders.contains(where: { $0.id == target && $0.parentID == folder.parentID }) else { return false }
+        return moveFavoriteFolder(id, to: .relative(target, after: after))
+    }
+
+    func favoriteFolderSubtree(_ id: UUID) -> [UUID: Int] {
+        var depths = [id: 1]
+        for depth in 1..<FavoriteFolder.maximumDepth {
+            for folder in favoriteFolders where folder.parentID.flatMap({ depths[$0] }) == depth {
+                depths[folder.id] = depth + 1
+            }
+        }
+        return depths
+    }
+
+    private func favoriteFolderMove(_ id: UUID, to placement: FavoriteFolderPlacement)
+        -> (folder: FavoriteFolder, parent: UUID?, relative: UUID?, after: Bool)? {
+        guard !isQuitting, !isPrivate, let folder = favoriteFolders.first(where: { $0.id == id }) else { return nil }
+        let parent: UUID?, relative: UUID?, after: Bool
+        switch placement {
+        case .relative(let target, let insertAfter):
+            guard let destination = favoriteFolders.first(where: { $0.id == target }), target != id else { return nil }
+            parent = destination.parentID; relative = target; after = insertAfter
+        case .inside(let target):
+            parent = target; relative = nil; after = true
+        }
+        if let parent {
+            let path = favoriteFolderAncestors(parent)
+            guard path.last?.id == parent, path.last?.githubRepository == nil,
+                  !path.contains(where: { $0.id == id }),
+                  path.count + (favoriteFolderSubtree(id).values.max() ?? 1) <= FavoriteFolder.maximumDepth else { return nil }
+        }
+        guard !favoriteFolders.contains(where: {
+            $0.id != id && $0.parentID == parent && $0.title.caseInsensitiveCompare(folder.title) == .orderedSame
+        }) else { return nil }
+        return (folder, parent, relative, after)
+    }
+
+    func canMoveFavoriteFolder(_ id: UUID, to placement: FavoriteFolderPlacement) -> Bool {
+        favoriteFolderMove(id, to: placement) != nil
+    }
+
+    @discardableResult
+    func moveFavoriteFolder(_ id: UUID, to placement: FavoriteFolderPlacement) -> Bool {
+        guard let move = favoriteFolderMove(id, to: placement) else { return false }
+        var folders = favoriteFolders
+        if move.parent == move.folder.parentID {
+            let slots = folders.indices.filter { folders[$0].parentID == move.parent }
+            var siblings = slots.map { folders[$0] }.filter { $0.id != id }
+            let index = move.relative.flatMap { relative in siblings.firstIndex { $0.id == relative } }
+            siblings.insert(move.folder, at: index.map { $0 + (move.after ? 1 : 0) } ?? siblings.count)
+            for (index, sibling) in zip(slots, siblings) { folders[index] = sibling }
+        } else {
+            folders.removeAll { $0.id == id }
+            var folder = move.folder
+            folder.parentID = move.parent
+            let index = move.relative.flatMap { relative in folders.firstIndex { $0.id == relative } }
+            folders.insert(folder, at: index.map { $0 + (move.after ? 1 : 0) } ?? folders.count)
+        }
+        guard folders != favoriteFolders else { return false }
+        favoriteFolders = folders
+        expandFavoriteFolders(favoriteFolderAncestors(move.parent))
+        scheduleSave()
+        return true
     }
     func dissolveFavoriteFolder(_ id: UUID) {
         guard let folder = favoriteFolders.first(where: { $0.id == id }) else { return }
@@ -344,6 +444,7 @@ extension BrowserStore {
         guard canDropFavorite(id, in: windowID, before: before, folder: folder), let tab = tabs[id], let source = owner(of: id),
               let destination = windows.first(where: { $0.id == windowID }) else { return false }
         let shouldSelect = tab.favoriteID == nil || source !== destination
+        let changesArea = tab.favoriteID == nil || favoriteFolderID(for: id) != folder
         if source !== destination { guard applyDrop(id, action: .tab(window: windowID, before: nil), preserveFavorite: true) else { return false } }
         let fid: UUID
         if let current = tab.favoriteID, shortcuts.contains(where: { $0.id == current && $0.favoriteRow == true }) { fid = current }
@@ -361,13 +462,19 @@ extension BrowserStore {
         else { order.append(.shortcut(fid)) }
         residentOrder = order
         if let index = shortcuts.firstIndex(where: { $0.id == fid }) { shortcuts[index].folderID = folder }
-        var ancestor = folder
-        while let id = ancestor, let index = favoriteFolders.firstIndex(where: { $0.id == id }) {
-            if favoriteFolders[index].collapsed { favoriteFolders[index].collapsed = false }
-            ancestor = favoriteFolders[index].parentID
+        let path = favoriteFolderAncestors(folder)
+        expandFavoriteFolders(path)
+        if changesArea {
+            let location = ([tr("固定区")] + path.map(\.title)).joined(separator: " › ")
+            destination.showTransientNotice(String(format: tr("已固定到 %@"), location))
         }
         if shouldSelect { destination.active = id; destination.showCommand = false }
         tab.applyPreferences(); objectWillChange.send(); scheduleSave(); return true
+    }
+    func removeFromFixedArea(_ id: UUID, in window: BrowserWindowState) {
+        guard tabs[id]?.favoriteID != nil else { return }
+        setPinned(id, false)
+        window.showTransientNotice(tr("已移出固定区"))
     }
     func removeFavoriteDefinition(for id: UUID) {
         guard let tab = tabs[id], let fid = tab.favoriteID else { return }

@@ -140,6 +140,18 @@ struct BrowserView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
             }
+            ZStack {
+                if let presentation = window.snippetsPresentation {
+                    SnippetsPanel(library: store.snippets, presentation: presentation, windowID: window.id, themeColor: palette.accent,
+                                  dismiss: { store.dismissSnippets(in: window) },
+                                  openLink: { url in
+                                      store.dismissSnippets(in: window, refocusPage: false)
+                                      store.newTab(url: url.absoluteString, in: window)
+                                  })
+                        .id(presentation.id)
+                        .transition(.opacity.combined(with: .offset(y: -7)))
+                }
+            }.animation(reduceMotion ? nil : .easeOut(duration: 0.17), value: window.snippetsPresentation?.id)
 
         }
         .background { GeometryReader { size in Color.clear.onAppear { sidebarHeight = size.size.height }.onChange(of: size.size.height) { _, height in sidebarHeight = height } } }
@@ -153,7 +165,18 @@ struct BrowserView: View {
             }
         }
         .onChange(of: sidebarVisible) { _, _ in window.sidebarRevealTask?.cancel(); window.floatingSidebar = false; window.sidebarPointerKnown = false }
+        .onChange(of: window.showDownloads) { _, showing in
+            if showing { window.hasUnseenDownloads = false }
+        }
         .onDisappear { window.sidebarRevealTask?.cancel(); store.cancelSiteElementPick(in: window) }
+        .overlay(alignment: .bottomTrailing) {
+            if (window.notesVisible || (!sidebarVisible && !window.floatingSidebar)),
+               window.hasUnseenDownloads || window.showDownloads {
+                DownloadButton(store: store, window: window, floating: true).padding(12)
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.86, anchor: .bottomTrailing)))
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: window.hasUnseenDownloads || window.showDownloads)
         .overlay(alignment: .topTrailing) {
             if window.siteElementPick != nil {
                 HStack(spacing: 8) {
@@ -257,27 +280,11 @@ struct BrowserView: View {
                 }.frame(height: 32).padding(.top, 6)
                 NotesSidebar(library: store.notes, session: window.notesSession, palette: palette,
                              openSettings: { store.showNotesSettings?() })
-                notesSwitcher(palette).frame(maxWidth: .infinity)
+                iconButton("globe", "返回浏览", width: 30, height: 27) { store.setNotesVisible(false, in: window) }
+                    .frame(maxWidth: .infinity)
             }.padding(.horizontal, 8).padding(.bottom, 14)
                 .contentShape(Rectangle()).onHover { window.sidebarHovered = $0 }
         } else { browsingSidebar(palette) }
-    }
-    private func notesSwitcher(_ palette: SidebarPalette) -> some View {
-        HStack(spacing: 4) {
-            modeButton("globe", "浏览", selected: !window.notesVisible, palette: palette) { store.setNotesVisible(false, in: window) }
-            modeButton("book.closed", "笔记", selected: window.notesVisible, palette: palette) { store.setNotesVisible(true, in: window) }
-        }
-    }
-    private func modeButton(_ symbol: String, _ title: String, selected: Bool, palette: SidebarPalette, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 14, weight: selected ? .medium : .regular))
-                .foregroundStyle(selected ? palette.selectionText.primary.color : palette.text.secondary.color)
-                .frame(width: 30, height: 27)
-                .background(selected ? palette.selection.color : .clear, in: RoundedRectangle(cornerRadius: 7))
-                .contentShape(Rectangle())
-        }.buttonStyle(ChromeIconButtonStyle()).help(tr(title)).accessibilityLabel(tr(title))
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .accessibilityIdentifier(title == "笔记" ? "suye-notes-mode" : "suye-browse-mode")
     }
     private func browsingSidebar(_ palette: SidebarPalette) -> some View {
         let ordinaryCount = store.ordinaryTabIDs(in: window).count
@@ -285,24 +292,36 @@ struct BrowserView: View {
             HStack(spacing: 5) {
                 if !window.isFullScreen { WindowControlsAnchor().frame(width: 62, height: 32) }
                 iconButton("sidebar.left", sidebarVisible ? "收起侧栏" : "显示侧栏", size: 16, width: 28, height: 32) { store.performCommand(.toggleSidebar, in: window) }
-                Spacer(minLength: 0).background {
-                    if window.showCommand || window.preview != nil { emptySidebarArea }
-                    else if hasTopWindowDrag { WindowDragRegion().accessibilityHidden(true) }
+                if window.showCommand || window.preview != nil {
+                    emptySidebarArea.frame(height: 32)
+                } else if !window.isFullScreen {
+                    WindowDragRegion(supportsTitleBarDoubleClick: true)
+                        .frame(maxWidth: .infinity, maxHeight: 32)
+                        .accessibilityHidden(true)
+                } else {
+                    Spacer(minLength: 0)
                 }
                 if let tab = store.focusedTab(in: window) { NavigationButtons(tab: tab) }
                 else { NavigationButtons.placeholder }
             }.frame(height: 32).padding(.top, 6)
             let hasResidents = !store.residentItems(in: window).isEmpty
             addressBar(palette)
-                .background(alignment: .bottom) {
-                    if !hasResidents {
-                        TabDropAnchor(kind: .residentArea, windowID: window.id).frame(height: 8).offset(y: 8)
-                    }
-                }
             if hasResidents {
                 ResidentGrid(store: store, window: window, width: max(1, sidebarWidth - 16),
                              maximumHeight: sectionBudget.residents, importData: { importing = true })
                     .padding(.top, 4).padding(.bottom, 6)
+            } else {
+                Color.clear.frame(height: 24)
+                    .overlay {
+                        if let id = store.draggingID, store.canDropResident(.tab(id), in: window.id, before: nil) {
+                            Text(tr("松开以常驻")).font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(palette.text.secondary.color)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(0.25), style: StrokeStyle(dash: [4, 3])))
+                        }
+                    }
+                    .background { TabDropAnchor(kind: .residentArea, windowID: window.id) }
+                    .allowsHitTesting(false).accessibilityHidden(true)
             }
             FavoriteTabRows(store: store, window: window, maximumHeight: sectionBudget.favorites, rename: { renameTarget = $0 })
             HStack(spacing: 6) {
@@ -369,12 +388,9 @@ struct BrowserView: View {
                 }.background { TabDropAnchor(kind: .sidebar, windowID: window.id) }
             }
             HStack {
-                iconButton("arrow.down.to.line", "下载") { window.showDownloads.toggle() }.popover(isPresented: $window.showDownloads) {
-                    DownloadsPanel(store: store, window: window)
-                }
+                DownloadButton(store: store, window: window)
 
                 Spacer()
-                if !store.isPrivate { notesSwitcher(palette); Spacer() }
                 Menu {
                     Button(tr("新建窗口")) { store.newWindow() }
                     if !store.isPrivate {
@@ -913,8 +929,12 @@ struct CommandPanel: View {
         var rows: [CommandResult] = []
         func appendTab(_ tab: BrowserTab) {
             guard seenURLs.insert(tab.url).inserted else { return }
+            let folder = store.favoriteFolderPath(store.favoriteFolderID(for: tab.id))
+            let owner = store.owner(of: tab.id)
+            let location = (owner != nil && owner !== window ? [tr("其他窗口")] : []) + folder
             rows.append(CommandResult(id: tab.id.uuidString, title: tab.displayTitle,
-                                      source: tab.favoriteID == nil ? .tab : .favorite, address: tab.url, target: .tab(tab.id)))
+                                      source: tab.favoriteID == nil ? .tab : .favorite, address: tab.url,
+                                      location: location.isEmpty ? nil : location.joined(separator: " › "), target: .tab(tab.id)))
         }
 
         for tab in openTabs where matcher.matches(tab.displayTitle + "\n" + tab.url) { appendTab(tab) }
@@ -942,12 +962,23 @@ struct CommandPanel: View {
                 rows.append(CommandResult(id: "search:" + search, title: search, source: .recentSearch, target: .search(search)))
             }
         }
-        let matches = Array(rows.prefix(7)) + commandResults(for: query)
         let isAddress = AddressResolver.isAddress(query)
         let address = isAddress ? AddressResolver.resolve(query, preferences: preferences.values) : nil
-        return Array(matches.prefix(11)) + [CommandResult(id: "navigate",
+        if let address, let exact = rows.firstIndex(where: { row in
+            if case .tab = row.target { return row.address == address }
+            return false
+        }), exact > 0 {
+            let match = rows.remove(at: exact)
+            rows.insert(match, at: 0)
+        }
+        let folders = selectingSplit || window.commandEditsCurrent ? [] : folderResults(for: query)
+        let exactFolder = isAddress ? nil : folders.first { $0.title.caseInsensitiveCompare(query) == .orderedSame }
+        let matches = Array(((exactFolder.map { [$0] } ?? []) + Array(rows.prefix(folders.isEmpty ? 7 : 5)) +
+                             folders.filter { $0.id != exactFolder?.id } + commandResults(for: query)).prefix(11))
+        let direct = CommandResult(id: "navigate",
             title: isAddress ? query : String(format: tr("搜索 %@"), query),
-            source: isAddress ? .address : .webSearch, address: address, target: .navigate(query))]
+            source: isAddress ? .address : .webSearch, address: address, target: .navigate(query))
+        return selectingSplit ? matches + [direct] : [direct] + matches
     }
 
     private func commandResults(for term: String) -> [CommandResult] {
@@ -955,8 +986,29 @@ struct CommandPanel: View {
         return BrowserCommand.allCases.filter { $0.matches(term) && store.commandAvailable($0, in: window) }.map(commandResult)
     }
 
+    private func folderResults(for query: String) -> [CommandResult] {
+        guard !store.isPrivate, !window.isQuickLink else { return [] }
+        let matcher = LibrarySearchQuery(query)
+        let paths = store.favoriteFolderPaths()
+        let results: [CommandResult] = store.favoriteFolders.compactMap { folder in
+            let path = paths[folder.id] ?? []
+            guard matcher.matches(path.joined(separator: " ")) else { return nil }
+            return CommandResult(id: "folder:" + folder.id.uuidString, title: folder.title, source: .folder,
+                                 location: path.count > 1 ? path.dropLast().joined(separator: " › ") : nil, target: .folder(folder.id))
+        }
+        let exact = results.filter { $0.title.caseInsensitiveCompare(query) == .orderedSame }
+        return Array((exact + results.filter { $0.title.caseInsensitiveCompare(query) != .orderedSame }).prefix(3))
+    }
+
     private func commandResult(_ command: BrowserCommand) -> CommandResult {
-        CommandResult(id: "command:" + command.id, title: tr(command.titleKey), source: .command, target: .command(command))
+        let tab = store.focusedTab(in: window)
+        let title: String
+        switch command {
+        case .toggleFavorite: title = tab?.favoriteID == nil ? "移入固定区" : "移出固定区"
+        case .pin: title = tab?.pinned == true && tab?.favoriteID == nil ? "移出常驻方块" : "加入常驻方块"
+        default: title = command.titleKey
+        }
+        return CommandResult(id: "command:" + command.id, title: tr(title), source: .command, target: .command(command))
     }
 
     private var style: FloatingPanelStyle { preferences.values.resolvedCommandPanelStyle }
@@ -1080,15 +1132,24 @@ struct CommandPanel: View {
                         ? SearchSuggestionRequest(engine: preferences.values.searchEngine, query: query, customEngines: options.engines) : nil)
     }
     private func actionTitle(_ row: CommandResult) -> String {
-        if window.pendingSplit != nil { return "打开为分屏" }
-        switch row.source {
-        case .tab, .favorite: return "切换标签"
-        case .address, .clipboard: return "打开网址"
-        case .bookmark: return "打开书签"
-        case .history: return "打开页面"
-        case .webSearch, .recentSearch: return "搜索"
-        case .command: return "执行命令"
+        if let split = window.pendingSplit {
+            switch split.edge {
+            case .right: return "打开到右侧分屏"
+            case .left: return "打开到左侧分屏"
+            case .top: return "打开到上方分屏"
+            case .bottom: return "打开到下方分屏"
+            }
         }
+        let url: String?
+        switch row.target {
+        case .tab: return "切换到已有标签"
+        case .folder: return "定位固定目录"
+        case .command: return "执行命令"
+        case .url(let address): url = address
+        case .navigate(let query), .search(let query): url = AddressResolver.resolve(query, preferences: preferences.values)
+        }
+        guard let url else { return "打开网址" }
+        return store.addressDestination(for: url, in: window) == .currentTab ? "在当前页打开" : "在新标签页打开"
     }
     private func keyboardFooter(selected: CommandResult?, showsLabels: Bool) -> some View {
         HStack(spacing: 12) {
@@ -1115,8 +1176,9 @@ struct CommandPanel: View {
     private func resultRow(_ row: CommandResult, selected: Bool, height: CGFloat, palette: FloatingPanelPalette) -> some View {
         let text = selected ? palette.selectionText : palette.surface.text
         let source = tr(row.source.rawValue)
+        let action = tr(actionTitle(row))
         let title = row.displayTitle
-        let detail = [source, row.address].compactMap { $0 }.joined(separator: " · ")
+        let detail = [source, row.location, row.address].compactMap { $0 }.joined(separator: " · ")
         return Button { execute(row) } label: {
             HStack(spacing: 10) {
                 Group {
@@ -1130,14 +1192,18 @@ struct CommandPanel: View {
                 }.frame(width: 24).accessibilityHidden(true)
                 Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(source).font(.system(size: 12, weight: .medium)).foregroundStyle(text.secondary.color)
+                if let location = row.location {
+                    Text(location).font(.system(size: 11)).foregroundStyle(text.secondary.color)
+                        .lineLimit(1).truncationMode(.head).frame(maxWidth: 102)
+                }
+                Text(selected && row.source != .command ? action : source).font(.system(size: 12, weight: .medium)).foregroundStyle(text.secondary.color)
                     .lineLimit(1).fixedSize(horizontal: true, vertical: false).layoutPriority(1)
             }.padding(.horizontal, 10).frame(height: height).contentShape(Rectangle())
                 .foregroundStyle(text.primary.color)
                 .background(selected ? palette.selection.color : .clear, in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.plain).help(detail)
             .accessibilityLabel(title + ", " + source)
-            .accessibilityHint([tr(actionTitle(row)), row.address].compactMap { $0 }.joined(separator: " · "))
+            .accessibilityHint([action, row.location, row.address].compactMap { $0 }.joined(separator: " · "))
             .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
     private func enterCommandMode() -> Bool {
@@ -1216,7 +1282,13 @@ struct CommandPanel: View {
             if window.pendingSplit != nil { store.chooseTabForSplit(id, in: window); return }
             if store.owner(of: id) !== window { store.dismissAddress(in: window, refocusPage: false) }
             store.selectTab(id)
-        case .url(let url): store.submitAddress(url, in: window, newTab: true)
+            if let owner = store.owner(of: id), let folder = store.favoriteFolderID(for: id) {
+                store.revealFavoriteFolder(folder, in: owner, tabID: id)
+            }
+        case .url(let url): store.submitAddress(url, in: window)
+        case .folder(let id):
+            store.dismissAddress(in: window)
+            store.revealFavoriteFolder(id, in: window)
         case .command(let command): store.performCommand(command, in: window)
         }
     }

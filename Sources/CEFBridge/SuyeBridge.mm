@@ -31,6 +31,8 @@ static std::map<int,CefRefPtr<CefBrowser>> browsers;
 static NSEventModifierFlags linkModifiers = 0;
 static NSTimeInterval linkTime = 0;
 static NSInteger linkWindow = -1;
+static __weak PBWebView *externalLinkInputView;
+static NSTimeInterval externalLinkInputTime;
 static bool quitting = false;
 static bool ready = false;
 static std::map<uint32_t,CefRefPtr<CefDownloadItemCallback>> downloadCallbacks;
@@ -223,6 +225,18 @@ class EngineApp final : public CefApp, public CefBrowserProcessHandler {
 - (void)sendEvent:(NSEvent *)event {
   if(event.type==NSEventTypeRightMouseDown || event.type==NSEventTypeLeftMouseDown || event.type==NSEventTypeLeftMouseUp || event.type==NSEventTypeOtherMouseUp || event.type==NSEventTypeKeyDown) {
     linkModifiers=event.modifierFlags; linkTime=NSProcessInfo.processInfo.systemUptime; linkWindow=event.windowNumber;
+  }
+  if(event.type==NSEventTypeLeftMouseDown || event.type==NSEventTypeLeftMouseUp || event.type==NSEventTypeKeyDown) {
+    NSView *hit=nil;
+    if(event.type==NSEventTypeKeyDown) {
+      NSResponder *responder=event.window.firstResponder;
+      if([responder isKindOfClass:NSView.class]) hit=(NSView *)responder;
+    } else {
+      hit=[event.window.contentView.superview hitTest:event.locationInWindow];
+    }
+    while(hit && ![hit isKindOfClass:PBWebView.class]) hit=hit.superview;
+    externalLinkInputView=(PBWebView *)hit;
+    externalLinkInputTime=NSProcessInfo.processInfo.systemUptime;
   }
   CefScopedSendingEvent scope; [super sendEvent:event];
 }
@@ -442,7 +456,7 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     const auto referrer=request->GetReferrerURL();
     CefRefPtr<SuyeClient> self(this);
     dispatch_async(dispatch_get_main_queue(),^{
-      if(browser->IsValid()) self->handleFeishuLink(address, feishuSource(browser,frame,referrer));
+      if(browser->IsValid()) self->handleFeishuLink(browser,address,feishuSource(browser,frame,referrer),false);
     });
   }
   static bool isFeishuScheme(NSString *address) {
@@ -459,7 +473,18 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     if(auto main=browser->GetMainFrame()) return main->GetURL();
     return {};
   }
-  bool handleFeishuLink(const CefString& target, const CefString& source) {
+  static NSString *feishuOrigin(NSURL *url) {
+    if(!url) return nil;
+    NSURLComponents *components=[NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    NSString *host=components.host.lowercaseString;
+    if(![components.scheme.lowercaseString isEqualToString:@"https"] || !host.length ||
+       components.user || components.password || (components.port && components.port.unsignedIntegerValue>65535)) return nil;
+    components.scheme=@"https"; components.host=host;
+    if(components.port.integerValue==443) components.port=nil;
+    components.path=@""; components.query=nil; components.fragment=nil;
+    return components.string;
+  }
+  bool handleFeishuLink(CefRefPtr<CefBrowser> browser,const CefString& target,const CefString& source,bool gesture) {
     NSURL *url=[NSURL URLWithString:String(target)];
     if(!isFeishuScheme(String(target))) return false;
     NSURL *referrer=[NSURL URLWithString:String(source)];
@@ -470,7 +495,8 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     }
     PBWebView *view=view_;
     NSWindow *window=view.window;
-    if(!trusted || ![referrer.scheme.lowercaseString isEqualToString:@"https"] || !url.host.length ||
+    NSString *origin=feishuOrigin(referrer);
+    if(!trusted || !origin || !url.host.length ||
        url.user || url.password || !window.isKeyWindow || window.attachedSheet) return true;
     NSWorkspace *workspace=NSWorkspace.sharedWorkspace;
     NSURL *application=[workspace URLForApplicationToOpenURL:url];
@@ -487,13 +513,37 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
       [alert beginSheetModalForWindow:window completionHandler:nil];
       return true;
     }
+    NSString *scheme=url.scheme.lowercaseString;
+    auto main=browser->GetMainFrame();
+    NSString *topOrigin=main ? feishuOrigin([NSURL URLWithString:String(main->GetURL())]) : nil;
+    id<PBWebViewDelegate> delegate=view.pageDelegate;
+    bool canRemember=!privateSessionID_.length && [origin isEqualToString:topOrigin] &&
+      [delegate respondsToSelector:@selector(page:allowsExternalApplication:scheme:origin:)] &&
+      [delegate respondsToSelector:@selector(page:rememberExternalApplication:scheme:origin:)];
+    bool recentlyClicked=externalLinkInputView==view && NSProcessInfo.processInfo.systemUptime-externalLinkInputTime<1.5;
+    auto open=^{
+      [workspace openURLs:@[url] withApplicationAtURL:application configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
+    };
+    if(canRemember && (gesture || recentlyClicked) &&
+       [delegate page:view allowsExternalApplication:identifier scheme:scheme origin:origin]) {
+      externalLinkInputView=nil;
+      open();
+      return true;
+    }
     alert.messageText=localized(@"打开飞书客户端？");
-    alert.informativeText=[NSString stringWithFormat:localized(@"%@ 请求在飞书客户端中打开链接。"),host];
+    alert.informativeText=[NSString stringWithFormat:localized(@"%@ 请求在飞书客户端中打开链接。"),referrer.port ? origin : host];
     [alert addButtonWithTitle:localized(@"打开")];
     [alert addButtonWithTitle:localized(@"取消")];
+    if(canRemember) [alert addButtonWithTitle:localized(@"始终允许此网站打开飞书")];
+    __weak PBWebView *weakView=view;
     [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
-      if(response==NSAlertFirstButtonReturn)
-        [workspace openURLs:@[url] withApplicationAtURL:application configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
+      if(response==NSAlertFirstButtonReturn || (canRemember && response==NSAlertThirdButtonReturn)) {
+        if(response==NSAlertThirdButtonReturn) {
+          PBWebView *current=weakView;
+          [current.pageDelegate page:current rememberExternalApplication:identifier scheme:scheme origin:origin];
+        }
+        open();
+      }
     }];
     return true;
   }
@@ -502,7 +552,7 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     const auto address=request->GetURL();
     if(isFeishuScheme(String(address))) {
       // The Feishu Applink page launches the external protocol in a hidden iframe.
-      return handleFeishuLink(address,feishuSource(browser,frame,request->GetReferrerURL()));
+      return handleFeishuLink(browser,address,feishuSource(browser,frame,request->GetReferrerURL()),gesture);
     }
     if(frame->IsMain()) {
       const auto transition=request->GetTransitionType();
@@ -595,11 +645,11 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     PBWebView *view=view_; [view browserClosed]; [view.pageDelegate pageClosed:view];
     if(quitting && browsers.empty()) CefQuitMessageLoop();
   }
-  bool OnBeforePopup(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,int,const CefString& url,const CefString&,
+  bool OnBeforePopup(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,int,const CefString& url,const CefString&,
     WindowOpenDisposition disposition,bool gesture,const CefPopupFeatures&,CefWindowInfo& info,CefRefPtr<CefClient>& client,
     CefBrowserSettings&,CefRefPtr<CefDictionaryValue>&,bool*) override {
     PBWebView *view=view_;
-    if(!view.pageDelegate || handleFeishuLink(url,frame->GetURL())) return true;
+    if(!view.pageDelegate || handleFeishuLink(browser,url,frame->GetURL(),gesture)) return true;
     const auto background=disposition==CEF_WOD_NEW_BACKGROUND_TAB;
     NSString *address=url.empty() ? @"about:blank" : String(url);
     NSURL *destination=[NSURL URLWithString:address];
@@ -632,12 +682,12 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     if(frame->IsMain() && code!=ERR_ABORTED){ PBWebView *view=view_; [view.pageDelegate page:view loadFailed:String(text)]; }
   }
   void OnBeforeContextMenu(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefContextMenuParams> params,CefRefPtr<CefMenuModel> model) override {
+    PBWebView *view=view_;
     if(!params->GetLinkUrl().empty()){
-      PBWebView *source=view_;
-      if([source.previewModifier isEqualToString:@"control"] && previewLink(source,params->GetLinkUrl(),true)) {
-        model->Clear(); [source.pageDelegate page:source openURL:String(params->GetLinkUrl()) preview:YES]; return;
+      if([view.previewModifier isEqualToString:@"control"] && previewLink(view,params->GetLinkUrl(),true)) {
+        model->Clear(); [view.pageDelegate page:view openURL:String(params->GetLinkUrl()) preview:YES]; return;
       }
-      PBWebView *view=view_; NSBundle *bundle=[NSBundle bundleWithPath:[[NSBundle mainBundle] pathForResource:view.interfaceLanguage ofType:@"lproj"]];
+      NSBundle *bundle=[NSBundle bundleWithPath:[[NSBundle mainBundle] pathForResource:view.interfaceLanguage ofType:@"lproj"]];
       NSString *label=[bundle localizedStringForKey:@"预览链接" value:@"预览链接" table:nil];
       model->AddSeparator(); model->AddItem(26501,label.UTF8String);
       if([view.pageDelegate page:view canOpenLinkInSplit:String(params->GetLinkUrl())]) {
@@ -645,9 +695,27 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
         model->AddItem(26502,split.UTF8String);
       }
     }
+    id<PBWebViewDelegate> delegate=view.pageDelegate;
+    if(!view.isPrivateBrowsing && !params->IsEditable() &&
+       [delegate respondsToSelector:@selector(canSaveSnippetFromPage:)] && [delegate canSaveSnippetFromPage:view] &&
+       (!params->GetSelectionText().empty() || !params->GetLinkUrl().empty())) {
+      NSBundle *bundle=[NSBundle bundleWithPath:[[NSBundle mainBundle] pathForResource:view.interfaceLanguage ofType:@"lproj"]];
+      NSString *label=[bundle localizedStringForKey:@"存入速查" value:@"存入速查" table:nil];
+      model->AddSeparator(); model->AddItem(26503,label.UTF8String);
+    }
   }
   bool OnContextMenuCommand(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefContextMenuParams> params,int command,EventFlags) override {
     PBWebView *view=view_;
+    if(command==26503) {
+      id<PBWebViewDelegate> delegate=view.pageDelegate;
+      if(view.isPrivateBrowsing || params->IsEditable() ||
+         ![delegate respondsToSelector:@selector(page:saveSnippet:source:asLink:)]) return true;
+      CefString selection=params->GetSelectionText();
+      bool asLink=selection.empty();
+      if(asLink) selection=params->GetLinkUrl();
+      if(!selection.empty()) [delegate page:view saveSnippet:String(selection) source:String(params->GetPageUrl()) asLink:asLink];
+      return true;
+    }
     if(command==26502) { [view.pageDelegate page:view openLinkInSplit:String(params->GetLinkUrl())]; return true; }
     if(command!=26501)return false;
     [view.pageDelegate page:view openURL:String(params->GetLinkUrl()) preview:YES]; return true;
@@ -660,6 +728,8 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
   bool OnBeforeDownload(CefRefPtr<CefBrowser>,CefRefPtr<CefDownloadItem> item,const CefString& suggested,CefRefPtr<CefBeforeDownloadCallback> callback) override {
     downloadNames[item->GetId()]=suggested.ToString();
     PBWebView *view=view_;
+    NSString *windowID=view.window.identifier;
+    if(windowID.length) downloadWindows_[item->GetId()]=windowID.UTF8String;
     NSString *name=[String(suggested) lastPathComponent];
     callback->Continue([view.downloadDirectory stringByAppendingPathComponent:name].UTF8String,view.askDownloadLocation); return true;
   }
@@ -702,16 +772,22 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     }
     auto suggested=item->GetSuggestedFileName();
     if(suggested.empty() && downloadNames.contains(item->GetId())) suggested=downloadNames[item->GetId()];
+    const auto origin=downloadWindows_.find(item->GetId());
+    NSString *windowID=origin==downloadWindows_.end() ? (view_.window.identifier ?: @"") : @(origin->second.c_str());
     NSDictionary *data=@{@"id":@(item->GetId()),@"url":String(item->GetOriginalUrl()),@"name":String(suggested),
       @"path":String(item->GetFullPath()),@"received":@(item->GetReceivedBytes()),@"total":@(item->GetTotalBytes()),
-      @"status":status,@"failure":failure,@"privateSession":privateSessionID_ ?: @""};
+      @"status":status,@"failure":failure,@"privateSession":privateSessionID_ ?: @"",@"window":windowID};
     // A download may outlive the tab that started it. Its state belongs to the
     // app, rather than the weak PBWebView delegate.
     [[NSNotificationCenter defaultCenter] postNotificationName:@"SuyeDownloadUpdated" object:nil userInfo:data];
-    if(!item->IsInProgress()) downloadNames.erase(item->GetId());
+    if(!item->IsInProgress()) {
+      downloadNames.erase(item->GetId());
+      downloadWindows_.erase(item->GetId());
+    }
   }
  private:
   bool closeApproved_=false;
+  std::map<uint32_t,std::string> downloadWindows_;
   __weak PBWebView *view_;
   NSString *privateSessionID_;
   PBWebView *pendingPopup_=nil;

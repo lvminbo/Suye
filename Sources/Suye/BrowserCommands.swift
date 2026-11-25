@@ -2,7 +2,7 @@ import Foundation
 
 enum BrowserCommand: String, CaseIterable, Identifiable {
     case settings, newWindow, restoreClosed, clearTabs, restoreCleared, toggleSidebar, splitRight, splitBottom, unsplit, detach
-    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite, fillPassword, notes, promotePreview
+    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite, fillPassword, notes, openSnippets, promotePreview
     case minimizeWindow, closeWindow, manageExtensions
     case copyURL, copyCleanURL, copySplitLinks, pin, resetPinned, mute, find, printPage, zoomIn, zoomOut, resetZoom, history, bookmarks, downloads, developerTools
     var id: String { rawValue }
@@ -18,6 +18,7 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .closeWindow: return "关闭窗口"
         case .manageExtensions: return "管理与迁移扩展…"
         case .notes: return "笔记"
+        case .openSnippets: return KeyboardAction.openSnippets.title
         case .fillPassword: return "填写网站密码…"
         case .settings: return "打开设置"
         case .newWindow: return "新建窗口"
@@ -31,7 +32,7 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .splitBottom: return "新建下方分屏"
         case .unsplit: return "移出分屏"
         case .detach: return "移到新窗口"
-        case .pin: return "切换标签置顶"
+        case .pin: return "加入或移出常驻方块"
         case .toggleFavorite: return KeyboardAction.toggleFavorite.title
         case .resetPinned: return "回到固定网址"
         case .mute: return "切换标签静音"
@@ -58,6 +59,7 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .closeWindow: return "close window 关闭 窗口"
         case .manageExtensions: return "manage extensions add extension 扩展 管理扩展 扩展设置"
         case .notes: return "notes markdown sticky note memo 笔记 便利贴 备忘"
+        case .openSnippets: return "snippets quick reference saved text 速查 常用片段 查资料"
         case .fillPassword: return "fill saved website login password credentials 填写 密码 登录"
         case .settings: return "settings preferences 设置 偏好"
         case .newWindow: return "new window 新窗口"
@@ -72,7 +74,7 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .unsplit: return "unsplit remove split 移出分屏"
         case .detach: return "detach move window 独立窗口"
         case .pin: return "pin unpin tab 固定 置顶"
-        case .toggleFavorite: return "favorite unfavorite add remove favorites 移到收藏区 移出收藏区"
+        case .toggleFavorite: return "pin unpin favorite unfavorite add remove favorites 移到收藏区 移出收藏区 固定"
         case .resetPinned: return "reset pinned url 固定 重置 置顶"
         case .mute: return "mute unmute audio sound 静音 声音"
         case .find: return "find search page 查找 页面"
@@ -93,10 +95,11 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
     }
 }
 struct CommandResult: Identifiable {
-    enum Target { case navigate(String), tab(UUID), url(String), search(String), command(BrowserCommand) }
+    enum Target { case navigate(String), tab(UUID), url(String), search(String), folder(UUID), command(BrowserCommand) }
     enum Source: String {
         case tab = "标签页"
-        case favorite = "收藏"
+        case favorite = "固定标签"
+        case folder = "固定目录"
         case bookmark = "书签"
         case history = "历史"
         case clipboard = "剪贴板网址"
@@ -111,6 +114,7 @@ struct CommandResult: Identifiable {
             case .clipboard: return "clipboard"
             case .recentSearch: return "clock.arrow.circlepath"
             case .webSearch: return "magnifyingglass"
+            case .folder: return "folder"
             case .command: return "command"
             }
         }
@@ -126,6 +130,7 @@ struct CommandResult: Identifiable {
     var title: String
     var source: Source
     var address: String? = nil
+    var location: String? = nil
     var target: Target
 
     var displayTitle: String {

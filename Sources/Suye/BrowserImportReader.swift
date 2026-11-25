@@ -10,6 +10,8 @@ struct BrowserImportItemResult: Identifiable {
 struct BrowserImportPreview {
     var profileID: String
     var kinds: Set<BrowserImportKind>
+    var sidebarProfileID: String?
+    var sidebarItem: BrowserImportItemResult?
     var bookmarks: [Bookmark] = []
     var history: [HistoryEntry] = []
     var arcSidebar: [ArcSidebarLink] = []
@@ -38,9 +40,11 @@ enum BrowserImportReader {
         var seen: Set<[String]> = []
         return rows.compactMap { row in
             guard let rawRole = row["arcRole"] as? String, let role = ArcSidebarRole(rawValue: rawRole),
-                  let address = row["url"] as? String, let url = URL(string: address), isWebLink(url),
-                  seen.insert([rawRole, address]).inserted else { return nil }
-            return ArcSidebarLink(role: role, url: address, title: row["title"] as? String ?? url.host ?? address)
+                  let address = row["url"] as? String, let url = URL(string: address), isWebLink(url) else { return nil }
+            let path = role == .pinned ? (row["arcFolderPath"] as? [String] ?? []) : []
+            let link = ArcSidebarLink(role: role, url: address, title: row["title"] as? String ?? url.host ?? address, folderPath: path)
+            guard seen.insert([rawRole, address] + link.destinationPath.map { $0.lowercased() }).inserted else { return nil }
+            return link
         }
     }
 
@@ -53,10 +57,11 @@ enum BrowserImportReader {
         }
     }
 
-    private static func arcRow(_ url: URL, title: String?, path: [String], role: ArcSidebarRole?) -> [String: Any] {
+    private static func arcRow(_ url: URL, title: String?, path: [String], role: ArcSidebarRole?, folderPath: [String]) -> [String: Any] {
         var row: [String: Any] = ["title": title.flatMap { $0.isEmpty ? nil : $0 } ?? url.host ?? url.absoluteString,
                                   "url": url.absoluteString, "path": path]
         if let role { row["arcRole"] = role.rawValue }
+        if !folderPath.isEmpty { row["arcFolderPath"] = folderPath }
         return row
     }
 
@@ -88,14 +93,18 @@ enum BrowserImportReader {
             while let folder = folders.last, folder.indent >= indent { folders.removeLast() }
             let address = item.hasPrefix("<") && item.hasSuffix(">") ? String(item.dropFirst().dropLast()) : item
             let path = [root] + headings.map(\.title) + folders.map(\.title)
-            let role = path.reversed().lazy.compactMap(arcRole).first
+            let headingTitles = headings.map(\.title)
+            let labels = headingTitles + folders.map(\.title)
+            let roleSection = headingTitles.lastIndex { arcRole($0) != nil } ?? labels.lastIndex { arcRole($0) != nil }
+            let role = roleSection.flatMap { arcRole(labels[$0]) }
+            let folderPath = role == .pinned ? labels.enumerated().compactMap { $0.offset == roleSection ? nil : $0.element } : []
             if !address.contains(where: \.isWhitespace), let url = URL(string: address), isWebLink(url) {
-                rows.append(arcRow(url, title: nil, path: path, role: role))
+                rows.append(arcRow(url, title: nil, path: path, role: role, folderPath: folderPath))
             } else if item.contains("]("), let attributed = try? AttributedString(markdown: item, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
                 for (link, range) in attributed.runs[\.link] {
                     guard let link, isWebLink(link) else { continue }
                     let title = String(attributed[range].characters)
-                    rows.append(arcRow(link, title: title, path: path, role: role))
+                    rows.append(arcRow(link, title: title, path: path, role: role, folderPath: folderPath))
                 }
             } else if bullet && !item.contains("://") {
                 let title = item.trimmingCharacters(in: CharacterSet(charactersIn: "*_: ").union(.whitespaces))
@@ -129,7 +138,8 @@ enum BrowserImportReader {
                     let tab = tabData["_0"] as? Object ?? tabData
                     if let address = tab["savedURL"] as? String, let url = URL(string: address), isWebLink(url) {
                         let title = (item["title"] as? String) ?? (tab["savedTitle"] as? String)
-                        rows.append(arcRow(url, title: title, path: path, role: role))
+                        let folderPath = role == .pinned ? [path[1]] + path.dropFirst(3) : []
+                        rows.append(arcRow(url, title: title, path: path, role: role, folderPath: folderPath))
                     }
                 }
                 var childPath = path
@@ -194,7 +204,8 @@ enum BrowserImportReader {
             return (rows, notices.isEmpty ? nil : notices.joined(separator: "\n"))
         }
     }
-    static func preview(_ profile: BrowserImportProfile, kinds: Set<BrowserImportKind>) -> BrowserImportPreview {
+    static func preview(_ profile: BrowserImportProfile, kinds: Set<BrowserImportKind>,
+                        includingSidebar sidebar: BrowserImportProfile? = nil) -> BrowserImportPreview {
         var preview = BrowserImportPreview(profileID: profile.id, kinds: kinds)
         for kind in BrowserImportKind.allCases where kinds.contains(kind) {
             do {
@@ -207,6 +218,13 @@ enum BrowserImportReader {
                 else { preview.history = history(rows) }
                 preview.items.append(BrowserImportItemResult(kind: kind, count: kind == .bookmarks ? preview.bookmarks.filter { !$0.url.isEmpty }.count : preview.history.count, warning: result.warning))
             } catch { preview.items.append(BrowserImportItemResult(kind: kind, count: 0, error: error.localizedDescription)) }
+        }
+        if let sidebar, profile.source == .arc, !profile.isArcSidebar, sidebar.isArcSidebar {
+            let side = self.preview(sidebar, kinds: [.bookmarks])
+            preview.sidebarProfileID = sidebar.id
+            preview.sidebarItem = side.items.first
+            preview.bookmarks += side.bookmarks
+            preview.arcSidebar = side.arcSidebar
         }
         return preview
     }

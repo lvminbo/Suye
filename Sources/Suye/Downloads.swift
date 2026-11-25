@@ -14,12 +14,26 @@ extension BrowserStore {
             downloads.append(BrowserDownload(engineID: engineID, url: url, name: name.isEmpty ? tr("下载") : name))
             index = downloads.count - 1
         }
-        downloads[index].path = data["path"] as? String ?? downloads[index].path
+        let previous = downloads[index]
+        if !path.isEmpty { downloads[index].path = path }
         if !name.isEmpty { downloads[index].name = name }
         downloads[index].received = (data["received"] as? NSNumber)?.int64Value ?? 0
         downloads[index].total = (data["total"] as? NSNumber)?.int64Value ?? 0
         downloads[index].status = DownloadStatus(rawValue: data["status"] as? String ?? "") ?? .running
         downloads[index].failure = data["failure"] as? String
+        let item = downloads[index]
+        let started = previous.path.isEmpty && !item.path.isEmpty && (item.status == .running || item.status == .complete)
+        let completed = previous.status != .complete && item.status == .complete
+        if started || completed {
+            let id = (data["window"] as? String).flatMap(UUID.init(uuidString:))
+            let keyID = NSApp?.keyWindow?.identifier.flatMap { UUID(uuidString: $0.rawValue) }
+            let available = windows.filter { !$0.closing }
+            let target = available.first { $0.id == id } ?? available.first { $0.id == keyID } ?? available.first
+            if let target {
+                if started { target.downloadPulse &+= 1 }
+                target.hasUnseenDownloads = !target.showDownloads
+            }
+        }
         if downloads[index].status == .complete, !downloads[index].path.isEmpty, !completedDownloads.contains(downloads[index].path) {
             completedDownloads.append(downloads[index].path)
         }
@@ -36,6 +50,7 @@ extension BrowserStore {
         tab.ensureWeb().downloadURL(item.url)
     }
 }
+
 struct DownloadsPanel: View {
     @ObservedObject var store: BrowserStore
     @ObservedObject var window: BrowserWindowState

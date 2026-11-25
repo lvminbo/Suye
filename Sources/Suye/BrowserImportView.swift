@@ -27,8 +27,25 @@ struct BrowserImportPanel: View {
     @State private var error = ""
     @State private var fileImporting = false
     @State private var restoreArcSidebar = true
+    @State private var includeArcOpenTabs = false
+    @State private var includeArcSidebar = true
     @State private var arcCounts: [ArcSidebarRole: Int] = [:]
-    private var selected: BrowserImportProfile? { profiles.first { $0.id == selectedID } }
+    private var sidebarProfile: BrowserImportProfile? { profiles.first(where: \.isArcSidebar) }
+    private var personalProfiles: [BrowserImportProfile] { profiles.filter { !$0.isArcSidebar } }
+    private var selectableProfiles: [BrowserImportProfile] { personalProfiles.isEmpty ? profiles : personalProfiles }
+    private var selected: BrowserImportProfile? { selectableProfiles.first { $0.id == selectedID } }
+    private var additionalSidebar: BrowserImportProfile? {
+        includeArcSidebar && selected?.isArcSidebar == false ? sidebarProfile : nil
+    }
+    private var canPreview: Bool { selected != nil && (!kinds.isEmpty || additionalSidebar != nil) }
+    private var selectedArcLinks: [ArcSidebarLink] {
+        guard restoreArcSidebar else { return [] }
+        return (preview?.arcSidebar ?? []).filter { $0.role != .open || includeArcOpenTabs }
+    }
+    private var canCommitPreview: Bool {
+        guard let preview else { return false }
+        return !preview.bookmarks.isEmpty || !preview.history.isEmpty || !selectedArcLinks.isEmpty
+    }
     private var accent: Color { Color(nsColor: NSColor(suyeHex: scheme == .dark ? "B8C6B8" : "526959")!) }
 
     var body: some View {
@@ -55,6 +72,9 @@ struct BrowserImportPanel: View {
                         ForEach((preview?.items ?? []).filter { $0.warning != nil }) { item in
                             if let warning = item.warning { Text(tr(warning)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                         }
+                        if let error = preview?.sidebarItem?.error ?? preview?.sidebarItem?.warning {
+                            Text(tr("Arc 侧栏书签") + " · " + tr(error)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
                         if !error.isEmpty {
                             Text(tr("部分资料未导入，请重试。") + " " + error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
                             Button(tr("重试")) { self.result = nil; commit() }.disabled(busy)
@@ -67,12 +87,17 @@ struct BrowserImportPanel: View {
                         }
                         if let preview {
                             Divider()
-                            if !preview.arcSidebar.isEmpty {
-                                Toggle(tr("同时恢复 Arc 侧栏标签"), isOn: $restoreArcSidebar).disabled(busy)
-                                ForEach(ArcSidebarRole.allCases, id: \.self) { role in
-                                    let count = preview.arcSidebar.filter { $0.role == role }.count
-                                    if count > 0 { summary(tr(role.label), value: String(count), symbol: "sidebar.left") }
+                            if let item = preview.sidebarItem {
+                                let summary = item.error ?? String(item.count)
+                                Text(tr("Arc 侧栏书签") + " · " + tr(summary))
+                                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                if let warning = item.warning {
+                                    Text(tr(warning)).font(.caption).foregroundStyle(.secondary)
                                 }
+                            }
+                            if !preview.arcSidebar.isEmpty {
+                                ArcSidebarImportOptions(links: preview.arcSidebar, restoresSidebar: $restoreArcSidebar,
+                                                       includesOpenTabs: $includeArcOpenTabs).disabled(busy)
                             }
                             ForEach(preview.items.filter { $0.error != nil }) { item in
                                 if let error = item.error {
@@ -84,10 +109,10 @@ struct BrowserImportPanel: View {
                                     Text(tr(warning)).font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                                 }
                             }
-                            if preview.items.contains(where: { $0.error != nil }) {
+                            if preview.sidebarItem?.error != nil || preview.items.contains(where: { $0.error != nil }) {
                                 Text(tr("仅导入成功读取的项目。"))
                                     .font(.system(size: 11)).foregroundStyle(.secondary)
-                            } else if !preview.hasRecords {
+                            } else if !canCommitPreview {
                                 Text(tr("所选项目中没有可导入的记录。")) .font(.system(size: 12)).foregroundStyle(.secondary)
                             }
                         }
@@ -103,7 +128,7 @@ struct BrowserImportPanel: View {
                 if result == nil {
                     Button(tr(preview == nil ? "预览资料" : "确认导入")) {
                         if preview == nil { readPreview() } else { commit() }
-                    }.buttonStyle(.borderedProminent).disabled(busy || selected == nil || kinds.isEmpty || (preview != nil && preview?.hasRecords != true))
+                    }.buttonStyle(.borderedProminent).disabled(busy || !canPreview || (preview != nil && !canCommitPreview))
                 }
             }
         }.padding(28).frame(width: 650, height: 520)
@@ -116,9 +141,9 @@ struct BrowserImportPanel: View {
     @ViewBuilder private var profileChoices: some View {
         if let selected {
             Text(tr("个人资料")).font(.system(size: 13, weight: .semibold))
-            if profiles.count > 1 {
+            if selectableProfiles.count > 1 {
                 Picker(tr("个人资料"), selection: Binding(get: { selectedID ?? selected.id }, set: { selectProfile($0) })) {
-                    ForEach(profiles) { profile in Text(profileName(profile)).tag(profile.id) }
+                    ForEach(selectableProfiles) { profile in Text(profileName(profile)).tag(profile.id) }
                 }.labelsHidden().disabled(busy)
             } else {
                 Text(profileName(selected)).font(.system(size: 13))
@@ -132,6 +157,13 @@ struct BrowserImportPanel: View {
                     })).disabled(busy || !selected.availableKinds.contains(kind))
                 }
             }.toggleStyle(.checkbox).font(.system(size: 13))
+            if !selected.isArcSidebar && sidebarProfile != nil {
+                Toggle(tr("导入 Arc 侧栏"), isOn: $includeArcSidebar)
+                    .toggleStyle(.checkbox).font(.system(size: 13)).disabled(busy)
+                    .onChange(of: includeArcSidebar) { _, _ in resetPreview() }
+            } else if selected.isArcSidebar {
+                Text(tr("访问历史需从 Arc 个人资料导入。")).font(.caption).foregroundStyle(.secondary)
+            }
         }
 
         if busy {
@@ -190,6 +222,9 @@ struct BrowserImportPanel: View {
     }
     private func chooseSource(_ value: BrowserImportSource) {
         source = value; profiles = []; selectedID = nil; accessDenied = false; preview = nil; error = ""; busy = true
+        includeArcSidebar = true
+        restoreArcSidebar = true
+        includeArcOpenTabs = false
         let token = request.begin(kind: value.rawValue)
         let home = BrowserImportEnvironment.home
         DispatchQueue.global(qos: .userInitiated).async {
@@ -197,25 +232,28 @@ struct BrowserImportPanel: View {
             DispatchQueue.main.async {
                 guard request.accepts(token, kind: value.rawValue), source == value else { return }
                 profiles = found.profiles; accessDenied = found.accessDenied; busy = false
-                if let first = profiles.first { selectProfile(first.id) }
+                if let first = selectableProfiles.first { selectProfile(first.id) }
             }
         }
     }
     private func readPreview() {
-        guard let profile = selected, !kinds.isEmpty else { return }
-        busy = true; error = ""; let selectedKinds = kinds, token = request.begin(kind: profile.id)
+        guard let profile = selected, canPreview else { return }
+        busy = true; error = ""
+        let selectedKinds = kinds, sidebar = additionalSidebar, token = request.begin(kind: profile.id)
         DispatchQueue.global(qos: .userInitiated).async {
-            let data = BrowserImportReader.preview(profile, kinds: selectedKinds)
+            let data = BrowserImportReader.preview(profile, kinds: selectedKinds, includingSidebar: sidebar)
             DispatchQueue.main.async {
-                guard request.accepts(token, kind: profile.id), selectedID == profile.id, kinds == selectedKinds else { return }
+                guard request.accepts(token, kind: profile.id), selectedID == profile.id, kinds == selectedKinds,
+                      additionalSidebar?.id == sidebar?.id else { return }
                 preview = data; busy = false
             }
         }
     }
     private func commit() {
-        guard let preview, preview.profileID == selectedID, preview.kinds == kinds, preview.hasRecords, !busy, result == nil else { return }
+        guard let preview, preview.profileID == selectedID, preview.kinds == kinds,
+              preview.sidebarProfileID == additionalSidebar?.id, canCommitPreview, !busy, result == nil else { return }
         busy = true
-        let sidebar = restoreArcSidebar ? preview.arcSidebar : []
+        let sidebar = selectedArcLinks
         store.importLibraryToChromium(bookmarks: preview.bookmarks, history: preview.history) { added in
             busy = false
             guard let added else { error = store.bookmarkService.error ?? "无法保存本地资料"; return }
@@ -227,5 +265,39 @@ struct BrowserImportPanel: View {
                 error = tr("无法保存本地资料")
             }
         }
+    }
+}
+
+struct ArcSidebarImportOptions: View {
+    let links: [ArcSidebarLink]
+    @Binding var restoresSidebar: Bool
+    @Binding var includesOpenTabs: Bool
+
+    var body: some View {
+        let counts = Dictionary(grouping: links, by: \.role).mapValues(\.count)
+        let folders = Set(links.lazy.filter { $0.role == .pinned }.map {
+            $0.destinationPath.isEmpty ? tr("固定区") : $0.destinationPath.joined(separator: " › ")
+        }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        VStack(alignment: .leading, spacing: 7) {
+            Toggle(tr("同时恢复 Arc 侧栏标签"), isOn: $restoresSidebar)
+            if restoresSidebar {
+                ForEach([ArcSidebarRole.favorite, .pinned], id: \.self) { role in
+                    if let count = counts[role] {
+                        Label(tr(role.label) + " · \(count)", systemImage: role == .favorite ? "square.grid.2x2" : "folder")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if !folders.isEmpty {
+                    DisclosureGroup(tr("查看固定目录")) {
+                        ForEach(folders, id: \.self) { folder in
+                            Text(folder).foregroundStyle(.secondary).lineLimit(1).help(folder)
+                        }
+                    }
+                }
+                if let count = counts[.open] {
+                    Toggle(tr("同时导入普通标签") + " · \(count)", isOn: $includesOpenTabs)
+                }
+            }
+        }.font(.system(size: 12))
     }
 }

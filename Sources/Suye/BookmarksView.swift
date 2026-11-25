@@ -186,7 +186,7 @@ struct BookmarksView: View {
         if !row.isFolder {
             Button(tr("打开")) { open(row) }
             Button(tr("在后台标签页打开")) { store.openBookmark(row, in: window, background: true) }
-            Button(tr("加入收藏区")) { store.favoriteBookmark(row, in: window) }
+            Button(tr("移入固定区")) { store.favoriteBookmark(row, in: window) }
             Divider()
         } else { Button(tr("打开文件夹")) { open(row) } }
         if row.editable {

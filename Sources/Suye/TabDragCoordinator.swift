@@ -3,7 +3,7 @@ import SwiftUI
 struct TabDropAnchor: NSViewRepresentable {
     enum Kind: Equatable {
         case sidebar, group(UUID), tabRow(UUID), pane(UUID), emptyPage, residentArea, resident(ResidentReference), favoriteArea, favoriteDivider
-        case liveFolderContent
+        case liveFolderContent(UUID)
         case favoriteFolder(UUID), favoriteRow(UUID, UUID?)
     }
     let kind: Kind
@@ -32,6 +32,7 @@ final class TabDragCoordinator {
     private final class WeakRegion { weak var value: TabDropAnchor.Region?; init(_ value: TabDropAnchor.Region) { self.value = value } }
     private struct Proposal {
         var action: TabDropAction?
+        var folderPlacement: FavoriteFolderPlacement?
         var window: NSWindow?
         var rect: NSRect?
         var label = ""
@@ -52,6 +53,7 @@ final class TabDragCoordinator {
     private weak var sourceWindow: NSWindow?
     private var draggedID: UUID?
     private var draggingShortcut = false
+    private var draggingFolder = false
     private var opensResidentCopy = false
     private var sourceRect = NSRect.zero
     private var grabOffset = NSPoint.zero
@@ -68,15 +70,20 @@ final class TabDragCoordinator {
     func register(_ view: TabDropAnchor.Region) {
         regions.removeAll { $0.value == nil }; regions.append(WeakRegion(view))
     }
-    @MainActor func begin(id: UUID, isShortcut: Bool = false, opensResidentCopy: Bool = false, title: String, store: BrowserStore, source: NSView, window: NSWindow, grabPoint: NSPoint? = nil, preview: AnyView? = nil, extraWidth: CGFloat = 0) {
+    @MainActor func begin(id: UUID, isShortcut: Bool = false, isFolder: Bool = false, opensResidentCopy: Bool = false, title: String, store: BrowserStore, source: NSView, window: NSWindow, grabPoint: NSPoint? = nil, preview: AnyView? = nil, extraWidth: CGFloat = 0) {
         cancel()
-        guard isShortcut ? store.shortcuts.contains(where: { $0.id == id }) : store.owner(of: id) != nil else { return }
+        if isFolder {
+            guard !store.isPrivate, !store.isQuitting, store.favoriteFolders.contains(where: { $0.id == id }) else { return }
+        } else {
+            guard isShortcut ? store.shortcuts.contains(where: { $0.id == id }) : store.owner(of: id) != nil else { return }
+        }
         retainedSource = source
         frozenRegions = regions.compactMap { entry in
             guard let region = entry.value, let window = region.window, let rect = region.screenRect else { return nil }
             return FrozenRegion(kind: region.kind, windowID: region.windowID, window: window, screenRect: rect)
         }
         draggingShortcut = isShortcut
+        draggingFolder = isFolder
         self.opensResidentCopy = isShortcut || opensResidentCopy
         self.store = store; sourceWindow = window; draggedID = id
         sourceRect = window.convertToScreen(source.convert(source.bounds, to: nil))
@@ -84,7 +91,7 @@ final class TabDragCoordinator {
         let point = grabPoint ?? NSPoint(x: sourceRect.midX, y: sourceRect.midY)
         grabOffset = NSPoint(x: min(sourceRect.width, max(0, point.x - sourceRect.minX)), y: min(sourceRect.height, max(0, point.y - sourceRect.minY)))
         ghostScale = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 1.045
-        proposal = Proposal(); store.draggingID = isShortcut ? nil : id; store.draggingShortcutID = isShortcut ? id : nil
+        proposal = Proposal(); store.draggingID = isShortcut || isFolder ? nil : id; store.draggingShortcutID = isShortcut ? id : nil
         trace("begin \(id) windows=" + NSApp.orderedWindows.filter { $0.identifier != nil }.map { "\($0.identifier!.rawValue):\($0.frame)" }.joined(separator: ","))
         let panel = makePanel()
         let content = preview ?? AnyView(DragGhost(title: title))
@@ -128,6 +135,7 @@ final class TabDragCoordinator {
         ghost?.setFrameOrigin(NSPoint(x: point.x - grabOffset.x * ghostScale - ghostMargin, y: point.y - grabOffset.y * ghostScale - ghostMargin)); ghost?.orderFront(nil)
         proposal = resolve(at: point)
         display(proposal)
+        if draggingFolder { return }
         let item: ResidentReference = draggingShortcut ? .shortcut(draggedID!) : .tab(draggedID!)
         let next: TabDragPreviewState?
         if let action = proposal.action {
@@ -152,9 +160,14 @@ final class TabDragCoordinator {
     func finish(at point: NSPoint) {
         guard let id = draggedID, let store else { cleanup(animateBack: false); return }
         let final = resolve(at: point)
-        trace("finish \(point) action=\(String(describing: final.action)) target=\(final.window?.identifier?.rawValue ?? "none")")
+        trace("finish \(point) action=\(String(describing: final.action)) folder=\(String(describing: final.folderPlacement)) target=\(final.window?.identifier?.rawValue ?? "none")")
         var committed = false
         var openedID: UUID?
+        if draggingFolder {
+            if let placement = final.folderPlacement { committed = store.moveFavoriteFolder(id, to: placement) }
+            cleanup(animateBack: !committed)
+            return
+        }
         if let action = final.action {
             if case .resident(let window, let before) = action {
                 committed = store.dropResident(draggingShortcut ? .shortcut(id) : .tab(id), in: window, before: before)
@@ -197,17 +210,24 @@ final class TabDragCoordinator {
         // Preview panels never participate in hit testing. Other Suye windows,
         // including Settings, prevent tearing off behind an invalid target.
         let hit = NSApp.orderedWindows.first { $0 !== ghost && $0 !== highlight && !$0.ignoresMouseEvents && $0.isVisible && !$0.isMiniaturized && $0.frame.contains(point) }
+        if draggingFolder {
+            guard let window = hit, window === sourceWindow else { return Proposal() }
+            return resolveFolder(id, at: point, in: window, store: store)
+        }
         guard let window = hit else {
             if sourceWindow?.frame.insetBy(dx: -14, dy: -14).contains(point) == true { return Proposal() }
             return Proposal(action: .detach, rect: NSRect(x: point.x - 100, y: point.y - 95, width: 230, height: 135), label: tr("松开以新建窗口"), style: "window")
         }
         guard let rawID = window.identifier?.rawValue, let windowID = UUID(uuidString: rawID),
-              let state = store.windows.first(where: { $0.id == windowID && !$0.closing && !$0.isQuickLink && !$0.notesVisible }) else { return Proposal(window: window) }
+              let state = store.windows.first(where: { $0.id == windowID && !$0.closing && !$0.isQuickLink && !$0.notesVisible && $0.snippetsPresentation == nil }) else { return Proposal(window: window) }
         let candidates = frozenRegions.filter { $0.windowID == windowID && $0.window === window }
         let favoriteList = candidates.first(where: { $0.kind == .favoriteArea })?.screenRect
         let favoriteDivider = candidates.first(where: { $0.kind == .favoriteDivider })?.screenRect
         if !opensResidentCopy, let frame = favoriteList ?? favoriteDivider, (favoriteDivider.map { frame.union($0) } ?? frame).contains(point) {
-            if candidates.contains(where: { $0.kind == .liveFolderContent && $0.screenRect?.contains(point) == true }) {
+            if candidates.contains(where: { region in
+                guard case .liveFolderContent = region.kind else { return false }
+                return region.screenRect?.contains(point) == true
+            }) {
                 return Proposal(window: window)
             }
             if let header = candidates.first(where: {
@@ -288,6 +308,48 @@ final class TabDragCoordinator {
         }
         return Proposal(window: window)
     }
+
+    private func resolveFolder(_ id: UUID, at point: NSPoint, in window: NSWindow, store: BrowserStore) -> Proposal {
+        let candidates = frozenRegions.filter { $0.window === window }
+        for region in candidates {
+            guard case .favoriteFolder(let target) = region.kind,
+                  let rect = region.screenRect, rect.insetBy(dx: 0, dy: -2).contains(point) else { continue }
+            let middle = rect.insetBy(dx: 0, dy: rect.height * 0.32)
+            if middle.contains(point) {
+                let placement = FavoriteFolderPlacement.inside(target)
+                guard store.canMoveFavoriteFolder(id, to: placement) else { return Proposal(window: window) }
+                return Proposal(folderPlacement: placement, window: window, rect: rect,
+                                label: tr("移入目录"), style: "folder")
+            }
+            let after = point.y < rect.midY
+            let placement = FavoriteFolderPlacement.relative(target, after: after)
+            guard store.canMoveFavoriteFolder(id, to: placement) else { return Proposal(window: window) }
+            var y = rect.maxY
+            if after {
+                let subtree = store.favoriteFolderSubtree(target)
+                let end = candidates.compactMap { child -> CGFloat? in
+                    let folderID: UUID?
+                    switch child.kind {
+                    case .favoriteFolder(let id), .liveFolderContent(let id): folderID = id
+                    case .favoriteRow(_, let id): folderID = id
+                    default: return nil
+                    }
+                    guard folderID.flatMap({ subtree[$0] }) != nil else { return nil }
+                    return child.screenRect?.minY
+                }
+                y = end.min() ?? rect.minY
+            }
+            return Proposal(folderPlacement: placement, window: window,
+                            rect: NSRect(x: rect.minX + 5, y: y - 1.5, width: max(1, rect.width - 10), height: 3), style: "line")
+        }
+        let root = FavoriteFolderPlacement.inside(nil)
+        if let divider = candidates.first(where: { $0.kind == .favoriteDivider })?.screenRect,
+           divider.insetBy(dx: 0, dy: -4).contains(point), store.canMoveFavoriteFolder(id, to: root) {
+            return Proposal(folderPlacement: root, window: window, rect: divider.insetBy(dx: 3, dy: min(0, (divider.height - 24) / 2)),
+                            label: tr("移到固定区顶层"), style: "folder")
+        }
+        return Proposal(window: window)
+    }
     private func display(_ proposal: Proposal) {
         guard let rect = proposal.rect else { highlight?.orderOut(nil); return }
         if highlight == nil { highlight = makePanel() }
@@ -334,7 +396,7 @@ final class TabDragCoordinator {
         raiseTask?.cancel(); raiseTask = nil; hoverWindow = nil
         if cursorPushed { NSCursor.pop(); cursorPushed = false }
         retainedSource = nil; frozenRegions = []
-        store?.dragPreview = nil; store?.draggingID = nil; store?.draggingShortcutID = nil; draggingShortcut = false; opensResidentCopy = false; store = nil; sourceWindow = nil; draggedID = nil; proposal = Proposal()
+        store?.dragPreview = nil; store?.draggingID = nil; store?.draggingShortcutID = nil; draggingShortcut = false; draggingFolder = false; opensResidentCopy = false; store = nil; sourceWindow = nil; draggedID = nil; proposal = Proposal()
     }
 }
 private struct DragGhost: View {
@@ -357,6 +419,10 @@ private struct DropHighlight: View {
                 RoundedRectangle(cornerRadius: 9).fill(SuyeStyle.accent.opacity(0.19))
                 RoundedRectangle(cornerRadius: 9).strokeBorder(SuyeStyle.accent.opacity(0.85), lineWidth: 1.5)
                 if style == "window" { Label(label, systemImage: "macwindow").font(.system(size: 12)).padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }
+                if style == "folder" {
+                    Text(label).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                        .padding(.horizontal, 8).padding(.vertical, 3).background(.regularMaterial, in: Capsule())
+                }
             }.padding(1)
         }
     }

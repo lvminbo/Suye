@@ -241,9 +241,9 @@ enum ArcSidebarRole: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .favorite: return "常用网站"
-        case .pinned: return "固定标签"
-        case .open: return "打开的标签"
+        case .favorite: return "常驻方块"
+        case .pinned: return "固定区"
+        case .open: return "普通标签"
         }
     }
 }
@@ -252,6 +252,14 @@ struct ArcSidebarLink {
     let role: ArcSidebarRole
     let url: String
     let title: String
+    var folderPath: [String] = []
+
+    var destinationPath: [String] {
+        let path = folderPath.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let depth = FavoriteFolder.maximumDepth
+        guard path.count > depth else { return path }
+        return Array(path.prefix(depth - 1)) + [path.dropFirst(depth - 1).joined(separator: " › ")]
+    }
 }
 enum BrowserImportMerge {
     static func merge(bookmarks: [Bookmark], history: [HistoryEntry], incomingBookmarks: [Bookmark], incomingHistory: [HistoryEntry]) -> (bookmarks: [Bookmark], history: [HistoryEntry], added: BrowserImportCounts) {

@@ -8,6 +8,8 @@ struct FavoriteTabRows: View {
     @EnvironmentObject private var preferences: Preferences
     @Environment(\.sidebarPalette) private var sidebarPalette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hoveredFolder: UUID?
+    @State private var pressedFolder: UUID?
     private enum Row: Hashable {
         case folder(UUID)
         case tab(UUID)
@@ -52,10 +54,20 @@ struct FavoriteTabRows: View {
         let spacing = preferences.values.resolvedTabSpacing
         let height = CGFloat(entries.count) * (preferences.values.resolvedTabRowHeight + spacing) - spacing
         VStack(spacing: 6) {
-            ScrollView(.vertical, showsIndicators: height > maximumHeight) {
-                VStack(spacing: spacing) {
-                    ForEach(entries) { entry in
-                        row(entry.id).padding(.leading, CGFloat(entry.depth) * 12)
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: height > maximumHeight) {
+                    VStack(spacing: spacing) {
+                        ForEach(entries) { entry in
+                            row(entry.id).padding(.leading, CGFloat(entry.depth) * 12).id(entry.id)
+                        }
+                    }
+                }
+                .onChange(of: window.favoriteReveal, initial: true) { _, reveal in
+                    guard let reveal else { return }
+                    let row = reveal.tabID.map(Row.tab) ?? .folder(reveal.folderID)
+                    DispatchQueue.main.async {
+                        guard window.favoriteReveal == reveal else { return }
+                        proxy.scrollTo(row, anchor: .center)
                     }
                 }
             }.frame(height: min(maximumHeight, height))
@@ -74,38 +86,27 @@ struct FavoriteTabRows: View {
             }
         case .folder(let id):
             if let folder = store.favoriteFolders.first(where: { $0.id == id }) {
-                Button { store.toggleFavoriteFolder(id) } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: folder.collapsed ? "chevron.right" : "chevron.down")
-                            .font(.system(size: 8, weight: .semibold)).frame(width: 9)
-                        Image(systemName: folder.githubRepository == nil ? "folder" : "arrow.triangle.2.circlepath").font(.system(size: 12))
-                        Text(folder.title).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }.font(.system(size: 12, weight: .medium)).foregroundStyle(sidebarPalette?.text.secondary.color ?? .primary)
-                        .padding(.horizontal, 8).frame(height: preferences.values.resolvedTabRowHeight).contentShape(Rectangle())
-                }.buttonStyle(ChromeIconButtonStyle())
-                    .help(folder.githubRepository ?? folder.title)
-                    .accessibilityValue(tr(folder.collapsed ? "已折叠" : "已展开"))
-                    .background { TabDropAnchor(kind: .favoriteFolder(id), windowID: window.id) }
-                    .contextMenu {
-                        if folder.githubRepository != nil {
-                            Button(tr("刷新拉取请求")) { Task { await store.refreshLiveFolder(id, manually: true) } }
-                                .disabled(store.liveFolderContent[id]?.loading == true)
-                            Button(tr("编辑动态文件夹…")) {
-                                window.favoriteFolderEditor = FavoriteFolderEditorRequest(folderID: id, parentID: folder.parentID, isLive: true)
-                            }
-                            Button(tr("移除动态文件夹"), role: .destructive) { store.dissolveFavoriteFolder(id) }
-                        } else {
-                            if store.favoriteFolderPath(id).count < FavoriteFolder.maximumDepth {
-                                Button(tr("新建下级固定目录…")) { window.favoriteFolderEditor = FavoriteFolderEditorRequest(parentID: id) }
-                                Button(tr("新建动态文件夹…")) {
-                                    window.favoriteFolderEditor = FavoriteFolderEditorRequest(parentID: id, isLive: true)
-                                }
-                            }
-                            Button(tr("重命名…")) { window.favoriteFolderEditor = FavoriteFolderEditorRequest(folderID: id, parentID: folder.parentID) }
-                            Button(tr("解散固定目录")) { store.dissolveFavoriteFolder(id) }
-                        }
+                let label = HStack(spacing: 7) {
+                    Image(systemName: folder.collapsed ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 8, weight: .semibold)).frame(width: 9)
+                    Image(systemName: folder.githubRepository == nil ? "folder" : "arrow.triangle.2.circlepath").font(.system(size: 12))
+                    Text(folder.title).lineLimit(1)
+                    Spacer(minLength: 0)
+                }.font(.system(size: 12, weight: .medium)).foregroundStyle(sidebarPalette?.text.secondary.color ?? .primary)
+                    .padding(.horizontal, 8).frame(height: preferences.values.resolvedTabRowHeight)
+                label.accessibilityHidden(true)
+                    .background { ChromeControlHighlight(hovered: hoveredFolder == id, pressed: pressedFolder == id) }
+                    .overlay {
+                        NativeTabDrag(id: id, title: folder.title, store: store, isFolder: true,
+                                      preview: AnyView(label), menuProvider: { folderMenu(folder) },
+                                      hoverChanged: { inside in
+                                          if inside || hoveredFolder == id { hoveredFolder = inside ? id : nil }
+                                      },
+                                      pressChanged: { pressed in pressedFolder = pressed ? id : nil },
+                                      accessibilityValue: tr(folder.collapsed ? "已折叠" : "已展开"),
+                                      onSelect: { store.toggleFavoriteFolder(id) })
                     }
+                    .background { TabDropAnchor(kind: .favoriteFolder(id), windowID: window.id) }
                     .task(id: folder.collapsed ? nil : folder.githubRepository) {
                         guard !folder.collapsed, folder.githubRepository != nil else { return }
                         while !Task.isCancelled {
@@ -127,7 +128,7 @@ struct FavoriteTabRows: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .modifier(LiveFolderRowStyle(height: preferences.values.resolvedTabRowHeight))
                 }.buttonStyle(ChromeIconButtonStyle())
-                    .background { TabDropAnchor(kind: .liveFolderContent, windowID: window.id) }
+                    .background { TabDropAnchor(kind: .liveFolderContent(folderID), windowID: window.id) }
                     .help("#\(number) " + pull.title)
             }
         case .liveStatus(let id):
@@ -136,9 +137,54 @@ struct FavoriteTabRows: View {
             Text(tr(label)).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(LiveFolderRowStyle(height: preferences.values.resolvedTabRowHeight))
-                .background { TabDropAnchor(kind: .liveFolderContent, windowID: window.id) }
+                .background { TabDropAnchor(kind: .liveFolderContent(id), windowID: window.id) }
                 .help(tr(label))
         }
+    }
+
+    private func folderMenu(_ folder: FavoriteFolder) -> NSMenu {
+        let menu = NSMenu()
+        let id = folder.id
+        if folder.githubRepository != nil {
+            let refresh = ActionMenuItem(tr("刷新拉取请求")) { Task { await store.refreshLiveFolder(id, manually: true) } }
+            refresh.isEnabled = store.liveFolderContent[id]?.loading != true
+            menu.addItem(refresh)
+            menu.addItem(ActionMenuItem(tr("编辑动态文件夹…")) {
+                window.favoriteFolderEditor = FavoriteFolderEditorRequest(folderID: id, parentID: folder.parentID, isLive: true)
+            })
+            menu.addItem(ActionMenuItem(tr("移除动态文件夹")) { store.dissolveFavoriteFolder(id) })
+        } else {
+            if store.favoriteFolderPath(id).count < FavoriteFolder.maximumDepth {
+                menu.addItem(ActionMenuItem(tr("新建下级固定目录…")) { window.favoriteFolderEditor = FavoriteFolderEditorRequest(parentID: id) })
+                menu.addItem(ActionMenuItem(tr("新建动态文件夹…")) {
+                    window.favoriteFolderEditor = FavoriteFolderEditorRequest(parentID: id, isLive: true)
+                })
+            }
+            menu.addItem(ActionMenuItem(tr("重命名…")) {
+                window.favoriteFolderEditor = FavoriteFolderEditorRequest(folderID: id, parentID: folder.parentID)
+            })
+            menu.addItem(ActionMenuItem(tr("解散固定目录")) { store.dissolveFavoriteFolder(id) })
+        }
+        let siblings = store.favoriteFolders.filter { $0.parentID == folder.parentID }
+        if let index = siblings.firstIndex(where: { $0.id == id }) {
+            menu.addItem(.separator())
+            let up = ActionMenuItem(tr("上移")) {
+                if index > 0 { store.reorderFavoriteFolder(id, relativeTo: siblings[index - 1].id, after: false) }
+            }
+            up.isEnabled = index > 0
+            menu.addItem(up)
+            let down = ActionMenuItem(tr("下移")) {
+                if index + 1 < siblings.count { store.reorderFavoriteFolder(id, relativeTo: siblings[index + 1].id, after: true) }
+            }
+            down.isEnabled = index + 1 < siblings.count
+            menu.addItem(down)
+        }
+        if folder.parentID != nil {
+            let toRoot = ActionMenuItem(tr("移到固定区顶层")) { store.moveFavoriteFolder(id, to: .inside(nil)) }
+            toRoot.isEnabled = store.canMoveFavoriteFolder(id, to: .inside(nil))
+            menu.addItem(toRoot)
+        }
+        return menu
     }
 }
 

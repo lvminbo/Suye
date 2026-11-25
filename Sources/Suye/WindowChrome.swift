@@ -35,6 +35,24 @@ final class BrowserNativeWindow: NSWindow {
     var allowsTopPageDrag = false
     var showsSidebarWindowControls = true
     private var topDrag: TopDrag?
+    private var frameBeforeTitleBarFill: NSRect?
+
+    func performTitleBarDoubleClick() {
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick")?.lowercased() {
+        case "none": return
+        case "minimize", "miniaturize": performMiniaturize(nil)
+        case "maximize", "zoom": performZoom(nil)
+        default:
+            guard let usable = screen?.visibleFrame else { return }
+            if frame == usable, let previous = frameBeforeTitleBarFill {
+                frameBeforeTitleBarFill = nil
+                setFrame(previous, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            } else if frame != usable {
+                frameBeforeTitleBarFill = frame
+                setFrame(usable, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            }
+        }
+    }
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
@@ -93,16 +111,39 @@ final class BrowserNativeWindow: NSWindow {
 }
 
 struct WindowDragRegion: NSViewRepresentable {
+    var supportsTitleBarDoubleClick = false
     func makeNSView(context: Context) -> DragView { DragView() }
-    func updateNSView(_ view: DragView, context: Context) {}
+    func updateNSView(_ view: DragView, context: Context) { view.supportsTitleBarDoubleClick = supportsTitleBarDoubleClick }
 
     final class DragView: NSView {
+        var supportsTitleBarDoubleClick = false
+        private var pendingDrag: NSEvent?
         override var mouseDownCanMoveWindow: Bool { false }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
         override func mouseDown(with event: NSEvent) {
-            guard let window, window.isMovable, !window.styleMask.contains(.fullScreen) else { return }
-            window.performDrag(with: event)
+            guard let window, window.isMovable, !window.styleMask.contains(.fullScreen), window.attachedSheet == nil else { return }
+            if supportsTitleBarDoubleClick {
+                if event.clickCount == 2, let browser = window as? BrowserNativeWindow {
+                    pendingDrag = nil
+                    browser.performTitleBarDoubleClick()
+                } else {
+                    pendingDrag = event
+                }
+            } else {
+                window.performDrag(with: event)
+            }
+        }
+        override func mouseDragged(with event: NSEvent) {
+            guard let pendingDrag else { return }
+            let start = pendingDrag.locationInWindow
+            let point = event.locationInWindow
+            guard hypot(point.x - start.x, point.y - start.y) >= 4 else { return }
+            self.pendingDrag = nil
+            window?.performDrag(with: pendingDrag)
+        }
+        override func mouseUp(with event: NSEvent) {
+            pendingDrag = nil
         }
     }
 }

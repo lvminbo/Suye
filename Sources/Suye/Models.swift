@@ -3,6 +3,16 @@ import CoreGraphics
 import Combine
 
 enum SplitEdge: String, CaseIterable { case left, right, top, bottom }
+enum FavoriteFolderPlacement: Equatable {
+    case relative(UUID, after: Bool)
+    case inside(UUID?)
+}
+
+struct FavoriteReveal: Equatable {
+    let folderID: UUID
+    let tabID: UUID?
+    let id = UUID()
+}
 enum TabDropAction: Equatable {
     case split(target: UUID, edge: SplitEdge)
     case tab(window: UUID, before: UUID?)
@@ -985,8 +995,9 @@ struct KeyboardAction: Identifiable {
     var storedID: String? = nil
     var id: String { storedID ?? title }
     var defaultKey: BrowserShortcutKey { BrowserShortcutKey(key: key, modifiers: modifiers) }
-    static let toggleFavorite = KeyboardAction(title: "收藏或取消收藏", key: "d", storedID: "移到收藏区")
+    static let toggleFavorite = KeyboardAction(title: "移入或移出固定区", key: "d", storedID: "移到收藏区")
     static let addBookmark = KeyboardAction(title: "添加书签…", key: "", modifiers: 0)
+    static let openSnippets = KeyboardAction(title: "打开速查", key: "k", modifiers: 3)
     static let all: [KeyboardAction] = [
         .init(title: "新标签页", key: "t"), .init(title: "访问地址栏", key: "l"), .init(title: "新建窗口", key: "n"),
         .init(title: "转为标签", key: "o"),
@@ -998,7 +1009,7 @@ struct KeyboardAction: Identifiable {
         .init(title: "放大网页", key: "+"), .init(title: "缩小网页", key: "-"), .init(title: "实际大小", key: "0"),
         .init(title: "访问历史记录", key: "h", modifiers: 5), .init(title: "管理书签…", key: "b", modifiers: 3),
         .init(title: "下载", key: "j", modifiers: 5), .init(title: "开发者工具", key: "i", modifiers: 3),
-        .init(title: "撤销布局更改", key: "z", modifiers: 3), toggleFavorite, addBookmark
+        .init(title: "撤销布局更改", key: "z", modifiers: 3), toggleFavorite, addBookmark, openSnippets
     ]
     static func migratingFavorites(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
         guard var keys = overrides else { return nil }
@@ -1016,6 +1027,12 @@ struct KeyboardAction: Identifiable {
         if candidate.modifiers == 1 && ["q", "h", "m", "\t", " ", ",", "c", "x", "v", "a", "z", "1", "2", "3", "4", "5", "6", "7", "8", "9"].contains(candidate.key) { return "系统与编辑快捷键" }
         if candidate.key == "\t" && candidate.modifiers & 8 != 0 { return "切换最近使用的标签" }
         return all.first { $0.id != action && (overrides[$0.id] ?? $0.defaultKey) == candidate }?.title
+    }
+    static func preservingSnippetsShortcut(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
+        guard var keys = overrides, keys[openSnippets.id] == nil,
+              conflict(openSnippets.defaultKey, for: openSnippets.id, overrides: keys) != nil else { return overrides }
+        keys[openSnippets.id] = .unassigned
+        return keys
     }
 }
 

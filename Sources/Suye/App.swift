@@ -73,7 +73,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 }
                 if event.type == .keyDown, !event.isARepeat {
                     let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-                    if !window.notesVisible, modifiers == .command, event.charactersIgnoringModifiers == "z",
+                    if !window.notesVisible, window.snippetsPresentation == nil, modifiers == .command, event.charactersIgnoringModifiers == "z",
                        NSApp.keyWindow?.attachedSheet == nil, !(NSApp.keyWindow?.firstResponder is NSTextView),
                        self.activeStore.undoPreviewClose(in: window) { return nil }
                     window.undoPreviewCloseID = nil
@@ -109,18 +109,21 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 self.activeStore.finishTabCycle(activate: false)
                 return nil
             } else if event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
-                      let window = self.browserWindow, !window.notesVisible, !window.showCommand, let preview = window.preview {
+                      let window = self.browserWindow, !window.notesVisible, !window.showCommand,
+                      window.snippetsPresentation == nil, let preview = window.preview {
                 if !event.isARepeat { self.activeStore.close(preview.id) }
                 return nil
             } else if event.keyCode == 48, event.modifierFlags.contains(.control),
                       event.modifierFlags.intersection([.command, .option]).isEmpty,
                       let window = self.browserWindow, window.library == nil {
+                guard window.snippetsPresentation == nil else { return nil }
                 if window.notesVisible { window.notesSession.step(backwards: event.modifierFlags.contains(.shift)) }
                 else { self.activeStore.cycleRecentTab(in: window, backwards: event.modifierFlags.contains(.shift)) }
                 return nil
             }
             if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
                let digit = Int(event.charactersIgnoringModifiers ?? ""), (1...9).contains(digit), let window = self.browserWindow {
+                guard window.snippetsPresentation == nil else { return nil }
                 if window.notesVisible {
                     window.notesSession.select(index: digit == 9 ? window.notesSession.open.count - 1 : digit - 1)
                     return nil
@@ -376,7 +379,8 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     private func commandItem(_ command: BrowserCommand, key: String = "", modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
         let item = ActionMenuItem(tr(command.titleKey), key: key, modifiers: modifiers) { [weak self] in
             guard let self else { return }
-            if command == .toggleFavorite, let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
+            if (command == .toggleFavorite || command == .openSnippets),
+               let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
             let chromeCommands: [BrowserCommand: String] = [.find: "IDC_FIND", .printPage: "IDC_PRINT", .zoomIn: "IDC_ZOOM_PLUS", .zoomOut: "IDC_ZOOM_MINUS", .resetZoom: "IDC_ZOOM_NORMAL", .developerTools: "IDC_DEV_TOOLS", .restoreClosed: "IDC_RESTORE_TAB"]
             if let name = chromeCommands[command], PBEngine.handleExtensionCommand(name) { return }
             if command == .restoreClosed { self.activeStore.restoreClosedTab(in: self.browserWindow); return }
@@ -387,7 +391,9 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         item.enabledWhen = { [weak self] in
             guard let self else { return false }
             if command == .restoreClosed { return !self.activeStore.closedTabs.isEmpty || (NSApp.keyWindow != nil && self.browserWindow == nil && NSApp.keyWindow !== self.settingsWindow) }
-            guard let window = self.browserWindow else { return command != .toggleFavorite && NSApp.keyWindow != nil && NSApp.keyWindow !== self.settingsWindow }
+            guard let window = self.browserWindow else {
+                return command != .toggleFavorite && command != .openSnippets && NSApp.keyWindow != nil && NSApp.keyWindow !== self.settingsWindow
+            }
             return window.library == nil && self.activeStore.commandAvailable(command, in: window)
         }
         return item
@@ -429,6 +435,9 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 else if NSApp.keyWindow === self.settingsWindow { self.settingsWindow?.performClose(nil) }
                 else if NSApp.keyWindow === self.bookmarkManagerWindow { self.bookmarkManagerWindow?.performClose(nil) }
                 else if NSApp.keyWindow === self.bookmarkEditorWindow { self.bookmarkEditorWindow?.performClose(nil) }
+                else if let window = self.browserWindow, window.snippetsPresentation != nil {
+                    self.activeStore.dismissSnippets(in: window)
+                }
                 else if let window = self.activeWindow, window.notesVisible {
                     if let note = window.notesSession.active { window.notesSession.close(note) }
                     else { self.activeStore.setNotesVisible(false, in: window) }
@@ -486,6 +495,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             commandItem(.clearTabs), commandItem(.restoreCleared), .separator(),
             commandItem(.history, key: "h", modifiers: [.command, .shift]),
             commandItem(.archive),
+            commandItem(.openSnippets, key: KeyboardAction.openSnippets.key, modifiers: [.command, .option]),
             commandItem(.notes),
             commandItem(.fillPassword),
             commandItem(.bookmarks, key: "b", modifiers: [.command, .option]),

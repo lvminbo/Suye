@@ -1,6 +1,19 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum DefaultBrowser {
+    private static let addresses = ["https", "http"].map { URL(string: "\($0)://example.com")! }
+    private static let app = Bundle.main.bundleURL.resolvingSymlinksInPath()
+    static var isSuye: Bool {
+        addresses.allSatisfy { NSWorkspace.shared.urlForApplication(toOpen: $0)?.resolvingSymlinksInPath() == app }
+    }
+    static func setSuye() async throws {
+        for address in addresses where NSWorkspace.shared.urlForApplication(toOpen: address)?.resolvingSymlinksInPath() != app {
+            if let scheme = address.scheme { try await NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: scheme) }
+        }
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var store: BrowserStore
     @ObservedObject var updates: ApplicationUpdates
@@ -17,7 +30,8 @@ struct SettingsView: View {
     @State private var clearing = false
     @State private var managingPasswords = false
     @State private var changingDefaultBrowser = false
-    @State private var defaultBrowserStatus: String?
+    @State private var isDefaultBrowser = false
+    @State private var defaultBrowserChangeFailed = false
     @State private var settingsBackup: SettingsBackup?
     @State private var settingsBackupFilename = ""
     @State private var settingsBackupStatus: String?
@@ -80,6 +94,9 @@ struct SettingsView: View {
         .foregroundStyle(palette.text)
         .buttonStyle(SettingsActionButtonStyle())
         .tint(palette.accent)
+        .onAppear(perform: refreshDefaultBrowser)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshDefaultBrowser() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in refreshDefaultBrowser() }
         .sheet(isPresented: $importing) { BrowserImportPanel(store: store) }
         .sheet(isPresented: $clearing) { ClearDataPanel(store: store) }
         .sheet(isPresented: $managingPasswords) {
@@ -124,9 +141,16 @@ struct SettingsView: View {
                     Text(tr("打开地址输入框")).tag(false)
                 }.labelsHidden().frame(width: 200)
             }
-            SettingsControlRow(title: "默认浏览器", detail: defaultBrowserStatus ?? "", symbol: "globe") {
-                Button(tr("将 Suye 设置为默认浏览器"), action: setDefaultBrowser)
-                    .disabled(changingDefaultBrowser)
+            SettingsControlRow(title: "默认浏览器",
+                               detail: defaultBrowserChangeFailed ? "未能将 Suye 设为默认浏览器" : "",
+                               symbol: "globe") {
+                if isDefaultBrowser {
+                    Label(tr("Suye 已设为默认浏览器"), systemImage: "checkmark.circle")
+                        .font(.system(size: 12)).settingsSecondaryText()
+                } else {
+                    Button(tr("将 Suye 设置为默认浏览器"), action: setDefaultBrowser)
+                        .disabled(changingDefaultBrowser)
+                }
             }
             SettingsControlRow(title: "浏览器资料", symbol: "tray.and.arrow.down") {
                 Button(tr("导入…")) { importing = true }
@@ -226,23 +250,19 @@ struct SettingsView: View {
 
     private func setDefaultBrowser() {
         changingDefaultBrowser = true
-        defaultBrowserStatus = nil
+        defaultBrowserChangeFailed = false
         Task { @MainActor in
-            defer { changingDefaultBrowser = false }
-            let workspace = NSWorkspace.shared
-            let appURL = Bundle.main.bundleURL.standardizedFileURL
-            do {
-                for scheme in ["https", "http"] {
-                    let address = URL(string: scheme + "://example.com")!
-                    if workspace.urlForApplication(toOpen: address)?.standardizedFileURL != appURL {
-                        try await workspace.setDefaultApplication(at: appURL, toOpenURLsWithScheme: scheme)
-                    }
-                }
-                defaultBrowserStatus = tr("Suye 已设为默认浏览器")
-            } catch {
-                defaultBrowserStatus = tr("未能将 Suye 设为默认浏览器")
-            }
+            try? await DefaultBrowser.setSuye()
+            changingDefaultBrowser = false
+            refreshDefaultBrowser()
+            defaultBrowserChangeFailed = !isDefaultBrowser
         }
+    }
+
+    private func refreshDefaultBrowser() {
+        guard !changingDefaultBrowser else { return }
+        isDefaultBrowser = DefaultBrowser.isSuye
+        if isDefaultBrowser { defaultBrowserChangeFailed = false }
     }
 
     private func exportSettings() {
@@ -450,6 +470,7 @@ struct ImportPanel: View {
     @State private var previewKind: String?
     @State private var arcCounts: [ArcSidebarRole: Int] = [:]
     @State private var restoreArcSidebar = true
+    @State private var includeArcOpenTabs = false
     private var arcLinks: [ArcSidebarLink] { BrowserImportReader.arcSidebarLinks(records) }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -471,8 +492,8 @@ struct ImportPanel: View {
                 if busy { ProgressView().controlSize(.small) }
                 if !records.isEmpty { Text(tr("可导入记录数") + ": \(records.count)").font(.system(size: 12)) }
                 if !arcLinks.isEmpty {
-                    Toggle(tr("同时恢复 Arc 侧栏标签"), isOn: $restoreArcSidebar).disabled(busy)
-                    sidebarCounts(Dictionary(grouping: arcLinks, by: \.role).mapValues(\.count))
+                    ArcSidebarImportOptions(links: arcLinks, restoresSidebar: $restoreArcSidebar,
+                                           includesOpenTabs: $includeArcOpenTabs).disabled(busy)
                 }
                 if !error.isEmpty { Text(error).font(.system(size: 12)).foregroundStyle(.red).textSelection(.enabled) }
             }
@@ -488,6 +509,7 @@ struct ImportPanel: View {
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         path = url.path; error = ""; busy = true; records = []
+        includeArcOpenTabs = false
         let type = kind, token = request.begin(kind: kind)
         previewKind = nil
         DispatchQueue.global(qos: .userInitiated).async {
@@ -507,7 +529,7 @@ struct ImportPanel: View {
         guard !busy, previewKind == kind, request.token != nil else { return }
         let bookmarks = kind == "bookmarks" ? BrowserImportReader.bookmarks(records) : []
         let history = kind == "history" ? BrowserImportReader.history(records) : []
-        let sidebar = restoreArcSidebar ? arcLinks : []
+        let sidebar = restoreArcSidebar ? arcLinks.filter { $0.role != .open || includeArcOpenTabs } : []
         busy = true
         store.importLibraryToChromium(bookmarks: bookmarks, history: history) { added in
             busy = false

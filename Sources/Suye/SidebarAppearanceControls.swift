@@ -280,38 +280,41 @@ private struct ThemeTransparencySlider: View {
 private struct ThemeTextureDial: View {
     @Binding var value: Double
     @FocusState private var focused: Bool
+    private let sweep = 270.0
+    private let step = 1.0 / 16
     var body: some View {
         VStack(spacing: 4) {
             ZStack {
-                ForEach(0..<16) { index in
-                    Circle().fill(.primary.opacity(Double(index) / 16 <= value ? 0.5 : 0.12))
+                ForEach(0...16, id: \.self) { index in
+                    Circle().fill(.primary.opacity(Double(index) * step <= value ? 0.5 : 0.12))
                         .frame(width: 3, height: 3)
-                        .offset(y: -28).rotationEffect(.degrees(Double(index) * 22.5))
+                        .offset(y: -28).rotationEffect(.degrees((Double(index) * step - 0.5) * sweep))
                 }
                 Circle().fill(.primary.opacity(0.035)).frame(width: 40, height: 40)
                     .overlay(Circle().strokeBorder(focused ? Color.accentColor : .primary.opacity(0.16), lineWidth: focused ? 2 : 1))
                 Capsule().fill(.white).frame(width: 5, height: 11).offset(y: -28)
                     .shadow(color: .black.opacity(0.2), radius: 1)
-                    .rotationEffect(.degrees(value * 360))
+                    .rotationEffect(.degrees((value - 0.5) * sweep))
             }.frame(width: 66, height: 66).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { event in
                     focused = true
-                    // Sixteen texture detents, clockwise from twelve o'clock.
                     let dx = event.location.x - 33, dy = 33 - event.location.y
                     guard hypot(dx, dy) > 10 else { return }
                     let degrees = atan2(dx, dy) * 180 / .pi
-                    value = ((degrees + 360).truncatingRemainder(dividingBy: 360) / 360 * 16).rounded() / 16
+                    if abs(degrees) > sweep / 2, value == 0 || value == 1 { return }
+                    let fraction = min(1, max(0, degrees / sweep + 0.5))
+                    value = (fraction / step).rounded() * step
                 })
             Text(tr("颗粒") + "  \(Int(value * 100))%")
                 .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
         }
         .focusable().focused($focused)
-        .onKeyPress(.leftArrow) { adjust(-0.0625); return .handled }
-        .onKeyPress(.rightArrow) { adjust(0.0625); return .handled }
-        .onKeyPress(.upArrow) { adjust(0.0625); return .handled }
-        .onKeyPress(.downArrow) { adjust(-0.0625); return .handled }
+        .onKeyPress(.leftArrow) { adjust(-step); return .handled }
+        .onKeyPress(.rightArrow) { adjust(step); return .handled }
+        .onKeyPress(.upArrow) { adjust(step); return .handled }
+        .onKeyPress(.downArrow) { adjust(-step); return .handled }
         .accessibilityRepresentation {
-            Slider(value: $value, in: 0...1, step: 0.0625) { Text(tr("颗粒强度")) }
+            Slider(value: $value, in: 0...1, step: step) { Text(tr("颗粒强度")) }
                 .accessibilityValue("\(Int(value * 100))%")
         }
     }
