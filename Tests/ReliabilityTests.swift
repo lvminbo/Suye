@@ -47,7 +47,7 @@ import AppKit
         precondition(store.importArcSidebar(migration) == [.favorite: 1, .pinned: 2, .open: 1])
         precondition(store.importArcSidebar(migration) == [:] && window.active == afterCancel)
         let persisted = LocalFiles.read(BrowserSession.self, name: "Session.json")!
-        precondition(persisted.shortcuts?.contains(where: { $0.url == migration[0].url }) == true)
+        precondition(persisted.shortcuts?.contains(where: { $0.url == migration[0].url && $0.importedFromArc == true }) == true)
         precondition(persisted.tabs.contains { $0.customTitle == "Pinned" && $0.pinnedURL == migration[1].url })
         precondition(persisted.tabs.contains { $0.url == migration[3].url && $0.pinned != true })
         let favoritePins = store.favoriteDefinitions.filter { $0.url == migration[1].url }
@@ -57,6 +57,16 @@ import AppKit
         })
         precondition(Set(favoritePins.map { store.favoriteFolderPath($0.folderID) }) == Set([["Work", "Reference"], ["Home", "Reference"]]))
         print("PASS: Arc sidebar import preserves selection, maps shortcut and tabs, and deduplicates retries")
+        let additionalTile = ArcSidebarLink(role: .favorite, url: "https://arc.example/extra", title: "Extra Favorite")
+        precondition(!store.bookmarkService.ready)
+        var partialImport: (BrowserImportCounts?, [ArcSidebarRole: Int], String)?
+        store.importBrowserData(bookmarks: [Bookmark(title: additionalTile.title, url: additionalTile.url, folder: "Arc")],
+                                history: [], sidebar: [additionalTile]) { partialImport = ($0, $1, $2) }
+        precondition(partialImport?.0?.total == 0 && partialImport?.1 == [.favorite: 1] && partialImport?.2.isEmpty == false)
+        precondition(LocalFiles.read(BrowserSession.self, name: "Session.json")?.shortcuts?.contains {
+            $0.url == additionalTile.url && $0.importedFromArc == true
+        } == true)
+        print("PASS: Arc tiles are saved even when Chromium bookmarks are temporarily unavailable")
 
         let sessionFile = LocalFiles.directory.appendingPathComponent("Session.json")
         let beforePrivate = try Data(contentsOf: sessionFile)

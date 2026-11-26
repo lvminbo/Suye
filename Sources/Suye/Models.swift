@@ -327,6 +327,7 @@ struct BrowserShortcut: Codable, Identifiable, Equatable {
     // Stable page identity, independent of redirects and subsequent navigation.
     var openedTabID: UUID? = nil
     var folderID: UUID? = nil
+    var importedFromArc: Bool? = nil
     static let defaults = [
         BrowserShortcut(title: "Wikipedia", url: "https://www.wikipedia.org", mark: "W"),
         BrowserShortcut(title: "GitHub", url: "https://github.com", mark: "chevron.left.forwardslash.chevron.right"),
@@ -349,6 +350,9 @@ struct BrowserShortcut: Codable, Identifiable, Equatable {
         if parts.host?.hasPrefix("www.") == true { parts.host = String(parts.host!.dropFirst(4)) }
         if parts.path == "/" { parts.path = "" }
         return parts.string ?? url
+    }
+    func matchesSuggestion(_ site: BrowserShortcut) -> Bool {
+        favoriteRow != true && (site.importedFromArc == true ? url == site.url : suggestionKey == site.suggestionKey)
     }
 }
 enum ResidentReference: Codable, Hashable, Identifiable {
@@ -804,13 +808,20 @@ enum LocalFiles {
             // defaults or promote them over a known-good backup.
             let preserved = directory.appendingPathComponent(name + ".unreadable-" + UUID().uuidString)
             do { try FileManager.default.copyItem(at: url, to: preserved) }
-            catch { state.blocked = true; recordNotice(name + ": " + error.localizedDescription); return nil }
+            catch {
+                DiagnosticLog.shared.record(.error, "storage.recovery_copy_failed", ["store": name], error: error)
+                state.blocked = true; recordNotice(name + ": " + error.localizedDescription); return nil
+            }
         }
         if let data = try? Data(contentsOf: backup), let value = try? JSONDecoder().decode(type, from: data) {
+            DiagnosticLog.shared.record(.warning, "storage.load_recovered", ["store": name])
             recordNotice(name + " → " + name + ".bak")
             return value
         }
-        if exists { recordNotice(name) }
+        if exists {
+            DiagnosticLog.shared.record(.error, "storage.load_failed", ["store": name])
+            recordNotice(name)
+        }
         return nil
     }
     static func replaceRecoveryCopies(name: String) throws {
@@ -830,18 +841,23 @@ enum LocalFiles {
     static func write<T: Encodable>(_ value: T, name: String) throws {
         let state = state(for: name)
         state.lock.lock(); defer { state.lock.unlock() }
-        if state.blocked { throw CocoaError(.fileWriteNoPermission) }
-        let data = try JSONEncoder().encode(value)
-        let url = directory.appendingPathComponent(name)
-        if !state.unreadable, let previous = try? Data(contentsOf: url),
-           (try? JSONSerialization.jsonObject(with: previous, options: .fragmentsAllowed)) != nil {
-            let backup = directory.appendingPathComponent(name + ".bak")
-            try previous.write(to: backup, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        do {
+            if state.blocked { throw CocoaError(.fileWriteNoPermission) }
+            let data = try JSONEncoder().encode(value)
+            let url = directory.appendingPathComponent(name)
+            if !state.unreadable, let previous = try? Data(contentsOf: url),
+               (try? JSONSerialization.jsonObject(with: previous, options: .fragmentsAllowed)) != nil {
+                let backup = directory.appendingPathComponent(name + ".bak")
+                try previous.write(to: backup, options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+            }
+            try data.write(to: url, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            state.unreadable = false
+        } catch {
+            DiagnosticLog.shared.record(.error, "storage.write_failed", ["store": name], error: error)
+            throw error
         }
-        try data.write(to: url, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        state.unreadable = false
     }
 }
 
@@ -998,6 +1014,7 @@ struct KeyboardAction: Identifiable {
     static let toggleFavorite = KeyboardAction(title: "移入或移出固定区", key: "d", storedID: "移到收藏区")
     static let addBookmark = KeyboardAction(title: "添加书签…", key: "", modifiers: 0)
     static let openSnippets = KeyboardAction(title: "打开速查", key: "k", modifiers: 3)
+    static let pastePlainText = KeyboardAction(title: "粘贴为纯文本", key: "v", modifiers: 5)
     static let all: [KeyboardAction] = [
         .init(title: "新标签页", key: "t"), .init(title: "访问地址栏", key: "l"), .init(title: "新建窗口", key: "n"),
         .init(title: "转为标签", key: "o"),
@@ -1009,7 +1026,7 @@ struct KeyboardAction: Identifiable {
         .init(title: "放大网页", key: "+"), .init(title: "缩小网页", key: "-"), .init(title: "实际大小", key: "0"),
         .init(title: "访问历史记录", key: "h", modifiers: 5), .init(title: "管理书签…", key: "b", modifiers: 3),
         .init(title: "下载", key: "j", modifiers: 5), .init(title: "开发者工具", key: "i", modifiers: 3),
-        .init(title: "撤销布局更改", key: "z", modifiers: 3), toggleFavorite, addBookmark, openSnippets
+        .init(title: "撤销布局更改", key: "z", modifiers: 3), toggleFavorite, addBookmark, openSnippets, pastePlainText
     ]
     static func migratingFavorites(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
         guard var keys = overrides else { return nil }
@@ -1028,10 +1045,11 @@ struct KeyboardAction: Identifiable {
         if candidate.key == "\t" && candidate.modifiers & 8 != 0 { return "切换最近使用的标签" }
         return all.first { $0.id != action && (overrides[$0.id] ?? $0.defaultKey) == candidate }?.title
     }
-    static func preservingSnippetsShortcut(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
-        guard var keys = overrides, keys[openSnippets.id] == nil,
-              conflict(openSnippets.defaultKey, for: openSnippets.id, overrides: keys) != nil else { return overrides }
-        keys[openSnippets.id] = .unassigned
+    static func preservingExistingShortcuts(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
+        guard var keys = overrides else { return nil }
+        for action in [openSnippets, pastePlainText] where keys[action.id] == nil {
+            if conflict(action.defaultKey, for: action.id, overrides: keys) != nil { keys[action.id] = .unassigned }
+        }
         return keys
     }
 }

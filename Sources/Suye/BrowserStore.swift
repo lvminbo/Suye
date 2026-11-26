@@ -65,7 +65,7 @@ final class Preferences: ObservableObject {
             loaded.browsing.shortcuts?.removeValue(forKey: "书签与收藏夹")
         }
         loaded.browsing.shortcuts = KeyboardAction.migratingFavorites(loaded.browsing.shortcuts)
-        loaded.browsing.shortcuts = KeyboardAction.preservingSnippetsShortcut(loaded.browsing.shortcuts)
+        loaded.browsing.shortcuts = KeyboardAction.preservingExistingShortcuts(loaded.browsing.shortcuts)
         if OnboardingPolicy.shouldPresent(completed: loaded.onboardingCompleted, existingProfile: existing) {
             loaded.onboardingCompleted = false
             try? LocalFiles.write(loaded, name: "Preferences.json")
@@ -1103,7 +1103,8 @@ final class BrowserStore: ObservableObject {
         let window = existingWindow ?? BrowserWindowState()
         let previousShortcuts = shortcuts, previousOrder = residentOrder, previousFolders = favoriteFolders
         let previousGroups = window.groups, previousActive = window.active
-        var favoriteURLs = Set(shortcuts.filter { $0.favoriteRow != true }.map(\.url))
+        var favoriteIndices = Dictionary(shortcuts.indices.filter { shortcuts[$0].favoriteRow != true }.map { (shortcuts[$0].url, $0) },
+                                         uniquingKeysWith: { first, _ in first })
         struct FolderKey: Hashable { let parent: UUID?; let name: String }
         struct PinnedKey: Hashable { let folder: UUID?; let url: String }
         var folders = Dictionary(favoriteFolders.map { (FolderKey(parent: $0.parentID, name: $0.title.lowercased()), $0) },
@@ -1120,8 +1121,12 @@ final class BrowserStore: ObservableObject {
             let title = String(link.title.prefix(160))
             var definition: BrowserShortcut?
             if link.role == .favorite {
-                guard favoriteURLs.insert(link.url).inserted else { continue }
-                let shortcut = BrowserShortcut(title: title, url: link.url, mark: "globe")
+                if let index = favoriteIndices[link.url] {
+                    shortcuts[index].importedFromArc = true
+                    continue
+                }
+                let shortcut = BrowserShortcut(title: title, url: link.url, mark: "globe", importedFromArc: true)
+                favoriteIndices[link.url] = shortcuts.count
                 shortcuts.append(shortcut)
                 residentOrder.append(.shortcut(shortcut.id))
             } else {
@@ -1166,7 +1171,7 @@ final class BrowserStore: ObservableObject {
             }
             added[link.role, default: 0] += 1
         }
-        guard !added.isEmpty else { residentOrder = previousOrder; return [:] }
+        guard !added.isEmpty || shortcuts != previousShortcuts else { residentOrder = previousOrder; return [:] }
         if window.active == nil { window.active = addedTabs.first }
         if existingWindow == nil, !addedTabs.isEmpty { windows.append(window) }
         guard saveNow() else {

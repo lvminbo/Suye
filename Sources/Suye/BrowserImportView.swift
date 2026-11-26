@@ -254,16 +254,11 @@ struct BrowserImportPanel: View {
               preview.sidebarProfileID == additionalSidebar?.id, canCommitPreview, !busy, result == nil else { return }
         busy = true
         let sidebar = selectedArcLinks
-        store.importLibraryToChromium(bookmarks: preview.bookmarks, history: preview.history) { added in
+        store.importBrowserData(bookmarks: preview.bookmarks, history: preview.history, sidebar: sidebar) { added, restored, failure in
             busy = false
-            guard let added else { error = store.bookmarkService.error ?? "无法保存本地资料"; return }
             result = added
-            if let restored = store.importArcSidebar(sidebar) {
-                arcCounts = restored
-                error = store.bookmarkService.error ?? ""
-            } else {
-                error = tr("无法保存本地资料")
-            }
+            arcCounts = restored
+            error = failure
         }
     }
 }

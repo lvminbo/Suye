@@ -114,7 +114,10 @@ final class ChromiumBookmarks: ObservableObject {
                 migrationCompleted = true
                 try await refresh()
                 ready = true; loading = false; error = nil
-            } catch { self.error = error.localizedDescription; loading = false }
+            } catch {
+                DiagnosticLog.shared.record(.error, "bookmarks.start_failed", error: error)
+                self.error = error.localizedDescription; loading = false
+            }
         }
     }
     @MainActor func call(_ payload: [String: Any]) async throws -> Any {
@@ -170,6 +173,7 @@ final class ChromiumBookmarks: ObservableObject {
                 // Chromium may already have committed a mutation. Read its
                 // authoritative state even when a later step failed.
                 try? await refresh()
+                DiagnosticLog.shared.record(.error, "bookmarks.operation_failed", ["operation_count": String(requests.count)], error: error)
                 operations -= 1; busy = operations > 0; self.error = error.localizedDescription; completion(.failure(error))
             }
         }

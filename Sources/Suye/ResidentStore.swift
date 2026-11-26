@@ -18,7 +18,7 @@ private let liveFolderSession: URLSession = {
 
 extension BrowserStore {
     func hasSuggestedShortcut(_ site: BrowserShortcut) -> Bool {
-        shortcuts.contains { $0.favoriteRow != true && $0.suggestionKey == site.suggestionKey }
+        shortcuts.contains { $0.matchesSuggestion(site) }
     }
     func setSuggestedShortcut(_ site: BrowserShortcut, selected: Bool) {
         if selected {
@@ -32,7 +32,7 @@ extension BrowserStore {
             shortcuts.append(shortcut); residentOrder.append(.shortcut(shortcut.id))
             restoreShortcutTabs()
         } else {
-            let ids = Set(shortcuts.filter { $0.favoriteRow != true && $0.suggestionKey == site.suggestionKey }.map(\.id))
+            let ids = Set(shortcuts.filter { $0.matchesSuggestion(site) }.map(\.id))
             guard !ids.isEmpty else { return }
             // Removing an entry leaves its open page and all user data intact.
             shortcuts.removeAll { ids.contains($0.id) }

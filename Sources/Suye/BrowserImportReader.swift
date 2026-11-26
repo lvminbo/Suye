@@ -50,8 +50,8 @@ enum BrowserImportReader {
 
     private static func arcRole(_ label: String) -> ArcSidebarRole? {
         switch label.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "*_:"))).lowercased() {
-        case "favorites", "favourites", "常用网站": return .favorite
-        case "pinned tabs", "pinned", "固定标签": return .pinned
+        case "favorites", "favourites", "常用网站", "收藏夹", "常驻方块": return .favorite
+        case "pinned tabs", "pinned", "固定标签", "固定区": return .pinned
         case "today", "unpinned tabs", "open tabs", "other tabs", "打开的标签", "普通标签": return .open
         default: return nil
         }
@@ -120,24 +120,24 @@ enum BrowserImportReader {
         let document = try JSONSerialization.jsonObject(with: data) as? Object
         guard let containers = (document?["sidebar"] as? Object)?["containers"] as? [Object] else { throw BrowserImportFailure.unreadable }
 
-        func pairs(_ values: [Any]) -> [(id: String, object: Object)] {
-            stride(from: 0, to: values.count - values.count % 2, by: 2).compactMap { index in
-                guard let id = values[index] as? String, let object = values[index + 1] as? Object else { return nil }
-                return (id, object)
-            }
-        }
-
         var rows: [[String: Any]] = []
         for container in containers {
-            let items = Dictionary(pairs(container["items"] as? [Any] ?? []).map { ($0.id, $0.object) }, uniquingKeysWith: { first, _ in first })
-            var visited: Set<String> = []
+            let entries = container["items"] as? [Any] ?? []
+            let indexed: [(String, Object)] = entries.enumerated().compactMap { index, value in
+                guard let item = value as? Object,
+                      let id = item["id"] as? String ?? (index > 0 ? entries[index - 1] as? String : nil) else { return nil }
+                return (id, item)
+            }
+            let items = Dictionary(indexed, uniquingKeysWith: { first, _ in first })
+            var visited: [ArcSidebarRole: Set<String>] = [:]
             func visit(_ id: String, path: [String], role: ArcSidebarRole, depth: Int) {
-                guard depth < 64, rows.count < 10_000, let item = items[id], visited.insert(id).inserted else { return }
+                guard depth < 64, rows.count < 10_000, let item = items[id],
+                      visited[role, default: []].insert(id).inserted else { return }
                 let content = item["data"] as? Object ?? [:]
                 if let tabData = content["tab"] as? Object {
                     let tab = tabData["_0"] as? Object ?? tabData
                     if let address = tab["savedURL"] as? String, let url = URL(string: address), isWebLink(url) {
-                        let title = (item["title"] as? String) ?? (tab["savedTitle"] as? String)
+                        let title = [item["title"], tab["savedTitle"]].compactMap { $0 as? String }.first { !$0.isEmpty }
                         let folderPath = role == .pinned ? [path[1]] + path.dropFirst(3) : []
                         rows.append(arcRow(url, title: title, path: path, role: role, folderPath: folderPath))
                     }
@@ -146,16 +146,24 @@ enum BrowserImportReader {
                 if content["list"] != nil, let title = item["title"] as? String, !title.isEmpty { childPath.append(title) }
                 for child in item["childrenIds"] as? [String] ?? [] { visit(child, path: childPath, role: role, depth: depth + 1) }
             }
-            for favorite in container["topAppsContainerIDs"] as? [String] ?? [] {
+            // Arc stores profile descriptors alongside the Favorites container IDs.
+            let favorites = (container["topAppsContainerIDs"] as? [Any] ?? []).compactMap { $0 as? String }
+            if !favorites.isEmpty && !favorites.contains(where: { items[$0] != nil }) {
+                DiagnosticLog.shared.record(.warning, "import.arc_favorites_root_missing", ["reference_count": String(favorites.count)])
+            }
+            for favorite in favorites {
                 visit(favorite, path: ["Arc", "Favorites"], role: .favorite, depth: 0)
             }
-            for (_, space) in pairs(container["spaces"] as? [Any] ?? []) {
+            for space in (container["spaces"] as? [Any] ?? []).compactMap({ $0 as? Object }) {
                 let title = (space["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Space"
-                let roots = space["newContainerIDs"] as? [Any] ?? []
+                let roots = (space["newContainerIDs"] as? [Any]).flatMap { $0.isEmpty ? nil : $0 }
+                    ?? (space["containerIDs"] as? [Any] ?? [])
                 for index in stride(from: 0, to: roots.count - roots.count % 2, by: 2) {
-                    guard let type = roots[index] as? Object, let id = roots[index + 1] as? String else { continue }
-                    if type["pinned"] != nil { visit(id, path: ["Arc", title, "Pinned Tabs"], role: .pinned, depth: 0) }
-                    else if type["unpinned"] != nil { visit(id, path: ["Arc", title, "Today"], role: .open, depth: 0) }
+                    guard let id = roots[index + 1] as? String else { continue }
+                    let type = roots[index] as? Object
+                    let label = roots[index] as? String
+                    if type?["pinned"] != nil || label == "pinned" { visit(id, path: ["Arc", title, "Pinned Tabs"], role: .pinned, depth: 0) }
+                    else if type?["unpinned"] != nil || label == "unpinned" { visit(id, path: ["Arc", title, "Today"], role: .open, depth: 0) }
                 }
             }
         }
@@ -217,7 +225,12 @@ enum BrowserImportReader {
                 }
                 else { preview.history = history(rows) }
                 preview.items.append(BrowserImportItemResult(kind: kind, count: kind == .bookmarks ? preview.bookmarks.filter { !$0.url.isEmpty }.count : preview.history.count, warning: result.warning))
-            } catch { preview.items.append(BrowserImportItemResult(kind: kind, count: 0, error: error.localizedDescription)) }
+            } catch {
+                DiagnosticLog.shared.record(.warning, "import.preview_failed",
+                    ["source": profile.source.rawValue, "kind": profile.isArcSidebar ? "arc_sidebar" : kind.rawValue],
+                    error: error)
+                preview.items.append(BrowserImportItemResult(kind: kind, count: 0, error: error.localizedDescription))
+            }
         }
         if let sidebar, profile.source == .arc, !profile.isArcSidebar, sidebar.isArcSidebar {
             let side = self.preview(sidebar, kinds: [.bookmarks])
@@ -226,6 +239,9 @@ enum BrowserImportReader {
             preview.bookmarks += side.bookmarks
             preview.arcSidebar = side.arcSidebar
         }
+        DiagnosticLog.shared.record(.info, "import.preview_completed",
+            ["source": profile.source.rawValue, "bookmarks": String(preview.bookmarks.count),
+             "history": String(preview.history.count), "arc_tiles": String(preview.arcSidebar.filter { $0.role == .favorite }.count)])
         return preview
     }
     static func bookmarks(_ rows: [[String: Any]]) -> [Bookmark] {

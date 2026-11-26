@@ -167,6 +167,7 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled).padding(.vertical, 6)
             }
+            DiagnosticLogSettings()
             if updates.available {
                 SettingsSectionHeading(title: "软件更新", symbol: "arrow.clockwise")
                 row("自动检查更新", "Suye 打开时每天检查一次。") {
@@ -519,10 +520,13 @@ struct ImportPanel: View {
                     guard request.accepts(token, kind: kind), type == kind else { return }
                     records = rows; previewKind = type; busy = false
                 }
-            } catch { DispatchQueue.main.async {
-                guard request.accepts(token, kind: kind), type == kind else { return }
-                self.error = tr(error.localizedDescription); busy = false
-            } }
+            } catch {
+                DiagnosticLog.shared.record(.warning, "import.file_read_failed", ["kind": type], error: error)
+                DispatchQueue.main.async {
+                    guard request.accepts(token, kind: kind), type == kind else { return }
+                    self.error = tr(error.localizedDescription); busy = false
+                }
+            }
         }
     }
     private func commit() {
@@ -531,13 +535,11 @@ struct ImportPanel: View {
         let history = kind == "history" ? BrowserImportReader.history(records) : []
         let sidebar = restoreArcSidebar ? arcLinks.filter { $0.role != .open || includeArcOpenTabs } : []
         busy = true
-        store.importLibraryToChromium(bookmarks: bookmarks, history: history) { added in
+        store.importBrowserData(bookmarks: bookmarks, history: history, sidebar: sidebar) { added, restored, failure in
             busy = false
-            guard let added else { error = store.bookmarkService.error ?? tr("无法保存本地资料"); return }
-            arcCounts = [:]
-            if let restored = store.importArcSidebar(sidebar) { arcCounts = restored; error = store.bookmarkService.error ?? "" }
-            else { error = tr("无法保存本地资料") }
-            result = added.total + arcCounts.values.reduce(0, +)
+            arcCounts = restored
+            error = failure
+            result = added.map { $0.total + restored.values.reduce(0, +) }
         }
     }
 }

@@ -46,8 +46,12 @@ import Foundation
         precondition(reopened.matching("测试").first?.content == .table(table))
 
         let shortcut = KeyboardAction.openSnippets
-        precondition(KeyboardAction.preservingSnippetsShortcut(["新标签页": shortcut.defaultKey]) ==
+        precondition(KeyboardAction.preservingExistingShortcuts(["新标签页": shortcut.defaultKey]) ==
                      ["新标签页": shortcut.defaultKey, shortcut.id: .unassigned])
+        let plainPaste = KeyboardAction.pastePlainText
+        precondition(plainPaste.defaultKey.label == "⇧⌘V")
+        precondition(KeyboardAction.preservingExistingShortcuts(["新标签页": plainPaste.defaultKey]) ==
+            ["新标签页": plainPaste.defaultKey, plainPaste.id: .unassigned])
         print("PASS: snippet tables, clipboard round trip, local search, URL validation, persistence, and shortcut compatibility")
     }
 }

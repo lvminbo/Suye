@@ -27,6 +27,16 @@
 #include "SiteAppearanceScripts.h"
 
 static std::unique_ptr<CefScopedLibraryLoader> loader;
+static void (^diagnosticHandler)(NSString *, NSString *, NSInteger);
+static void Diagnostics(NSString *level, NSString *event, NSInteger code = 0) {
+  if(diagnosticHandler) diagnosticHandler(level,event,code);
+}
+static BOOL PastePlainText(CefRefPtr<CefBrowser> browser) {
+  auto frame=browser ? browser->GetFocusedFrame() : nullptr;
+  if(!frame || !frame->IsValid()) return NO;
+  frame->PasteAndMatchStyle();
+  return YES;
+}
 static std::map<int,CefRefPtr<CefBrowser>> browsers;
 static NSEventModifierFlags linkModifiers = 0;
 static NSTimeInterval linkTime = 0;
@@ -81,13 +91,17 @@ class BookmarkClient final : public CefClient, public CefLifeSpanHandler, public
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   void OnLoadError(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,ErrorCode code,const CefString&,const CefString&) override {
     BookmarkTrace("load error");
-    if(frame->IsMain() && code!=ERR_ABORTED) Retry(browser);
+    if(frame->IsMain() && code!=ERR_ABORTED) {
+      Diagnostics(@"warning",@"bookmarks.adapter_load_failed",code);
+      Retry(browser);
+    }
   }
   void OnLoadEnd(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,int) override {
     BookmarkTrace("load end");
     if(frame->IsMain() && !bookmarksReady) Retry(browser);
   }
-  void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,TerminationStatus,int,const CefString&) override {
+  void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,TerminationStatus,int errorCode,const CefString&) override {
+    Diagnostics(@"error",@"bookmarks.adapter_renderer_terminated",errorCode);
     bookmarksReady=false; retries_=0;
     NSDictionary *pending=[bookmarkCompletions copy]; [bookmarkCompletions removeAllObjects]; [bookmarkRequests removeAllObjects];
     for(NSString *key in pending) { void (^reply)(NSDictionary*,NSString*)=pending[key]; reply(nil,@"Bookmark renderer restarted; retry the operation"); }
@@ -209,6 +223,7 @@ class EngineApp final : public CefApp, public CefBrowserProcessHandler {
  private: IMPLEMENT_REFCOUNTING(EngineApp);
 };
 @interface PBWebView ()
+- (BOOL)pastePlainText;
 @property(nonatomic, weak, nullable) NSWindow *closeConfirmationWindow;
 - (instancetype)initForPopupWithPrivateBrowsing:(BOOL)privateBrowsing;
 - (void)attachBrowser:(CefRefPtr<CefBrowser>)browser;
@@ -286,12 +301,18 @@ class ExtensionClient final : public CefClient, public CefLifeSpanHandler {
  private: IMPLEMENT_REFCOUNTING(ExtensionClient);
 };
 @implementation PBEngine
++ (void)setDiagnosticHandler:(void (^)(NSString *, NSString *, NSInteger))handler {
+  diagnosticHandler=[handler copy];
+}
 + (BOOL)startWithCachePath:(NSString *)path
                    locale:(NSString *)locale
                extensions:(NSArray<NSString *> *)extensions
           keychainAccount:(nullable NSString *)keychainAccount {
   loader = std::make_unique<CefScopedLibraryLoader>();
-  if (!loader->LoadInMain()) return NO;
+  if (!loader->LoadInMain()) {
+    Diagnostics(@"error",@"engine.framework_load_failed");
+    return NO;
+  }
   [SuyeApplication sharedApplication];
   CefSettings settings;
   // Leave both defaults in place for profiles encrypted by older builds.
@@ -313,7 +334,11 @@ class ExtensionClient final : public CefClient, public CefLifeSpanHandler {
   auto args = [[NSProcessInfo processInfo] arguments];
   std::vector<std::string> strings; for(NSString *arg in args) strings.push_back(arg.UTF8String);
   std::vector<char *> argv; for(auto& arg:strings) argv.push_back(arg.data());
-  return CefInitialize(CefMainArgs((int)argv.size(),argv.data()),settings,new EngineApp,nullptr);
+  if(CefInitialize(CefMainArgs((int)argv.size(),argv.data()),settings,new EngineApp,nullptr)) return YES;
+  const int code=CefGetExitCode();
+  if(code==CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED) Diagnostics(@"info",@"engine.relaunch_forwarded",code);
+  else Diagnostics(@"error",@"engine.initialize_failed",code);
+  return NO;
 }
 + (BOOL)openExtensionBrowserWithURL:(NSString *)url title:(NSString *)title {
   if(!ready) return NO;
@@ -325,7 +350,20 @@ class ExtensionClient final : public CefClient, public CefLifeSpanHandler {
   CefWindowInfo info; info.runtime_style=CEF_RUNTIME_STYLE_CHROME; info.bounds=CefRect(80,80,1100,760); CefString(&info.window_name)=title.UTF8String;
   CefBrowserSettings settings;
   extensionBrowser=CefBrowserHost::CreateBrowserSync(info,new ExtensionClient,url.UTF8String,settings,nullptr,nullptr);
-  return extensionBrowser && extensionBrowser->GetHost()->GetRuntimeStyle()==CEF_RUNTIME_STYLE_CHROME;
+  const bool opened=extensionBrowser && extensionBrowser->GetHost()->GetRuntimeStyle()==CEF_RUNTIME_STYLE_CHROME;
+  if(!opened) Diagnostics(@"error",@"engine.extension_window_failed");
+  return opened;
+}
++ (BOOL)pastePlainTextInFocusedBrowser {
+  NSWindow *window=NSApp.keyWindow;
+  NSResponder *responder=window.firstResponder;
+  if(![responder isKindOfClass:NSView.class]) return NO;
+  for(NSView *view=(NSView *)responder; view; view=view.superview) {
+    if([view isKindOfClass:PBWebView.class]) return [(PBWebView *)view pastePlainText];
+  }
+  if(!extensionBrowser) return NO;
+  NSView *view=(__bridge NSView *)extensionBrowser->GetHost()->GetWindowHandle();
+  return view.window && view.window==window && PastePlainText(extensionBrowser);
 }
 + (BOOL)handleExtensionCommand:(NSString *)command {
   for(const auto& entry:browsers) {
@@ -370,6 +408,7 @@ class ExtensionClient final : public CefClient, public CefLifeSpanHandler {
     bookmarkWindow=view ? CefWindow::CreateTopLevelWindow(new BookmarkWindowDelegate(view)) : nullptr;
     bookmarkCreating=false;
     if(!bookmarkWindow) {
+      Diagnostics(@"error",@"bookmarks.adapter_create_failed");
       [bookmarkCompletions removeObjectForKey:key]; [bookmarkRequests removeObjectForKey:key];
       completion(nil,@"Cannot initialize bookmark service"); return;
     }
@@ -377,7 +416,10 @@ class ExtensionClient final : public CefClient, public CefLifeSpanHandler {
   if(bookmarksReady) SendBookmarkRequest(json);
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW,120*NSEC_PER_SEC),dispatch_get_main_queue(),^{
     void (^block)(NSDictionary*,NSString*)=bookmarkCompletions[key];
-    if(block) { [bookmarkCompletions removeObjectForKey:key]; [bookmarkRequests removeObjectForKey:key]; block(nil,@"Bookmark request timed out"); }
+    if(block) {
+      Diagnostics(@"error",@"bookmarks.adapter_request_timeout");
+      [bookmarkCompletions removeObjectForKey:key]; [bookmarkRequests removeObjectForKey:key]; block(nil,@"Bookmark request timed out");
+    }
   });
 }
 + (NSDictionary *)bookmarkServiceDiagnostics {
@@ -679,7 +721,18 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     PBWebView *view=view_; [view.pageDelegate page:view loading:loading back:back forward:forward];
   }
   void OnLoadError(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,ErrorCode code,const CefString& text,const CefString&) override {
-    if(frame->IsMain() && code!=ERR_ABORTED){ PBWebView *view=view_; [view.pageDelegate page:view loadFailed:String(text)]; }
+    if(frame->IsMain() && code!=ERR_ABORTED){
+      PBWebView *view=view_;
+      if(!view.isPrivateBrowsing) Diagnostics(@"warning",@"page.navigation_failed",code);
+      [view.pageDelegate page:view loadFailed:String(text)];
+    }
+  }
+  void OnRenderProcessTerminated(CefRefPtr<CefBrowser>,TerminationStatus status,int errorCode,const CefString&) override {
+    PBWebView *view=view_;
+    if(!view.isPrivateBrowsing) {
+      Diagnostics(@"error",@"page.renderer_terminated",status);
+      Diagnostics(@"error",@"page.renderer_exit_code",errorCode);
+    }
   }
   void OnBeforeContextMenu(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefContextMenuParams> params,CefRefPtr<CefMenuModel> model) override {
     PBWebView *view=view_;
@@ -950,12 +1003,19 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
   self=[self initForPopupWithPrivateBrowsing:session!=nil];
   if(!self) return nil;
   auto context=session ? [session requestContext] : nullptr;
-  if(session && (!context || context->IsGlobal() || !context->GetCachePath().empty())) return self;
+  if(session && (!context || context->IsGlobal() || !context->GetCachePath().empty())) {
+    Diagnostics(@"error",@"engine.private_context_failed");
+    return self;
+  }
   CefWindowInfo info; info.SetAsChild((__bridge void *)self,CefRect(0,0,900,700));
   info.runtime_style=CEF_RUNTIME_STYLE_ALLOY;
   _client=new SuyeClient(self,session.identifier); CefBrowserSettings settings;
   [self attachBrowser:CefBrowserHost::CreateBrowserSync(info,_client,url.UTF8String,settings,nullptr,context)];
+  if(!_browser) Diagnostics(@"error",@"engine.browser_create_failed");
   return self;
+}
+- (BOOL)pastePlainText {
+  return PastePlainText(_browser);
 }
 - (void)attachBrowser:(CefRefPtr<CefBrowser>)browser {
   _browser=browser;

@@ -2,6 +2,39 @@
   "sourceLanguage": "zh-Hans",
   "version": "1.0",
   "strings": {
+    "诊断日志": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Diagnostic Logs" } } }
+    },
+    "仅保存在本机，导出为 JSONL。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Stored on this Mac. Export as JSONL." } } }
+    },
+    "日志级别": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Log Level" } } }
+    },
+    "导出诊断日志…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Export Diagnostic Logs…" } } }
+    },
+    "无法导出诊断日志": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn’t Export Diagnostic Logs" } } }
+    },
+    "粘贴为纯文本": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Paste as Plain Text" } } }
+    },
+    "拖动标签到这里": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Drag a tab here to pin it" } } }
+    },
+    "调试": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Debug" } } }
+    },
+    "信息": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Info" } } }
+    },
+    "警告": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Warning" } } }
+    },
+    "错误": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Error" } } }
+    },
     "速查": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Snippets" } } }
     },

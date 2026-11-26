@@ -60,6 +60,7 @@ struct OnboardingView: View {
     @State private var lesson = GestureLesson.split
     @State private var completedLessons: Set<GestureLesson> = []
     @State private var isDefaultBrowser = false
+    @State private var importedSiteChoices: [BrowserShortcut] = []
     private var dark: Bool { scheme == .dark }
     private var ink: Color { Color(nsColor: NSColor(suyeHex: dark ? "F1F2ED" : "2B302D")!) }
     private var secondary: Color { Color(nsColor: NSColor(suyeHex: dark ? "BCBFB7" : "70766D")!) }
@@ -100,6 +101,18 @@ struct OnboardingView: View {
         }
         .sheet(item: $importSelection) { selection in BrowserImportPanel(store: store, initialSource: selection.source) }
         .sheet(isPresented: $fileImporting) { ImportPanel(store: store) }
+        .onChange(of: importedSites, initial: true) { _, sites in
+            var choices = importedSiteChoices
+            var existing = Dictionary(uniqueKeysWithValues: choices.enumerated().map { ($0.element.url, $0.offset) })
+            for site in sites {
+                if let index = existing[site.url] { choices[index] = site }
+                else {
+                    existing[site.url] = choices.count
+                    choices.append(site)
+                }
+            }
+            importedSiteChoices = choices
+        }
     }
 
     private var background: some View {
@@ -167,7 +180,7 @@ struct OnboardingView: View {
                     Button(tr("更多浏览器")) { importSelection = WelcomeImportSelection(source: nil) }
                     Button(tr("从文件导入…")) { fileImporting = true }
                 }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(secondary)
-                if !store.bookmarks.isEmpty || !store.history.isEmpty {
+                if hasImportedData {
                     Label(tr("已导入"), systemImage: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(accent)
                 }
             }
@@ -205,26 +218,32 @@ struct OnboardingView: View {
         }
     }
     private var siteChoices: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                ForEach(BrowserShortcut.suggestions) { site in
-                    let selected = store.hasSuggestedShortcut(site)
-                    choice(selected: selected, title: site.title) { store.setSuggestedShortcut(site, selected: !selected) } content: {
-                        VStack(spacing: 9) {
-                            HStack {
-                                Group {
-                                    if site.mark.count <= 2 { Text(site.mark) }
-                                    else { Image(systemName: site.mark) }
-                                }.font(.system(size: 19, weight: .semibold, design: .rounded))
-                                Spacer(minLength: 0)
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 14)).foregroundStyle(selected ? accent : secondary.opacity(0.5))
-                            }
-                            Text(tr(site.title)).font(.system(size: 12, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                        }.padding(12).frame(height: 62)
-                    }.help(site.url)
+        let sites = importedSiteChoices.isEmpty ? BrowserShortcut.suggestions : importedSiteChoices
+        let rows = (sites.count + 2) / 3
+        return VStack(alignment: .leading, spacing: 16) {
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                    ForEach(sites, id: \.url) { site in
+                        let selected = store.hasSuggestedShortcut(site)
+                        choice(selected: selected, title: site.title) { store.setSuggestedShortcut(site, selected: !selected) } content: {
+                            VStack(spacing: 9) {
+                                HStack {
+                                    Group {
+                                        if let icon = site.customIcon { ResidentIconView(icon: icon, size: 19) }
+                                        else if site.mark.count <= 2 { Text(site.mark) }
+                                        else { Image(systemName: site.mark) }
+                                    }.font(.system(size: 19, weight: .semibold, design: .rounded))
+                                    Spacer(minLength: 0)
+                                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 14)).foregroundStyle(selected ? accent : secondary.opacity(0.5))
+                                }
+                                Text(site.importedFromArc == true ? site.title : tr(site.title))
+                                    .font(.system(size: 12, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                            }.padding(12).frame(height: 62)
+                        }.help(site.url)
+                    }
                 }
-            }
+            }.frame(height: CGFloat(min(288, 72 * rows - 10)))
             Text(tr("选中后立即保存，之后可在侧栏右键移除或调整。"))
                 .font(.system(size: 12)).foregroundStyle(secondary).fixedSize(horizontal: false, vertical: true)
         }
@@ -254,7 +273,7 @@ struct OnboardingView: View {
                         } else {
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 3), spacing: 5) {
                                 ForEach(previewShortcuts) { site in
-                                    ResidentIconView(icon: site.customIcon ?? (site.mark.contains(".") ? .symbol(site.mark) : .text(site.mark)), size: 12)
+                                    ResidentIconView(icon: site.customIcon ?? (site.mark.count <= 2 ? .text(site.mark) : .symbol(site.mark)), size: 12)
                                         .frame(maxWidth: .infinity).frame(height: 24)
                                         .background(ink.opacity(0.09), in: RoundedRectangle(cornerRadius: 5))
                                         .help(tr(site.title))
@@ -284,11 +303,15 @@ struct OnboardingView: View {
                 .accessibilityLabel(tr("常用网站位置预览：左侧栏地址栏下方，普通标签上方。") + " " + previewShortcuts.map { tr($0.title) }.joined(separator: ", "))
         }
     }
-    private var previewShortcuts: [BrowserShortcut] { store.shortcuts.filter { $0.favoriteRow != true } }
+    private var importedSites: [BrowserShortcut] { store.shortcuts.filter { $0.importedFromArc == true && $0.favoriteRow != true } }
+    private var hasImportedData: Bool { !store.bookmarks.isEmpty || !store.history.isEmpty || !importedSiteChoices.isEmpty }
+    private var previewShortcuts: [BrowserShortcut] {
+        importedSiteChoices.isEmpty ? store.shortcuts.filter { $0.favoriteRow != true } : importedSites
+    }
     private var continueTitle: String {
         if step == .welcome { return "开始" }
         if step == .ready { return "开始浏览" }
-        if step == .transfer && store.bookmarks.isEmpty && store.history.isEmpty { return "暂不导入，继续" }
+        if step == .transfer && !hasImportedData { return "暂不导入，继续" }
         if step == .gestures && lesson.next != nil { return "下一项" }
         return "继续"
     }

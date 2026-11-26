@@ -44,7 +44,7 @@ existing_app.add_argument('--notarize-app', type=Path, metavar='APP',
                           help='Use an existing Developer ID candidate with --notarize')
 existing_app.add_argument('--dmg-app', type=Path, metavar='APP',
                           help='Make a signed DMG for local review from an existing Developer ID candidate')
-parser.add_argument('--version', default='0.18.0', help='Set the public version (major.minor.patch)')
+parser.add_argument('--version', default='0.19.0', help='Set the public version (major.minor.patch)')
 parser.add_argument('--build-number', type=int, help='Set the integer bundle build number (local default: 4)')
 parser.add_argument('--update-feed-url', help='Set the signed Sparkle appcast URL')
 parser.add_argument('--update-public-key', help='Set the Sparkle EdDSA public key')

@@ -34,7 +34,9 @@ extension BrowserStore {
         }
     }
     func importLibraryToChromium(bookmarks incoming: [Bookmark], history visits: [HistoryEntry], completion: @escaping (BrowserImportCounts?) -> Void) {
-        guard !isQuitting, bookmarkService.ready else {
+        guard !isQuitting else { completion(nil); return }
+        guard incoming.isEmpty || bookmarkService.ready else {
+            DiagnosticLog.shared.record(.warning, "import.bookmark_service_unavailable")
             message = tr("书签服务尚未就绪，请稍后重试"); completion(nil); return
         }
         let previousHistory = history
@@ -51,6 +53,24 @@ extension BrowserStore {
                 if merged.added.history > 0 { completion(BrowserImportCounts(bookmarks: 0, history: merged.added.history)) }
                 else { completion(nil) }
             }
+        }
+    }
+    func importBrowserData(bookmarks: [Bookmark], history: [HistoryEntry], sidebar: [ArcSidebarLink],
+                           completion: @escaping (BrowserImportCounts?, [ArcSidebarRole: Int], String) -> Void) {
+        let restored = importArcSidebar(sidebar)
+        importLibraryToChromium(bookmarks: bookmarks, history: history) { added in
+            let error: String
+            if restored == nil { error = tr("无法保存本地资料") }
+            else if !bookmarks.isEmpty && !self.bookmarkService.ready {
+                error = tr("书签服务尚未就绪，请稍后重试")
+            } else {
+                error = (!bookmarks.isEmpty ? self.bookmarkService.error : nil) ?? (added == nil ? tr("无法保存本地资料") : "")
+            }
+            DiagnosticLog.shared.record(error.isEmpty ? .info : .warning, "import.commit_completed",
+                ["status": error.isEmpty ? "success" : "failed_or_partial",
+                 "arc_tiles_added": String(restored?[.favorite] ?? 0)])
+            completion(added ?? (restored?.isEmpty == false ? BrowserImportCounts(bookmarks: 0, history: 0) : nil),
+                       restored ?? [:], error)
         }
     }
 }

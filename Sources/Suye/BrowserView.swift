@@ -311,17 +311,16 @@ struct BrowserView: View {
                              maximumHeight: sectionBudget.residents, importData: { importing = true })
                     .padding(.top, 4).padding(.bottom, 6)
             } else {
-                Color.clear.frame(height: 24)
-                    .overlay {
-                        if let id = store.draggingID, store.canDropResident(.tab(id), in: window.id, before: nil) {
-                            Text(tr("松开以常驻")).font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(palette.text.secondary.color)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(0.25), style: StrokeStyle(dash: [4, 3])))
-                        }
-                    }
+                let canPin = store.dragPreview?.action == .resident(window: window.id, before: nil)
+                Label(tr(canPin ? "松开以常驻" : "拖动标签到这里"), systemImage: "pin")
+                    .font(.system(size: 11, weight: .medium)).lineLimit(1)
+                    .foregroundStyle(palette.text.secondary.color)
+                    .frame(maxWidth: .infinity).frame(height: 32)
+                    .overlay(RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(palette.text.secondary.color.opacity(canPin ? 0.65 : 0.32), style: StrokeStyle(dash: [4, 3])))
                     .background { TabDropAnchor(kind: .residentArea, windowID: window.id) }
-                    .allowsHitTesting(false).accessibilityHidden(true)
+                    .allowsHitTesting(false)
+                    .padding(.top, 4).padding(.bottom, 6)
             }
             FavoriteTabRows(store: store, window: window, maximumHeight: sectionBudget.favorites, rename: { renameTarget = $0 })
             HStack(spacing: 6) {

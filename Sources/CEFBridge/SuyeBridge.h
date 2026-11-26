@@ -33,6 +33,8 @@ NS_ASSUME_NONNULL_BEGIN
           keychainAccount:(nullable NSString *)keychainAccount;
 + (BOOL)openExtensionBrowserWithURL:(NSString *)url title:(NSString *)title;
 + (BOOL)handleExtensionCommand:(NSString *)command;
++ (BOOL)pastePlainTextInFocusedBrowser;
++ (void)setDiagnosticHandler:(void (^)(NSString *level, NSString *event, NSInteger nativeCode))handler;
 + (NSArray<NSString *> *)configureWebsites:(NSDictionary *)preferences;
 + (NSDictionary *)websiteConfiguration;
 + (void)setWebsitePermission:(NSString *)kind origin:(NSString *)origin policy:(NSString *)policy;

@@ -6,30 +6,58 @@ enum SuyeMain {
     @MainActor
     static func main() {
         if CommandLine.arguments.dropFirst().first == NoteDiagrams.workerArgument { NoteDiagrams.runWorker(); return }
-        let profile: (directory: URL, keychainAccount: String?)
-        do {
-            profile = try LocalFiles.chromiumProfile(in: LocalFiles.directory)
-        } catch {
-            fputs("Suye: Could not inspect Chromium profile: \(error.localizedDescription)\n", stderr)
+        let diagnostics = DiagnosticLog.shared
+        if let argument = CommandLine.arguments.first(where: { $0.hasPrefix("--export-diagnostics=") }) {
+            let path = String(argument.dropFirst("--export-diagnostics=".count))
+            do {
+                guard !path.isEmpty else { throw CocoaError(.fileWriteInvalidFileName) }
+                try diagnostics.export(to: URL(fileURLWithPath: path))
+            } catch {
+                fputs("Suye: Could not export diagnostics: \(error.localizedDescription)\n", stderr)
+                exit(EXIT_FAILURE)
+            }
             return
         }
+        diagnostics.beginStartup()
+        PBEngine.setDiagnosticHandler { level, event, code in
+            diagnostics.record(DiagnosticLevel(rawValue: level) ?? .error, event, ["native_code": String(code)])
+        }
+        let profile: (directory: URL, keychainAccount: String?)
+        do {
+            try FileManager.default.createDirectory(at: LocalFiles.directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            profile = try LocalFiles.chromiumProfile(in: LocalFiles.directory)
+        } catch {
+            diagnostics.record(.error, "startup.profile_access_failed", error: error)
+            diagnostics.finishStartup()
+            fputs("Suye: Could not inspect Chromium profile: \(error.localizedDescription)\n", stderr)
+            exit(EXIT_FAILURE)
+        }
+        diagnostics.markStartup("preferences")
         let preferences = Preferences()
         let extensions = ExtensionSettings.applying(preferences.values.extensionSettings,
             to: LocalFiles.read(BrowserSession.self, name: "Session.json")?.extensions ?? [])
+        diagnostics.markStartup("chromium_initialize")
         guard PBEngine.start(withCachePath: profile.directory.path,
                              locale: preferences.values.language == "en" ? "en-US" : "zh-CN",
                              extensions: ExtensionInstaller.activePaths(extensions),
                              keychainAccount: profile.keychainAccount) else {
-            fputs("Suye: Chromium initialization failed.\n", stderr); return
+            diagnostics.finishStartup()
+            return
         }
+        diagnostics.markStartup("app_delegate")
         let delegate = SuyeAppDelegate(preferences: preferences)
         NSApp.delegate = delegate
         NSApp.setActivationPolicy(.regular)
         delegate.prepare()
+        diagnostics.markStartup("chromium_ready")
         PBEngine.run()
+        diagnostics.finishStartup()
         PBEngine.shutdown()
         if delegate.restartRequested {
-            let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/open"); process.arguments = ["-n", Bundle.main.bundlePath]; try? process.run()
+            let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/open"); process.arguments = ["-n", Bundle.main.bundlePath]
+            do { try process.run() }
+            catch { diagnostics.record(.error, "startup.restart_failed", error: error) }
         }
         withExtendedLifetime(delegate) {}
     }
@@ -187,11 +215,14 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc private func engineReady() {
         guard !launched else { return }; launched = true
+        DiagnosticLog.shared.markStartup("first_window")
         if Bundle.main.bundleIdentifier?.hasSuffix(".qa") == true,
            let argument = CommandLine.arguments.first(where: { $0.hasPrefix("--bookmark-runtime-qa=") }) {
+            DiagnosticLog.shared.finishStartup()
             BookmarkRuntimeQA.run(store: store, phase: String(argument.dropFirst(22))); return
         }
         if Bundle.main.bundleIdentifier?.hasSuffix(".qa") == true, CommandLine.arguments.contains("--bookmark-probe") {
+            DiagnosticLog.shared.finishStartup()
             PBEngine.bookmarkRequest(["op": "tree"]) { response, error in
                 let result: [String: Any] = ["response": response ?? [:], "error": error ?? ""]
                 if let data = try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]) {
@@ -235,6 +266,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         onboardingController = controller; controller.showWindow(nil); controller.window?.makeKeyAndOrderFront(nil)
+        recordWindow(controller.window, kind: "onboarding")
     }
     private var activeController: BrowserWindowController? {
         NSApp.keyWindow?.identifier.flatMap { UUID(uuidString: $0.rawValue) }.flatMap { controllers[$0] }
@@ -258,6 +290,15 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         let controller = BrowserWindowController(state: state, store: store, preferences: preferences)
         controller.didClose = { [weak self] in self?.controllers.removeValue(forKey: state.id) }
         controllers[state.id] = controller; controller.showWindow(nil); controller.window?.makeKeyAndOrderFront(nil)
+        recordWindow(controller.window, kind: "browser")
+    }
+    private func recordWindow(_ window: NSWindow?, kind: String) {
+        if window?.isVisible == true {
+            DiagnosticLog.shared.record(.info, "window.opened", ["kind": kind])
+            if kind == "browser" || kind == "onboarding" { DiagnosticLog.shared.finishStartup() }
+        } else {
+            DiagnosticLog.shared.record(.error, "window.open_failed", ["kind": kind])
+        }
     }
     private func openPrivateWindow() {
         guard PBEngine.ready(), !store.isQuitting else { return }
@@ -303,6 +344,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             settingsWindow?.contentView = NSHostingView(rootView: SettingsView(store: store, updates: updates, initialSection: section).environmentObject(preferences))
         }
         settingsWindow?.makeKeyAndOrderFront(nil)
+        recordWindow(settingsWindow, kind: "settings")
     }
     func openBookmarkManager() {
         if bookmarkManagerWindow == nil {
@@ -411,6 +453,8 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             .separator(),
             ActionMenuItem(tr("欢迎使用 Suye…")) { [weak self] in self?.openOnboarding() },
             ActionMenuItem(tr("设置…"), key: ",") { [weak self] in self?.openSettings() }, .separator(),
+            ActionMenuItem(tr("导出诊断日志…"), handler: DiagnosticLogExport.show),
+            .separator(),
             NSMenuItem(title: tr("隐藏 Suye"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"),
             ActionMenuItem(tr("退出 Suye"), key: "q") { NSApp.terminate(nil) }
         ])
@@ -464,6 +508,12 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             }
         ])
         menu(tr("编辑"), into: main, items: [NSMenuItem(title: tr("撤销"), action: Selector(("undo:")), keyEquivalent: "z"), NSMenuItem(title: tr("剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"), NSMenuItem(title: tr("复制"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"), NSMenuItem(title: tr("粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"), NSMenuItem(title: tr("全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"), .separator(), commandItem(.copyCleanURL, key: "c", modifiers: [.command, .shift])])
+        let plainPaste = ActionMenuItem(tr(KeyboardAction.pastePlainText.title), key: "v", modifiers: [.command, .shift]) {
+            let native = NSApp.sendAction(#selector(NSTextView.pasteAsPlainText(_:)), to: nil, from: nil)
+            let target = native ? "native" : PBEngine.pastePlainTextInFocusedBrowser() ? "web" : "none"
+            DiagnosticLog.shared.record(.debug, "edit.paste_plain_text", ["target": target])
+        }
+        main.items.last?.submenu?.insertItem(plainPaste, at: 4)
         main.items.last?.submenu?.addItem(commandItem(.copyURL))
         main.items.last?.submenu?.addItem(commandItem(.copySplitLinks))
         menu(tr("查找"), into: main, items: [

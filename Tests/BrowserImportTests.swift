@@ -60,6 +60,26 @@ import SQLite3
         precondition(sidebarLinks[1].title == "Custom title" && BrowserImportReader.bookmarks(sidebarRows)[1].folderPath == ["Arc", "Work", "Pinned Tabs", "Design"])
         let unchangedSidebar = try String(contentsOf: arcSidebar, encoding: .utf8)
         precondition(unchangedSidebar == sidebar)
+        let modernSidebar = """
+        {"sidebar":{"containers":[{},{
+          "topAppsContainerIDs":[{"default":{}},"global",{"custom":{"_0":{"directoryBasename":"Profile 1"}}},"personal"],
+          "spaces":["work",{"title":"Work","containerIDs":["pinned","pin"]}],
+          "items":[
+            {"id":"global","childrenIds":["two","one"]},
+            {"id":"personal","childrenIds":["one","three"]},
+            {"id":"one","title":"","data":{"tab":{"savedURL":"https://arc.example/one","savedTitle":"First"}}},
+            {"id":"two","title":"Renamed","data":{"tab":{"savedURL":"https://arc.example/two","savedTitle":"Second"}}},
+            {"id":"three","data":{"tab":{"_0":{"savedURL":"https://arc.example/three","savedTitle":"Third"}}}},
+            {"id":"pin","childrenIds":["one"]}
+          ]
+        }]}}
+        """
+        let modernFile = root.appendingPathComponent("modern/StorableSidebar.json")
+        try write(modernSidebar, modernFile)
+        let modernLinks = BrowserImportReader.arcSidebarLinks(try BrowserImportReader.records(at: modernFile, kind: .bookmarks))
+        precondition(modernLinks.map(\.role) == [.favorite, .favorite, .favorite, .pinned])
+        precondition(modernLinks.map(\.title) == ["Renamed", "First", "Third", "First"])
+        precondition(modernLinks.last?.destinationPath == ["Work"])
         print("PASS: Arc sidebar JSON categorizes favorites, pinned and open tabs, retaining nested folder metadata and skipping cycles and unsafe URLs")
         func database(_ file: URL, _ sql: String, keepOpen: Bool = false) throws -> OpaquePointer? {
             try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
