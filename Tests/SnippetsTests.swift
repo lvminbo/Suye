@@ -13,6 +13,18 @@ import Foundation
         precondition(SnippetTable(paste: quoted.clipboardText) == quoted)
         precondition(SnippetTable(paste: "Name\tValue\nOne column") == nil)
         precondition(SnippetTable(paste: "Name\tValue\nDev\t\"open quote") == nil)
+        let webTable = """
+            <table><thead><tr><th>业务</th><th>appid</th><th>备注</th></tr></thead>
+            <tbody><tr><td><a href="https://example.test">豆包</a></td><td></td><td>第一行<br>第二行</td></tr>
+            <tr><td colspan="2">合并</td><td>完成</td></tr></tbody></table>
+            """
+        let pasted = SnippetTable(clipboardHTML: Data(webTable.utf8))!
+        precondition(pasted.headings == ["业务", "appid", "备注"])
+        precondition(pasted.rows == [["豆包", "", "第一行\n第二行"], ["合并", "", "完成"]])
+        precondition(SnippetTable(paste: pasted.editorText) == pasted)
+        let oneColumn = SnippetTable(clipboardHTML: Data("<table><tr><th>Title</th></tr><tr><td>a<br>b</td></tr></table>".utf8))!
+        precondition(SnippetTable(paste: oneColumn.editorText, permitsQuotedColumn: true) == oneColumn)
+        precondition(SnippetTable(paste: "名称\t值")?.headings == ["名称", "值"])
 
         let library = SnippetsLibrary()
         let tableDraft = SnippetDraft(selection: markdown, source: "https://desk.team.example/217", asLink: false)

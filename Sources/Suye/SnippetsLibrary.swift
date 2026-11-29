@@ -25,18 +25,49 @@ struct SnippetTable: Codable, Equatable {
     let headings: [String]
     let rows: [[String]]
 
-    init?(paste source: String) {
+    init?(paste source: String, permitsQuotedColumn: Bool = false) {
         let text = source.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        let blocks = NotesMarkdown.parse(text).filter { $0.kind != .blank }
-        let grid: [[String]]
-        if blocks.count == 1, let block = blocks.first, case .table(let table) = block.kind {
-            grid = table.rows
-        } else if text.contains("\t"), let tsv = Self.parseTSV(text) {
-            grid = tsv
-        } else { return nil }
-        guard let first = grid.first, first.count >= 2, grid.count > 1,
+        let allowsTSV = text.contains("\t") || (permitsQuotedColumn && text.hasPrefix("\"") && text.hasSuffix("\""))
+        guard let grid = Self.parseMarkdown(text) ?? (allowsTSV ? Self.parseTSV(text) : nil) else { return nil }
+        self.init(grid: grid)
+    }
+
+    init?(clipboardHTML data: Data) {
+        guard data.count <= 4 * 1024 * 1024,
+              let html = String(data: data, encoding: .utf8),
+              let document = try? XMLDocument(xmlString: html, options: [.documentTidyHTML, .nodeLoadExternalEntitiesNever]),
+              let table = try? document.nodes(forXPath: "(//table)[1]").first,
+              let sourceRows = try? table.nodes(forXPath: "./tr | ./thead/tr | ./tbody/tr | ./tfoot/tr"),
+              sourceRows.count <= 1000 else { return nil }
+        var grid = Array(repeating: [Int: String](), count: sourceRows.count)
+        for (row, source) in sourceRows.enumerated() {
+            guard let cells = try? source.nodes(forXPath: "./th | ./td") else { return nil }
+            var column = 0
+            for case let cell as XMLElement in cells {
+                while grid[row][column] != nil { column += 1 }
+                let width = Int(cell.attribute(forName: "colspan")?.stringValue ?? "") ?? 1
+                let height = Int(cell.attribute(forName: "rowspan")?.stringValue ?? "") ?? 1
+                guard width > 0, width <= 128 - column, height > 0, height <= grid.count - row else { return nil }
+                for r in row..<(row + height) {
+                    for c in column..<(column + width) {
+                        guard grid[r][c] == nil else { return nil }
+                        grid[r][c] = r == row && c == column
+                            ? Self.cellText(cell).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+                    }
+                }
+                column += width
+            }
+        }
+        guard let last = grid.lazy.compactMap({ $0.keys.max() }).max() else { return nil }
+        self.init(grid: grid.map { row in (0...last).map { row[$0] ?? "" } })
+    }
+
+    private init?(grid: [[String]]) {
+        guard let first = grid.first, !first.isEmpty,
+              grid.contains(where: { $0.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }),
               grid.allSatisfy({ $0.count == first.count }) else { return nil }
-        headings = first; rows = Array(grid.dropFirst())
+        headings = first
+        rows = Array(grid.dropFirst())
     }
 
     var clipboardText: String {
@@ -46,6 +77,58 @@ struct SnippetTable: Codable, Equatable {
                 return "\"" + field.replacingOccurrences(of: "\"", with: "\"\"") + "\""
             }.joined(separator: "\t")
         }.joined(separator: "\n")
+    }
+
+    var editorText: String {
+        guard headings.count == 1 else { return clipboardText }
+        // Quote every cell to preserve single-column boundaries on re-edit.
+        return ([headings] + rows).map { row in
+            "\"" + row[0].replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }.joined(separator: "\n")
+    }
+
+    private static func cellText(_ node: XMLNode) -> String {
+        if node.kind == .text { return node.stringValue ?? "" }
+        if node.name?.lowercased() == "br" { return "\n" }
+        return (node.children ?? []).map(cellText).joined()
+    }
+
+    private static func parseMarkdown(_ text: String) -> [[String]]? {
+        let lines = text.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")
+        let rows = lines.compactMap(markdownCells)
+        guard rows.count >= 2, rows.count == lines.count,
+              rows[0].count == rows[1].count,
+              rows[1].allSatisfy({
+                  let rule = $0.trimmingCharacters(in: CharacterSet(charactersIn: ":"))
+                  return !rule.isEmpty && rule.allSatisfy { $0 == "-" }
+              }) else { return nil }
+        let headings = rows[0]
+        return [headings] + rows.dropFirst(2).map { row in
+            headings.indices.map { row.indices.contains($0) ? row[$0] : "" }
+        }
+    }
+
+    private static func markdownCells(_ line: String) -> [String]? {
+        let text = line.trimmingCharacters(in: .whitespaces)
+        guard text.contains("|") else { return nil }
+        var cells: [String] = [], field = "", escaped = false
+        for character in text {
+            if escaped {
+                if character != "|" && character != "\\" { field.append("\\") }
+                field.append(character)
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "|" {
+                cells.append(field.trimmingCharacters(in: .whitespaces))
+                field = ""
+            } else { field.append(character) }
+        }
+        if escaped { field.append("\\") }
+        cells.append(field.trimmingCharacters(in: .whitespaces))
+        if text.hasPrefix("|") { cells.removeFirst() }
+        if text.hasSuffix("|"), cells.last?.isEmpty == true { cells.removeLast() }
+        return cells.isEmpty ? nil : cells
     }
 
     func rowMatches(_ row: [String], query: LibrarySearchQuery) -> Bool {
@@ -142,7 +225,9 @@ struct SnippetDraft {
 
     init(_ entry: Snippet) {
         id = entry.id; kind = entry.content.kind; title = entry.title
-        body = entry.content.clipboardText; source = entry.source
+        if case .table(let table) = entry.content { body = table.editorText }
+        else { body = entry.content.clipboardText }
+        source = entry.source
     }
 
     func content() throws -> Snippet.Content {
@@ -156,7 +241,7 @@ struct SnippetDraft {
             guard Snippet.webURL(trimmed) != nil else { throw SnippetError.invalidLink }
             return .link(trimmed)
         case .table:
-            guard let table = SnippetTable(paste: body) else { throw SnippetError.invalidTable }
+            guard let table = SnippetTable(paste: body, permitsQuotedColumn: true) else { throw SnippetError.invalidTable }
             return .table(table)
         }
     }

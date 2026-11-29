@@ -55,6 +55,16 @@ class CefUpdateTests(unittest.TestCase):
     def test_rejects_downgrades(self):
         self.assertIsNone(SELECT(index(release('10.0.1000.0', cef='10.0.1')), CURRENT))
 
+    def test_release_check_blocks_stale_cef_and_chrome(self):
+        verify = UPDATE['verify_release_version']
+        current = {**CURRENT, 'chromium': '158.0.8127.89'}
+        verify(current, None, '158.0.8127.89')
+        verify(current, None, '158.0.8127.9')
+        with self.assertRaisesRegex(ValueError, 'Chrome Stable 158.0.8127.90 is ahead'):
+            verify(current, None, '158.0.8127.90')
+        with self.assertRaisesRegex(ValueError, 'Stable CEF 158.0.8127.90 is available'):
+            verify(current, {'chromium': '158.0.8127.90'}, '158.0.8127.89')
+
     def test_rejects_missing_stable_or_invalid_archive_metadata(self):
         with self.assertRaisesRegex(ValueError, 'no stable'):
             SELECT(index(release('158.0.8127.10', channel='beta')), CURRENT)

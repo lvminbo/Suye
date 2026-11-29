@@ -70,12 +70,18 @@ enum TabActions {
 
     private static func selectionMenu(_ selection: Set<UUID>, store: BrowserStore, window: BrowserWindowState) -> NSMenu {
         let menu = NSMenu()
-        let links = window.ids.filter(selection.contains).compactMap { store.tabs[$0]?.url }.filter(AddressCopyText.isWebLink)
+        let tabs = window.ids.filter(selection.contains).compactMap { store.tabs[$0] }.filter { AddressCopyText.isWebLink($0.url) }
         let copy = ActionMenuItem(tr("复制所选标签链接")) {
-            AddressCopy.copy(links.map(AddressCopyText.cleanLink).joined(separator: "\n"), windowID: window.id)
+            AddressCopy.copy(tabs.map { AddressCopyText.cleanLink($0.url) }.joined(separator: "\n"), windowID: window.id)
         }
-        copy.isEnabled = !links.isEmpty
+        copy.isEnabled = !tabs.isEmpty
         menu.addItem(copy)
+        let markdown = ActionMenuItem(tr("复制所选标签为 Markdown")) {
+            let links = tabs.map { AddressCopyText.markdownLink(title: $0.displayTitle, url: AddressCopyText.cleanLink($0.url)) }
+            AddressCopy.copy(links.joined(separator: "\n"), windowID: window.id)
+        }
+        markdown.isEnabled = !tabs.isEmpty
+        menu.addItem(markdown)
         let move = NSMenuItem(title: tr("移动所选标签"), action: nil, keyEquivalent: "")
         let windows = NSMenu()
         windows.addItem(ActionMenuItem(tr("移到新窗口")) { store.moveSidebarTabs(selection, from: window) })

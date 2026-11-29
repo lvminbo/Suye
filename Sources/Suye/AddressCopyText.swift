@@ -42,6 +42,20 @@ enum AddressCopyText {
         return "[" + label + "](" + address + ")"
     }
 
+    static func linkList(_ text: String) -> (urls: [String], skipped: Int) {
+        var urls: [String] = []
+        var seen: Set<String> = []
+        var skipped = 0
+        for line in text.split(whereSeparator: \.isNewline) {
+            let address = line.trimmingCharacters(in: .whitespaces)
+            guard !address.isEmpty else { continue }
+            if urls.count < 50, !address.contains(where: \.isWhitespace), isWebLink(address), seen.insert(address).inserted {
+                urls.append(address)
+            } else { skipped += 1 }
+        }
+        return (urls, skipped)
+    }
+
     static func value(_ text: String, selection: NSRange) -> String {
         let units = text.utf16
         guard selection.location >= 0, selection.length > 0,

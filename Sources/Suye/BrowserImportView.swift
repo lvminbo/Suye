@@ -11,6 +11,11 @@ enum BrowserImportIcons {
 }
 
 struct BrowserImportPanel: View {
+    private enum FileImport: String, Identifiable {
+        case general, arc
+        var id: String { rawValue }
+    }
+
     @ObservedObject var store: BrowserStore
     var initialSource: BrowserImportSource? = nil
     @Environment(\.dismiss) private var dismiss
@@ -25,7 +30,7 @@ struct BrowserImportPanel: View {
     @State private var preview: BrowserImportPreview?
     @State private var result: BrowserImportCounts?
     @State private var error = ""
-    @State private var fileImporting = false
+    @State private var fileImport: FileImport?
     @State private var restoreArcSidebar = true
     @State private var includeArcOpenTabs = false
     @State private var includeArcSidebar = true
@@ -62,11 +67,12 @@ struct BrowserImportPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let result {
-                        summary(tr("书签"), value: String(result.bookmarks), symbol: "star")
-                        summary(tr("访问历史记录"), value: String(result.history), symbol: "clock")
+                        summary(tr("书签"), value: importCount(result.bookmarks, available: preview?.bookmarks.count), symbol: "star")
+                        summary(tr("访问历史记录"), value: importCount(result.history, available: preview?.history.count), symbol: "clock")
+                        let selectedCounts = Dictionary(grouping: selectedArcLinks, by: \.role).mapValues(\.count)
                         ForEach(ArcSidebarRole.allCases, id: \.self) { role in
-                            if let count = arcCounts[role] {
-                                summary(tr(role.label), value: String(count), symbol: "sidebar.left")
+                            if let available = selectedCounts[role] {
+                                summary(tr(role.label), value: importCount(arcCounts[role, default: 0], available: available), symbol: "sidebar.left")
                             }
                         }
                         ForEach((preview?.items ?? []).filter { $0.warning != nil }) { item in
@@ -84,6 +90,13 @@ struct BrowserImportPanel: View {
                         if source != nil {
                             Divider()
                             profileChoices
+                        }
+                        if source == .arc {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(tr("Arc 未运行或资料无法访问时，也可以使用已保存的侧栏导出文件。Arc 的数据导出位于「设置 → 高级」。"))
+                                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                Button(tr("从 Arc 导出文件导入…")) { fileImport = .arc }.disabled(busy)
+                            }
                         }
                         if let preview {
                             Divider()
@@ -122,7 +135,7 @@ struct BrowserImportPanel: View {
             }.frame(maxHeight: .infinity)
             Divider()
             HStack {
-                if result == nil { Button(tr("从文件导入…")) { fileImporting = true }.disabled(busy) }
+                if result == nil { Button(tr("从文件导入…")) { fileImport = .general }.disabled(busy) }
                 Spacer()
                 Button(tr(result == nil ? "取消" : "完成")) { dismiss() }
                 if result == nil {
@@ -133,7 +146,7 @@ struct BrowserImportPanel: View {
             }
         }.padding(28).frame(width: 650, height: 520)
             .background(Color(nsColor: .windowBackgroundColor)).tint(accent)
-            .sheet(isPresented: $fileImporting) { ImportPanel(store: store) }
+            .sheet(item: $fileImport) { ImportPanel(store: store, arcOnly: $0 == .arc) }
             .onAppear { if let initialSource, source == nil { chooseSource(initialSource) } }
             .onDisappear { request.invalidate() }
     }
@@ -214,6 +227,10 @@ struct BrowserImportPanel: View {
     }
     private func summary(_ title: String, value: String, symbol: String) -> some View {
         HStack(spacing: 10) { Image(systemName: symbol).foregroundStyle(accent).frame(width: 20); Text(title); Spacer(); Text(value).monospacedDigit().fontWeight(.medium) }.font(.system(size: 13))
+    }
+    private func importCount(_ added: Int, available: Int?) -> String {
+        guard error.isEmpty, let available, available > added else { return String(added) }
+        return String(format: tr("已添加 %lld · 已跳过 %lld"), Int64(added), Int64(available - added))
     }
     private func resetPreview() { request.invalidate(); preview = nil; error = "" }
     private func selectProfile(_ id: String) {

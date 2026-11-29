@@ -29,6 +29,7 @@ extension BrowserStore {
             }
             var shortcut = site
             shortcut.id = UUID(); shortcut.openedTabID = nil
+            shortcut.isBuiltIn = false
             shortcuts.append(shortcut); residentOrder.append(.shortcut(shortcut.id))
             restoreShortcutTabs()
         } else {
@@ -39,6 +40,15 @@ extension BrowserStore {
             residentOrder.removeAll { if case .shortcut(let id) = $0 { return ids.contains(id) }; return false }
         }
         scheduleSave()
+    }
+    func removeBuiltInShortcuts() {
+        let ids = Set(shortcuts.filter(\.isUnmodifiedBuiltIn).map(\.id))
+        guard !ids.isEmpty else { return }
+        shortcuts.removeAll { ids.contains($0.id) }
+        residentOrder.removeAll { item in
+            if case .shortcut(let id) = item { return ids.contains(id) }
+            return false
+        }
     }
     func residentItems(in window: BrowserWindowState) -> [ResidentReference] {
         let available = shortcuts.filter { $0.favoriteRow != true }.map { ResidentReference.shortcut($0.id) } + window.ids.filter { tabs[$0]?.pinned == true && tabs[$0]?.favoriteID == nil && residentShortcut(for: $0) == nil }.map { .tab($0) }
@@ -73,6 +83,7 @@ extension BrowserStore {
         case .shortcut(let id):
             guard let index = shortcuts.firstIndex(where: { $0.id == id }) else { return false }
             shortcuts[index].title = name; shortcuts[index].customIcon = icon
+            shortcuts[index].isBuiltIn = false
         case .tab(let id):
             guard let tab = tabs[id] else { return false }
             tab.customTitle = name; tab.customIcon = icon; updateFavoriteMetadata(id)
@@ -187,6 +198,7 @@ extension BrowserStore {
         let shortcutID = residentShortcut(for: id)?.id ?? tab.favoriteID
         if let index = shortcuts.firstIndex(where: { $0.id == shortcutID }) {
             shortcuts[index].url = tab.url
+            shortcuts[index].isBuiltIn = false
         }
         if tab.pinned { tab.pinnedURL = tab.url }
         scheduleSave()
@@ -254,7 +266,6 @@ extension BrowserStore {
         guard !path.isEmpty else { return }
         if expandFavoriteFolders(path) { scheduleSave() }
         if tabID == nil {
-            if window.notesVisible { setNotesVisible(false, in: window) }
             if window.sidebarHidden || !preferences.values.sidebarVisible { performCommand(.toggleSidebar, in: window) }
         }
         window.favoriteReveal = FavoriteReveal(folderID: id, tabID: tabID)

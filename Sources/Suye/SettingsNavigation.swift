@@ -10,7 +10,6 @@ struct SettingsCategory: Identifiable {
         .init(title: "通用", symbol: "gearshape.fill", color: Color(white: 0.56)),
         .init(title: "外观", symbol: "circle.lefthalf.filled", color: Color(red: 0.39, green: 0.33, blue: 0.91)),
         .init(title: "标签", symbol: "sidebar.left", color: Color(red: 0.16, green: 0.67, blue: 0.75)),
-        .init(title: "笔记", symbol: "book.closed.fill", color: Color(red: 0.26, green: 0.49, blue: 0.68)),
         .init(title: "输入弹层", symbol: "text.cursor", color: Color(red: 0.38, green: 0.42, blue: 0.91)),
         .init(title: "链接预览", symbol: "rectangle.on.rectangle", color: Color(red: 0.30, green: 0.50, blue: 0.80)),
         .init(title: "搜索", symbol: "magnifyingglass", color: Color(red: 0.02, green: 0.51, blue: 1)),

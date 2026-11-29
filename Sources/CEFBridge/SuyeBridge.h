@@ -21,6 +21,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)page:(PBWebView *)page download:(NSString *)path complete:(BOOL)complete;
 - (void)page:(PBWebView *)page findResult:(int)identifier count:(int)count ordinal:(int)ordinal final:(BOOL)finalUpdate;
 @optional
+- (void)pageDocumentStarted:(PBWebView *)page;
+- (nullable NSString *)translationMenuTitleForPage:(PBWebView *)page NS_SWIFT_NAME(translationMenuTitle(for:));
+- (void)toggleTranslationForPage:(PBWebView *)page NS_SWIFT_NAME(toggleTranslation(for:));
 - (BOOL)canSaveSnippetFromPage:(PBWebView *)page NS_SWIFT_NAME(canSaveSnippet(from:));
 - (void)page:(PBWebView *)page saveSnippet:(NSString *)selection source:(NSString *)url asLink:(BOOL)asLink;
 - (BOOL)page:(PBWebView *)page allowsExternalApplication:(NSString *)application scheme:(NSString *)scheme origin:(NSString *)origin;
@@ -44,8 +47,11 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSDictionary *)bookmarkServiceDiagnostics;
 + (void)shutdown;
 + (void)requestQuit;
++ (void)setClearsWebsiteDataOnQuit:(BOOL)enabled NS_SWIFT_NAME(setClearsWebsiteDataOnQuit(_:));
 + (void)cancelQuit;
-+ (void)cancelDownload:(uint32_t)identifier;
++ (BOOL)cancelDownload:(uint32_t)identifier start:(int64_t)start session:(nullable NSString *)session;
++ (BOOL)pauseDownload:(uint32_t)identifier start:(int64_t)start session:(nullable NSString *)session;
++ (BOOL)resumeDownload:(uint32_t)identifier start:(int64_t)start session:(nullable NSString *)session;
 + (NSString *)version;
 + (void)clearCookies:(void (^)(void))completion;
 + (void)clearCache:(void (^)(void))completion;
@@ -56,6 +62,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface PBWebView : NSView
 @property(nonatomic, weak, nullable) id<PBWebViewDelegate> pageDelegate;
 @property(nonatomic, readonly, getter=isLoading) BOOL loading;
+@property(nonatomic) BOOL capturingMedia;
 @property(nonatomic, copy) NSString *downloadDirectory;
 @property(nonatomic) BOOL askDownloadLocation;
 @property(nonatomic) BOOL previewEnabled;
@@ -91,6 +98,17 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setAudioMuted:(BOOL)muted;
 - (void)captureThumbnail:(void (^)(NSImage * _Nullable image))completion;
 - (void)capturePageImage:(BOOL)fullPage completion:(void (^)(NSData * _Nullable image, BOOL tooLarge))completion;
+- (void)readArticle:(void (^)(NSDictionary * _Nullable article))completion;
+- (void)canSuspendDocument:(void (^)(BOOL safe))completion;
+- (void)hasLoginForm:(void (^)(BOOL available))completion;
+- (void)readLoginDraftForOrigin:(NSString *)origin completion:(void (^)(NSDictionary * _Nullable draft))completion
+    NS_SWIFT_NAME(readLoginDraft(origin:completion:));
+- (void)toggleVideoPictureInPicture:(void (^)(BOOL changed))completion NS_SWIFT_NAME(toggleVideoPictureInPicture(completion:));
+- (void)togglePageMediaPlayback:(void (^)(BOOL changed))completion NS_SWIFT_NAME(togglePageMediaPlayback(completion:));
+- (void)estimateWebsiteStorage:(void (^)(NSDictionary * _Nullable usage))completion;
+- (void)pageTranslationOperation:(NSString *)operation token:(NSString *)token translations:(NSArray<NSString *> *)translations
+                       completion:(void (^)(NSDictionary * _Nullable result))completion
+    NS_SWIFT_NAME(pageTranslation(_:token:translations:completion:));
 @end
 FOUNDATION_EXPORT NSArray<NSDictionary *> * _Nullable PBReadBookmarks(NSString *path, NSError * _Nullable * _Nullable error);
 FOUNDATION_EXPORT NSArray<NSDictionary *> * _Nullable PBReadBookmarkItems(NSString *path, NSError * _Nullable * _Nullable error);

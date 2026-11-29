@@ -39,20 +39,50 @@ import AppKit
         store.saveNow()
         precondition(!store.isQuitting && LocalFiles.read(BrowserSession.self, name: "Session.json")!.tabs.contains { $0.id == afterCancel })
         print("PASS: cancelled quit re-enables session persistence")
+        let externalAddress = URL(string: "https://example.org/after-cancel")!
+        var activatedWindow: UUID?
+        store.activateWindow = { activatedWindow = $0 }
+        let existingTabs = store.tabs.count
+        store.openExternalURL(externalAddress, in: extra)
+        precondition(window.active == afterCancel && activatedWindow == window.id && store.tabs.count == existingTabs)
+        let secondAddress = URL(string: "https://example.org/from-terminal")!
+        store.openExternalURL(secondAddress, in: extra)
+        precondition(activatedWindow == extra.id && extra.active.flatMap { store.tabs[$0]?.url } == secondAddress.absoluteString)
+        preferences.values.browsing.externalLinkDestination = .quickWindow
+        store.openExternalURL(secondAddress, in: extra)
+        let quick = store.windows.last!
+        precondition(quick.isQuickLink)
+        store.openExternalURL(secondAddress, in: extra)
+        precondition(activatedWindow == quick.id && store.windows.last === quick)
+        preferences.values.browsing.externalLinkDestination = .currentWindow
+        quick.closing = true
+        store.close(quick.active!)
 
+        let picked = BrowserShortcut.suggestions[0]
+        store.setSuggestedShortcut(picked, selected: true)
+        let libraryShortcut = BrowserShortcut.defaults[1]
+        precondition(store.editResident(.shortcut(libraryShortcut.id), title: "My GitHub", icon: nil))
+        let openDefault = BrowserShortcut.defaults[0]
+        store.openShortcut(openDefault, in: window)
+        let existingDefaultTab = window.active!
+        store.selectTab(afterCancel)
         let migration = [ArcSidebarLink(role: .favorite, url: "https://arc.example/fav", title: "Favorite"),
+                         ArcSidebarLink(role: .favorite, url: "https://developer.mozilla.org", title: "Arc MDN"),
                          ArcSidebarLink(role: .pinned, url: "https://arc.example/pin", title: "Pinned", folderPath: ["Work", "Reference"]),
                          ArcSidebarLink(role: .pinned, url: "https://arc.example/pin", title: "Pinned again", folderPath: ["Home", "Reference"]),
                          ArcSidebarLink(role: .open, url: "https://arc.example/open", title: "Open")]
-        precondition(store.importArcSidebar(migration) == [.favorite: 1, .pinned: 2, .open: 1])
+        precondition(store.importArcSidebar(migration) == [.favorite: 2, .pinned: 2, .open: 1])
         precondition(store.importArcSidebar(migration) == [:] && window.active == afterCancel)
+        precondition(store.tabs[existingDefaultTab]?.url == openDefault.url && store.residentShortcut(for: existingDefaultTab) == nil)
+        precondition(store.shortcuts.filter { $0.favoriteRow != true }.map(\.title) ==
+                     ["My GitHub", picked.title, "Favorite", "Arc MDN"])
         let persisted = LocalFiles.read(BrowserSession.self, name: "Session.json")!
         precondition(persisted.shortcuts?.contains(where: { $0.url == migration[0].url && $0.importedFromArc == true }) == true)
-        precondition(persisted.tabs.contains { $0.customTitle == "Pinned" && $0.pinnedURL == migration[1].url })
-        precondition(persisted.tabs.contains { $0.url == migration[3].url && $0.pinned != true })
-        let favoritePins = store.favoriteDefinitions.filter { $0.url == migration[1].url }
+        precondition(persisted.tabs.contains { $0.customTitle == "Pinned" && $0.pinnedURL == migration[2].url })
+        precondition(persisted.tabs.contains { $0.url == migration[4].url && $0.pinned != true })
+        let favoritePins = store.favoriteDefinitions.filter { $0.url == migration[2].url }
         precondition(favoritePins.count == 2 && store.residentItems(in: window).allSatisfy { item in
-            if case .tab(let id) = item { return store.tabs[id]?.url != migration[1].url }
+            if case .tab(let id) = item { return store.tabs[id]?.url != migration[2].url }
             return true
         })
         precondition(Set(favoritePins.map { store.favoriteFolderPath($0.folderID) }) == Set([["Work", "Reference"], ["Home", "Reference"]]))
@@ -155,7 +185,28 @@ import AppKit
         store.saveNow()
         let resumed = BrowserStore(preferences: Preferences())
         precondition(resumed.downloads.count == 2 && resumed.downloads.allSatisfy { $0.engineID == nil && $0.status == .failed })
-        print("PASS: download progress/failure identity and interrupted-download restart recovery")
+        let downloadStart = Int64(1795827600312)
+        let partial: [String: Any] = ["id": 3, "startMilliseconds": downloadStart, "url": "https://example.org/resume",
+            "status": "paused", "path": "/tmp/resume.zip.crdownload", "received": 1024, "total": 4096, "resumable": true]
+        store.updateDownload(partial)
+        let id = store.downloads.last!.id
+        precondition(store.downloads.last?.name == "resume.zip")
+        store.saveNow()
+        let reopened = BrowserStore(preferences: Preferences())
+        precondition(reopened.downloads.last?.id == id && reopened.downloads.last?.engineID == nil &&
+            reopened.downloads.last?.status == .failed && reopened.downloads.last?.resumable != true)
+        precondition(reopened.downloads.last?.restartResumeIdentity == DownloadEngineIdentity(id: 3, started: downloadStart))
+        reopened.updateDownload(partial.merging(["startMilliseconds": downloadStart + 100]) { _, v in v }, existingID: id)
+        precondition(reopened.downloads.last?.status == .failed)
+        reopened.updateDownload(partial.merging(["status": "running"]) { _, v in v }, existingID: id)
+        precondition(reopened.downloads.last?.status == .running && reopened.downloads.last?.engineID == 3)
+        store.updateDownload(partial.merging(["startMilliseconds": downloadStart + 100]) { _, v in v }, existingID: id)
+        precondition(store.downloads.count == 3 && store.downloads.last?.status == .paused)
+        store.updateDownload(partial.merging(["status": "complete", "path": "/tmp/resume.zip", "received": 4096]) { _, v in v },
+                             existingID: id)
+        store.updateDownload(partial, existingID: id)
+        precondition(store.downloads.last?.status == .complete && store.downloads.last?.received == 4096)
+        print("PASS: download identity, interrupted restart history and stale progress rejection")
         precondition(store.clearHistory())
         precondition(LocalFiles.read(BrowserLibrary.self, name: "Library.json.bak")!.history.isEmpty)
         precondition(LocalFiles.read(BrowserSession.self, name: "Session.json.bak")!.closedTabs?.isEmpty != false)

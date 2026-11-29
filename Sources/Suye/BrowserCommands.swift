@@ -2,8 +2,10 @@ import Foundation
 
 enum BrowserCommand: String, CaseIterable, Identifiable {
     case settings, newWindow, restoreClosed, clearTabs, restoreCleared, toggleSidebar, splitRight, splitBottom, unsplit, detach
-    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite, fillPassword, notes, openSnippets, promotePreview
+    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite, fillPassword, openSnippets, promotePreview
     case minimizeWindow, closeWindow, manageExtensions
+    case focusNextPane, swapSplitPanes, equalizeSplit, toggleSplitLinks, openLinkList, readerMode
+    case savedSplits, saveSplit, readingList, saveToReadingList, pictureInPicture, feeds, playPauseMedia
     case copyURL, copyCleanURL, copySplitLinks, pin, resetPinned, mute, find, printPage, zoomIn, zoomOut, resetZoom, history, bookmarks, downloads, developerTools
     var id: String { rawValue }
     var titleKey: String {
@@ -11,13 +13,25 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .copyURL: return "复制网址"
         case .copyCleanURL: return "复制净化链接"
         case .copySplitLinks: return "复制分屏链接"
+        case .focusNextPane: return "聚焦下一个分屏"
+        case .swapSplitPanes: return "交换两个分屏"
+        case .equalizeSplit: return "均分分屏空间"
+        case .toggleSplitLinks: return "切换分屏链接联动"
+        case .openLinkList: return "打开多条网址…"
+        case .readerMode: return "切换阅读模式"
+        case .savedSplits: return "已保存的分屏"
+        case .saveSplit: return "保存当前分屏…"
+        case .readingList: return "稍后阅读"
+        case .saveToReadingList: return "加入稍后阅读"
+        case .pictureInPicture: return "切换视频画中画"
+        case .feeds: return "RSS 动态目录"
+        case .playPauseMedia: return "播放或暂停网页媒体"
         case .capturePage: return "截取网页…"
         case .archive: return "已归档的标签"
         case .promotePreview: return "转为标签"
         case .minimizeWindow: return "最小化窗口"
         case .closeWindow: return "关闭窗口"
         case .manageExtensions: return "管理与迁移扩展…"
-        case .notes: return "笔记"
         case .openSnippets: return KeyboardAction.openSnippets.title
         case .fillPassword: return "填写网站密码…"
         case .settings: return "打开设置"
@@ -52,13 +66,25 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .copyURL: return "copy url link address 复制 网址 链接"
         case .copyCleanURL: return "copy clean url link tracking 复制 净化 去跟踪 网址 链接"
         case .copySplitLinks: return "copy split links share 复制 分享 分屏 网页 链接"
+        case .focusNextPane: return "focus next pane split 焦点 键盘"
+        case .swapSplitPanes: return "swap panes split 对调 换位"
+        case .equalizeSplit: return "equalize reset split size 分隔 比例"
+        case .toggleSplitLinks: return "linked split route open links side 分屏 链接 联动"
+        case .openLinkList: return "open paste clipboard multiple links URLs 批量 粘贴 链接"
+        case .readerMode: return "reader reading view 文章 正文 专注"
+        case .savedSplits: return "saved splits layout pinned 分屏 布局 收藏"
+        case .saveSplit: return "save split layout 保存 分屏 组合"
+        case .readingList: return "reading list queue saved articles 阅读 队列"
+        case .saveToReadingList: return "read later bookmark 保存 文章 阅读"
+        case .pictureInPicture: return "video media picture in picture PiP 视频 小窗"
+        case .feeds: return "rss atom feeds subscriptions 订阅 资讯"
+        case .playPauseMedia: return "play pause media audio video 音频 视频"
         case .capturePage: return "capture screenshot image 截图 截取 网页"
         case .archive: return "archive archived tabs 归档 归档库 标签"
         case .promotePreview: return "expand peek preview tab 展开 链接预览 转为标签"
         case .minimizeWindow: return "minimize window 最小化 窗口"
         case .closeWindow: return "close window 关闭 窗口"
         case .manageExtensions: return "manage extensions add extension 扩展 管理扩展 扩展设置"
-        case .notes: return "notes markdown sticky note memo 笔记 便利贴 备忘"
         case .openSnippets: return "snippets quick reference saved text 速查 常用片段 查资料"
         case .fillPassword: return "fill saved website login password credentials 填写 密码 登录"
         case .settings: return "settings preferences 设置 偏好"

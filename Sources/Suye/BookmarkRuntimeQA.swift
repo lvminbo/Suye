@@ -19,7 +19,9 @@ enum BookmarkRuntimeQA {
                 }
                 try check(service.ready, "Engine bookmark service ready: " + (service.error ?? "timeout"))
                 let base = service.defaultFolder!
-                if phase == "seed" {
+                if phase == "sync" || phase == "sync-restart" {
+                    try await verifyProjection(service, base: base, restart: phase == "sync-restart")
+                } else if phase == "seed" {
                     let folder = try await service.call(["op": "create", "details": ["parentId": base, "title": "QA Folder / 中文"]]) as! [String: Any]
                     let folderID = folder["id"] as! String
                     let second = try await service.call(["op": "create", "details": ["parentId": base, "title": "QA Other"]]) as! [String: Any]
@@ -46,6 +48,13 @@ enum BookmarkRuntimeQA {
                     try await service.refresh()
                     try check(store.bookmarks.filter { $0.url == "https://example.org/shared" }.count == 2, "Same URL in distinct folders retained")
                     try check(service.folders.contains { $0.title == "A/B" } && service.folders.contains { $0.title == "Empty Folder" }, "Slash names and empty folders retained")
+                    let export = LocalFiles.directory.appendingPathComponent("Exported Bookmarks.html")
+                    try ChromiumBookmarks.exportHTML(service.roots).write(to: export, options: .atomic)
+                    let exported = BrowserImportReader.bookmarks(try BrowserImportReader.records(at: export, kind: .bookmarks))
+                    try check(exported.filter { !$0.url.isEmpty }.count == store.bookmarks.count &&
+                              exported.contains { $0.title == "QA Edited 中文" && $0.folderPath?.last == "QA Other" } &&
+                              exported.contains { $0.url.isEmpty && $0.folderPath?.last == "Empty Folder" },
+                              "HTML export restores the bookmarks, Unicode titles and folder paths")
                     let chrome = LocalFiles.directory.appendingPathComponent("ChromeImportFixture")
                     try FileManager.default.createDirectory(at: chrome, withIntermediateDirectories: true)
                     let local = #"{"roots":{"bookmark_bar":{"type":"folder","name":"书签栏","children":[{"type":"url","name":"Local QA","url":"https://import.example/local"}]}}}"#
@@ -101,6 +110,43 @@ enum BookmarkRuntimeQA {
             NSApp.terminate(nil)
         }
     }
+    @MainActor private static func verifyProjection(_ service: ChromiumBookmarks, base: String, restart: Bool) async throws {
+        let initial = try await service.call(["op": "syncTree"]) as! [String: Any]
+        let identity = initial["identity"] as! String
+        if restart {
+            let expected = LocalFiles.read([String: String].self, name: "BookmarkSyncQAFixture.json")
+            try check(expected?["identity"] == identity, "Sync library identity survives restart")
+            try check(service.bookmarkNodes.contains { $0.title == "Edited on another Mac" && $0.id == expected?["bookmark"] },
+                      "The synchronized edit survives restart with the original node ID")
+            return
+        }
+        let folder = try await service.call(["op": "create", "details": ["parentId": base, "title": "Sync QA"]]) as! [String: Any]
+        let folderID = folder["id"] as! String
+        let created = try await service.call(["op": "create", "details": ["parentId": folderID, "title": "Original",
+            "url": "https://example.org/sync-qa"]]) as! [String: Any]
+        let bookmarkID = created["id"] as! String
+        let snapshot = try await service.call(["op": "syncTree"]) as! [String: Any]
+        let items = snapshot["items"] as! [[String: Any]]
+        let operation = UUID().uuidString
+        let changed: [[String: Any]] = [
+            ["id": "folder", "parent": "@other", "title": "Sync QA", "order": 0],
+            ["id": "bookmark", "parent": "@bookmarks-bar", "title": "Edited on another Mac",
+             "url": "https://example.org/sync-qa", "order": 0],
+            ["id": "empty-folder", "parent": "folder", "title": "Remote empty folder", "order": 0]
+        ]
+        let request: [String: Any] = ["op": "syncApply", "operation": operation, "identity": identity,
+            "expected": items, "items": changed, "bindings": [folderID: "folder", bookmarkID: "bookmark"]]
+        _ = try await service.call(request)
+        _ = try await service.call(request)
+        try await service.refresh()
+        try check(service.node(bookmarkID)?.title == "Edited on another Mac" &&
+                  service.node(bookmarkID)?.parentId == service.roots.first { $0.folderType == "bookmarks-bar" }?.id,
+                  "Cloud projection moves and updates an existing native bookmark without changing its ID")
+        try check(service.folders.filter { $0.title == "Remote empty folder" }.count == 1,
+                  "Applying the same cloud projection twice keeps one empty folder")
+        try LocalFiles.write(["identity": identity, "bookmark": bookmarkID], name: "BookmarkSyncQAFixture.json")
+    }
+
     private static func check(_ condition: Bool, _ message: String) throws {
         if !condition { throw NSError(domain: "Suye.BookmarkQA", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
     }

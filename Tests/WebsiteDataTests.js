@@ -29,4 +29,47 @@ async function request(payload) {
   context.chrome.browsingData.remove=async()=>{throw new Error('Synthetic deletion failure')};
   assert.match((await request({op:'clearBrowsingData',since:0,types:['cache']})).error,/Synthetic deletion failure/);
   console.log('PASS: scoped data removal, time boundaries, extension isolation, unsupported types/origins and real failure propagation');
+
+  const cookieRules = [];
+  context.chrome.contentSettings = {cookies: {
+    async clear({scope}) { assert.equal(scope,'regular'); cookieRules.length = 0; },
+    async set(rule) { cookieRules.push(rule); }
+  }};
+  const cookies = await request({op:'cookieExceptions',origins:['https://one.example','http://two.example:8080'],sessionOnly:true});
+  assert.equal(cookies.result.applied,true);
+  assert.deepEqual(cookieRules.map(rule => rule.secondaryPattern), ['https://one.example:443/*','http://two.example:8080/*']);
+  assert.ok(cookieRules.every(rule => rule.primaryPattern === '<all_urls>' && rule.setting === 'session_only'));
+  assert.ok((await request({op:'cookieExceptions',origins:['file:///tmp/test'],sessionOnly:false})).error);
+  assert.equal(cookieRules.length,2);
+  assert.equal((await request({op:'cookieExceptions',origins:[],sessionOnly:false})).result.applied,true);
+  assert.equal(cookieRules.length,0);
+  console.log('PASS: top-level cookie exceptions preserve scheme and port, session-only policy, and revocation');
+
+  const item = {id:4, url:'https://download.example/file', startTime:'2026-11-28T01:00:00.312Z',
+    incognito:false, state:'interrupted', canResume:true, filename:'/tmp/file', bytesReceived:1024, totalBytes:4096};
+  const download = {op:'download', downloadID:item.id, url:item.url, startMilliseconds:Date.parse(item.startTime)};
+  const acted = [];
+  context.chrome.downloads = {
+    async search({id}) { return id === item.id ? [item] : []; },
+    async resume(id) { acted.push(['resume',id]); item.state='in_progress'; item.paused=false; },
+    async pause(id) { acted.push(['pause',id]); item.paused=true; },
+    async cancel(id) { acted.push(['cancel',id]); item.state='interrupted'; item.error='USER_CANCELED'; item.canResume=false; }
+  };
+  for (const wrong of [{downloadID:5}, {url:'https://other.example/file'}, {startMilliseconds:1000}]) {
+    assert.equal((await request({...download, action:'resume', ...wrong})).result.found,false);
+  }
+  item.incognito = true;
+  assert.equal((await request({...download, action:'resume'})).result.found,false);
+  item.incognito = false;
+  assert.ok((await request({...download, action:'delete'})).error);
+  assert.deepEqual(acted,[]);
+  const resumed = (await request({...download, action:'resume'})).result;
+  assert.equal(resumed.applied,true);
+  assert.equal(resumed.item.received,1024);
+  assert.equal(resumed.item.status,'running');
+  assert.equal((await request({...download, action:'pause'})).result.item.status,'paused');
+  assert.equal((await request({...download, action:'cancel'})).result.item.status,'cancelled');
+  assert.equal((await request({...download, action:'resume'})).result.applied,false);
+  assert.deepEqual(acted,[['resume',4],['pause',4],['cancel',4]]);
+  console.log('PASS: resumed downloads match the full saved identity, exclude private items, and honor Chromium resume capability');
 })().catch(error=>{console.error(error);process.exitCode=1});

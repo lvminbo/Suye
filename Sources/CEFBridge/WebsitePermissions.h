@@ -1,6 +1,12 @@
 // Private implementation included by SuyeBridge.mm. All calls run on CEF's UI thread.
 static NSDictionary *websitePolicies = @{};
 static NSMutableArray *sitePermissionPrompts;
+static NSObject *ContentBlockerLock() {
+  static NSObject *lock=[NSObject new];
+  return lock;
+}
+static bool contentBlockingEnabled=false;
+static NSSet<NSString *> *contentBlockingExceptions;
 static NSString *SiteOrigin(NSString *url) {
   NSURLComponents *parts=[NSURLComponents componentsWithString:url];
   NSString *scheme=parts.scheme.lowercaseString, *host=parts.host.lowercaseString;
@@ -41,6 +47,11 @@ static void ApplySitePolicy(NSString *origin,NSString *kind,NSString *policy) {
 }
 static NSArray *ConfigureWebsites(NSDictionary *preferences) {
   if(!ready) return @[];
+  @synchronized(ContentBlockerLock()) {
+    contentBlockingEnabled=[preferences[@"blockKnownTrackers"] isEqual:@YES];
+    NSArray *entries=[preferences[@"contentBlockingExceptions"] isKindOfClass:NSArray.class] ? preferences[@"contentBlockingExceptions"] : @[];
+    contentBlockingExceptions=[NSSet setWithArray:entries];
+  }
   NSMutableArray *failures=[NSMutableArray array];
   NSDictionary *rules=[preferences[@"rules"] isKindOfClass:NSDictionary.class] ? preferences[@"rules"] : @{};
   NSDictionary *old=[websitePolicies[@"rules"] isKindOfClass:NSDictionary.class] ? websitePolicies[@"rules"] : @{};
@@ -57,6 +68,12 @@ static NSArray *ConfigureWebsites(NSDictionary *preferences) {
     ApplySitePolicy(@"",kind,policy);
   }
   auto context=CefRequestContext::GetGlobalContext();
+  if([preferences[@"sessionOnlyCookies"] isKindOfClass:NSNumber.class] || [websitePolicies[@"sessionOnlyCookies"] isKindOfClass:NSNumber.class]) {
+    auto value=[preferences[@"sessionOnlyCookies"] isEqual:@YES] ? CEF_CONTENT_SETTING_VALUE_SESSION_ONLY : CEF_CONTENT_SETTING_VALUE_DEFAULT;
+    context->SetContentSetting("","",CEF_CONTENT_SETTING_TYPE_COOKIES,value);
+    if(value==CEF_CONTENT_SETTING_VALUE_SESSION_ONLY && context->GetContentSetting("","",CEF_CONTENT_SETTING_TYPE_COOKIES)!=value)
+      [failures addObject:@"Session Cookies"];
+  }
   if([preferences[@"blockThirdPartyCookies"] isKindOfClass:NSNumber.class]) {
     auto value=CefValue::Create(); value->SetInt([preferences[@"blockThirdPartyCookies"] boolValue]?1:0); CefString error;
     if(!context->SetPreference("profile.cookie_controls_mode",value,error)) [failures addObject:@"Cookie"];
@@ -74,6 +91,25 @@ static NSArray *ConfigureWebsites(NSDictionary *preferences) {
     if(!selected || !accepted) [failures addObject:@"Language"];
   }
   websitePolicies=[preferences copy]; return failures;
+}
+static bool ShouldBlockContent(NSString *page, NSString *request) {
+  NSString *pageOrigin=SiteOrigin(page);
+  if(!pageOrigin) return false;
+  @synchronized(ContentBlockerLock()) {
+    if(!contentBlockingEnabled || [contentBlockingExceptions containsObject:pageOrigin]) return false;
+  }
+  NSURL *destination=[NSURL URLWithString:request];
+  NSString *host=destination.host.lowercaseString;
+  if(!host.length || (! [destination.scheme isEqual:@"https"] && ![destination.scheme isEqual:@"http"])) return false;
+  NSString *pageHost=[NSURL URLWithString:pageOrigin].host.lowercaseString;
+  static NSArray<NSString *> *domains=@[@"doubleclick.net",@"googlesyndication.com",@"google-analytics.com",
+    @"adnxs.com",@"adsrvr.org",@"taboola.com",@"outbrain.com",@"scorecardresearch.com"];
+  for(NSString *domain in domains) {
+    NSString *suffix=[@"." stringByAppendingString:domain];
+    if(([host isEqual:domain] || [host hasSuffix:suffix]) &&
+       ![pageHost isEqual:domain] && ![pageHost hasSuffix:suffix]) return true;
+  }
+  return false;
 }
 static NSArray *PermissionKinds(uint32_t flags) {
   NSMutableArray *kinds=[NSMutableArray array]; uint32_t recognized=0;
@@ -133,7 +169,15 @@ static void RequestSitePermissions(PBWebView *view,CefRefPtr<CefBrowser> browser
                          @"clipboard":@"读取剪贴板",@"localNetwork":@"访问本地网络",@"loopbackNetwork":@"访问此 Mac 上的服务"};
   for(NSString *kind in kinds) [names addObject:text(titles[kind])];
   prompt.alert=[NSAlert new]; prompt.alert.messageText=text(@"允许此网站使用以下功能？");
-  prompt.alert.informativeText=[NSString stringWithFormat:@"%@\n\n%@\n\n%@",origin,[names componentsJoinedByString:@"、"],text(privateBrowsing ? @"此选择不会保存到常规浏览资料。" : @"记住的选择可在“网站设置”中更改。系统权限仍由 macOS 确认。")];
+  NSString *feature=[names componentsJoinedByString:@"、"];
+  const bool onlyLoopback=kinds.count==1 && [kinds.firstObject isEqual:@"loopbackNetwork"];
+  if(onlyLoopback) {
+    feature=text(@"此网站想连接此 Mac 上运行的应用或服务。可以拒绝，只有需要这种连接的功能会受影响。");
+  }
+  NSString *detail=@"记住的选择可在“网站设置”中更改。系统权限仍由 macOS 确认。";
+  if(privateBrowsing) detail=@"此选择不会保存到常规浏览资料。";
+  else if(onlyLoopback) detail=@"记住的选择可在“网站设置”中更改。";
+  prompt.alert.informativeText=[NSString stringWithFormat:@"%@\n\n%@\n\n%@",origin,feature,text(detail)];
   [prompt.alert addButtonWithTitle:text(@"暂不允许")];
   [prompt.alert addButtonWithTitle:text(privateBrowsing ? @"仅本次允许" : @"允许并记住")];
   if(!privateBrowsing) [prompt.alert addButtonWithTitle:text(@"阻止并记住")];

@@ -20,6 +20,7 @@ struct WebsiteSettings: View {
     @State private var confirmingClear = false
     @State private var busy = false
     @State private var result: String?
+    @State private var storageEstimate: String?
     private var origin: String? { WebsiteOrigin.parse(originInput) }
     private var knownOrigins: [String] {
         Set(store.history.compactMap { WebsiteOrigin.parse($0.url) }
@@ -27,7 +28,10 @@ struct WebsiteSettings: View {
             + savedOrigins).sorted()
     }
     private var savedOrigins: [String] {
-        Set(preferences.values.websites.rules.keys).union(preferences.externalAppPermissions.map(\.origin)).sorted()
+        Set(preferences.values.websites.rules.keys).union(preferences.externalAppPermissions.map(\.origin))
+            .union(preferences.values.websites.contentBlockingExceptions ?? [])
+            .union(preferences.values.websites.thirdPartyCookieExceptions ?? [])
+            .union(preferences.values.websites.sleepExceptions ?? []).sorted()
     }
 
     var body: some View {
@@ -44,10 +48,30 @@ struct WebsiteSettings: View {
         }
         Text(tr("摄像头、麦克风等仅支持顶层网站请求；屏幕共享和跨来源嵌入仍需另行支持。"))
             .font(.caption).settingsSecondaryText().fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+        SettingsSectionHeading(title: "外部链接协议", symbol: "arrow.up.right.square")
+        protocolRow("mailto", title: "邮件链接")
+        protocolRow("tel", title: "电话链接")
         SettingsSectionHeading(title: "Cookie", symbol: "cookie")
         SettingsControlRow(title: "阻止第三方 Cookie", detail: "部分嵌入式登录或网站功能可能需要第三方 Cookie。") {
             Toggle("", isOn: Binding(get: { preferences.values.websites.blockThirdPartyCookies ?? (PBEngine.websiteConfiguration()["blockThirdPartyCookies"] as? Bool ?? false) }, set: { preferences.values.websites.blockThirdPartyCookies = $0 }))
                 .labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(tr("阻止第三方 Cookie"))
+        }
+        SettingsControlRow(title: "退出时清除 Cookie", detail: "启用后，网站可能会在重新打开 Suye 时要求登录。") {
+            Toggle(tr("退出时清除 Cookie"), isOn: Binding(get: { preferences.values.websites.sessionOnlyCookies == true },
+                set: { preferences.values.websites.sessionOnlyCookies = $0 }))
+                .labelsHidden().toggleStyle(.switch)
+        }
+        SettingsControlRow(title: "退出时清除网站数据和缓存", detail: "清除 Cookie、网站存储和缓存，保留书签与访问历史。") {
+            Toggle(tr("退出时清除网站数据和缓存"), isOn: Binding(
+                get: { preferences.values.websites.clearWebsiteDataOnQuit == true },
+                set: { preferences.values.websites.clearWebsiteDataOnQuit = $0 }
+            )).labelsHidden().toggleStyle(.switch)
+        }
+        SettingsControlRow(title: "拦截已知广告与跟踪域名", detail: "使用 Suye 内置列表阻止第三方请求。更改后可重新加载网页。") {
+            Toggle(tr("拦截已知广告与跟踪域名"), isOn: Binding(
+                get: { preferences.values.websites.blockKnownTrackers == true },
+                set: { preferences.values.websites.blockKnownTrackers = $0 }
+            )).labelsHidden().toggleStyle(.switch)
         }
         SettingsSectionHeading(title: "按网站管理", symbol: "globe", detail: "选择最近访问的网站，或输入完整网址。权限按协议、域名和端口分别保存。")
         HStack {
@@ -70,6 +94,18 @@ struct WebsiteSettings: View {
         }.padding(.vertical, 10)
         if let origin {
             Text(origin).font(.system(size: 12, design: .monospaced)).textSelection(.enabled).padding(.vertical, 6)
+            SettingsControlRow(title: "允许此网站加载被拦截的资源") {
+                Toggle(tr("允许此网站加载被拦截的资源"), isOn: exception(\.contentBlockingExceptions, origin: origin))
+                    .labelsHidden().toggleStyle(.switch)
+            }
+            SettingsControlRow(title: "允许此网站使用第三方 Cookie") {
+                Toggle(tr("允许此网站使用第三方 Cookie"), isOn: exception(\.thirdPartyCookieExceptions, origin: origin))
+                    .labelsHidden().toggleStyle(.switch)
+            }
+            SettingsControlRow(title: "始终保持此网站的标签活跃") {
+                Toggle(tr("始终保持此网站的标签活跃"), isOn: exception(\.sleepExceptions, origin: origin))
+                    .labelsHidden().toggleStyle(.switch)
+            }
             ForEach(WebsitePermission.allCases) { kind in
                 SettingsControlRow(title: kind.title) {
                     Picker(tr(kind.title), selection: preferences.websitePolicy(kind, origin: origin)) {
@@ -94,19 +130,61 @@ struct WebsiteSettings: View {
                 Spacer()
                 Button(tr("清除此网站数据…")) { selectedOrigin = origin; confirmingClear = true }.disabled(busy)
             }.padding(.vertical, 12)
+            if let tab = store.tabs.values.first(where: { WebsiteOrigin.parse($0.url) == origin && $0.web != nil && !$0.loading }),
+               let page = tab.web {
+                SettingsControlRow(title: "网站存储估算") {
+                    if let storageEstimate { Text(storageEstimate).settingsSecondaryText() }
+                    Button(tr("检查用量")) {
+                        page.estimateWebsiteStorage { data in
+                            guard self.origin == origin else { return }
+                            guard (data?["origin"] as? String).flatMap(WebsiteOrigin.parse) == origin,
+                                  let amount = data?["usage"] as? NSNumber, amount.int64Value >= 0 else {
+                                storageEstimate = tr("无法读取网站存储估算"); return
+                            }
+                            storageEstimate = ByteCountFormatter.string(fromByteCount: amount.int64Value, countStyle: .file)
+                        }
+                    }
+                }
+            }
         } else if !originInput.isEmpty {
             Text(tr("请输入包含 http:// 或 https:// 的完整网址。")).font(.caption).foregroundStyle(.red)
         }
         if busy { ProgressView().controlSize(.small) }
         if let result { Text(result).font(.caption).textSelection(.enabled).padding(.top, 8) }
         if let error = preferences.websiteError { Text(error).font(.caption).foregroundStyle(.red).padding(.top, 8) }
+        if let error = preferences.cookieExceptionError { Text(error).font(.caption).foregroundStyle(.red).padding(.top, 8) }
         }
+        .onChange(of: origin) { _, _ in storageEstimate = nil }
         .confirmationDialog(tr("清除此网站数据？"), isPresented: $confirmingClear, titleVisibility: .visible) {
             Button(tr("确认清除"), role: .destructive) { if let selectedOrigin { clear(selectedOrigin) } }
             Button(tr("取消"), role: .cancel) {}
         } message: {
             Text((selectedOrigin ?? "") + "\n" + tr("将删除此来源的本地存储、数据库、离线缓存和网络缓存。Cookie 会按同一主域名清理，其他子域名也可能退出登录。现有网页不会自动刷新，也可能重新写入数据。"))
         }
+    }
+    private func protocolRow(_ kind: String, title: String) -> some View {
+        SettingsControlRow(title: title) {
+            let choice = Binding(get: { preferences.values.websites.externalProtocols?[kind] ?? "ask" }, set: { value in
+                var current = preferences.values.websites.externalProtocols ?? [:]
+                current[kind] = value
+                preferences.values.websites.externalProtocols = current
+            })
+            Picker(tr(title), selection: choice) {
+                Text(tr("先询问")).tag("ask")
+                Text(tr("使用系统应用")).tag("open")
+                Text(tr("阻止")).tag("block")
+            }.labelsHidden().frame(width: 160)
+        }
+    }
+    private func exception(_ key: WritableKeyPath<WebsitePreferences, [String]?>, origin: String) -> Binding<Bool> {
+        Binding(get: { preferences.values.websites[keyPath: key]?.contains(origin) == true }, set: { enabled in
+            var values = Set(preferences.values.websites[keyPath: key] ?? [])
+            if enabled {
+                guard values.count < 200 else { return }
+                values.insert(origin)
+            } else { values.remove(origin) }
+            preferences.values.websites[keyPath: key] = values.isEmpty ? nil : values.sorted()
+        })
     }
     private func originOptions(_ origins: [String]) -> some View {
         ForEach(origins, id: \.self) { address in

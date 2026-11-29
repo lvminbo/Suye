@@ -70,6 +70,7 @@ struct LinkPreviewPanel: View {
                 }
 
                 WebPage(tab: tab, windowID: window.id, revision: nil)
+                    .modifier(PageTranslationHost(tab: tab))
                     .overlay(alignment: .top) {
                         PageLoadingIndicator(isLoading: tab.loading && tab.failure == nil)
                             .frame(height: TabDropGeometry.stackedDividerHeight)

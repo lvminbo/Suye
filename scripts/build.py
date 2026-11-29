@@ -2,6 +2,7 @@
 """Build the native arm64 application with pinned CEF and Sparkle binaries."""
 import argparse
 import atexit
+import datetime
 import fcntl
 import hashlib
 import json
@@ -20,18 +21,19 @@ import urllib.parse
 import urllib.request
 from signing import SigningError, requested_identity, resolve_identity, save_identity, signing_fingerprint
 from sparkle import embed_sparkle, prepare_sparkle, sign_sparkle, update_configuration
-from plantuml import embed_plantuml
 
 APP_NAME = 'SUYE'
 APP_DISPLAY_NAME = 'Suye'
 APP_BUNDLE_NAME = f'{APP_DISPLAY_NAME}.app'
 HELPER_NAME = f'{APP_NAME} Helper'
+RELEASE_VERSION = '1.0.0'
 VERSION_PATTERN = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 
 parser = argparse.ArgumentParser(description=__doc__)
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--prepare-only', action='store_true', help='Download the pinned CEF and build its wrapper')
 mode.add_argument('--check', action='store_true', help='Compile and link native sources and build icons without making an app bundle')
+mode.add_argument('--print-release-tag', action='store_true', help='Print the Git tag for the selected public version and exit')
 parser.add_argument('--export-cef-inputs', type=Path, metavar='DIR', help='Export the pinned CEF path and a wrapper copy to an empty test directory')
 parser.add_argument('--qa', action='store_true')
 parser.add_argument('--gesture-qa', action='store_true')
@@ -39,12 +41,13 @@ parser.add_argument('--bookmark-qa', action='store_true')
 parser.add_argument('--update-qa', action='store_true', help='Build an isolated app for testing Sparkle updates')
 parser.add_argument('--zip', action='store_true', help='Package a ZIP, including for releases with --notarize')
 parser.add_argument('--notarize', metavar='KEYCHAIN_PROFILE', help='Sign, notarize and verify the release disk image')
+parser.add_argument('--release-output', type=Path, help='Directory for the notarized release artifacts')
 existing_app = parser.add_mutually_exclusive_group()
 existing_app.add_argument('--notarize-app', type=Path, metavar='APP',
                           help='Use an existing Developer ID candidate with --notarize')
 existing_app.add_argument('--dmg-app', type=Path, metavar='APP',
                           help='Make a signed DMG for local review from an existing Developer ID candidate')
-parser.add_argument('--version', default='0.19.0', help='Set the public version (major.minor.patch)')
+parser.add_argument('--version', default=RELEASE_VERSION, help='Set the public version (major.minor.patch)')
 parser.add_argument('--build-number', type=int, help='Set the integer bundle build number (local default: 4)')
 parser.add_argument('--update-feed-url', help='Set the signed Sparkle appcast URL')
 parser.add_argument('--update-public-key', help='Set the Sparkle EdDSA public key')
@@ -53,7 +56,24 @@ parser.add_argument('--local-install', action='store_true', help='Sign a local a
 parser.add_argument('--sign-like', type=Path, metavar='APP',
                     help='Prefer the signing identity of an installed app for this build')
 parser.add_argument('--reuse-icon-cache', action='store_true')
+parser.add_argument('--icloud-profile', type=Path,
+                    help='Developer ID distribution provisioning profile for iCloud bookmark sync')
+parser.add_argument('--icloud-container',
+                    help='iCloud container in the profile (default: iCloud.<bundle identifier>)')
 options = parser.parse_args()
+if not re.fullmatch(VERSION_PATTERN, options.version):
+    parser.error('--version must use major.minor.patch.')
+if options.print_release_tag:
+    print(f'v{options.version}')
+    sys.exit(0)
+if not (options.prepare_only or options.check or options.notarize_app or options.dmg_app):
+    profile_environment = os.environ.get('SUYE_ICLOUD_PROFILE')
+    options.icloud_profile = options.icloud_profile or (Path(profile_environment) if profile_environment else None)
+    options.icloud_container = options.icloud_container or os.environ.get('SUYE_ICLOUD_CONTAINER')
+if options.icloud_container and not options.icloud_profile:
+    parser.error('--icloud-container requires --icloud-profile.')
+if options.icloud_profile and (options.prepare_only or options.check or options.notarize_app or options.dmg_app):
+    parser.error('--icloud-profile applies when building a new app bundle.')
 if options.sign_like is not None:
     options.sign_like = options.sign_like.expanduser().absolute()
 if options.export_cef_inputs and not options.prepare_only:
@@ -66,6 +86,10 @@ if options.notarize is not None and (not options.notarize.strip() or options.pre
     parser.error('--notarize requires a nonempty notarytool keychain profile and a production build.')
 if options.notarize_app is not None and not options.notarize:
     parser.error('--notarize-app requires --notarize.')
+if options.release_output is not None and not options.notarize:
+    parser.error('--release-output requires --notarize.')
+if options.notarize and not options.notarize_app and options.build_number is None:
+    parser.error('New notarized releases require an explicit, increasing --build-number.')
 if options.dmg_app and (options.notarize or options.zip or options.prepare_only or options.check or options.qa
                         or options.gesture_qa or options.bookmark_qa or options.update_qa or options.development):
     parser.error('--dmg-app packages an existing app independently of build and notarization options.')
@@ -79,8 +103,6 @@ if updater_plist and not (options.update_qa or (options.notarize and not options
     parser.error('Update configuration requires a new notarized build or --update-qa.')
 if updater_plist and options.build_number is None:
     parser.error('Update builds require an explicit, increasing --build-number.')
-if not re.fullmatch(VERSION_PATTERN, options.version):
-    parser.error('--version must use major.minor.patch.')
 if options.build_number is None:
     options.build_number = 4
 if options.build_number < 1:
@@ -91,6 +113,9 @@ if sys.platform != 'darwin' or platform.machine() != 'arm64':
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
 BUILD = ROOT / '.build'
+RELEASE_OUTPUT = options.release_output.expanduser().resolve() if options.release_output else ROOT / 'dist'
+if options.notarize and subprocess.call([sys.executable, 'scripts/update-cef.py', '--release-check']):
+    sys.exit('Chromium release check failed. No notarization was submitted.')
 BUILD.mkdir(exist_ok=True)
 NATIVE = Path(tempfile.mkdtemp(prefix='suye-native-'))
 atexit.register(shutil.rmtree, NATIVE, ignore_errors=True)
@@ -183,11 +208,11 @@ def release_paths(info, suffix):
     build_number = info.get('CFBundleVersion', '')
     if not re.fullmatch(VERSION_PATTERN, version) or not re.fullmatch(r'[1-9][0-9]*', build_number):
         sys.exit('Expected a release app with a valid version and positive integer build number.')
-    archive = ROOT / 'dist' / f'{APP_NAME}-{version}-{build_number}-arm64-{suffix}'
+    archive = RELEASE_OUTPUT / f'{APP_NAME}-{version}-{build_number}-arm64-{suffix}'
     checksum = archive.with_name(archive.name + '.sha256')
     if archive.exists() or checksum.exists():
         sys.exit(f'Release artifacts already exist: {archive.name}. Use a new build number.')
-    archive.parent.mkdir(exist_ok=True)
+    archive.parent.mkdir(parents=True, exist_ok=True)
     return archive, checksum
 
 def save_release(staged_archive, archive, checksum):
@@ -385,6 +410,51 @@ else:
     app = ROOT / 'dist' / APP_BUNDLE_NAME
 # Keep the original production identity for macOS permissions and upgrades.
 bundle_id = 'app.suye.browser.update.qa' if options.update_qa else 'app.suye.browser.bookmarks.qa' if bookmark_qa else 'app.suye.browser.drag.qa' if gesture_qa else 'app.suye.browser.qa' if qa else 'app.pace.browser'
+icloud_entitlements = {}
+icloud_profile = None
+icloud_container = None
+if options.icloud_profile:
+    if not developer_id:
+        sys.exit('iCloud bookmark sync requires a Developer ID Application certificate.')
+    try:
+        icloud_profile = options.icloud_profile.expanduser().read_bytes()
+        profile_data = subprocess.check_output(['security', 'cms', '-D', '-i', str(options.icloud_profile.expanduser())])
+        profile_object = plistlib.loads(profile_data)
+    except (OSError, subprocess.CalledProcessError, plistlib.InvalidFileException) as error:
+        sys.exit(f'Unable to read the iCloud provisioning profile: {error}')
+    allowed = profile_object.get('Entitlements', {})
+    icloud_container = options.icloud_container or f'iCloud.{bundle_id}'
+    application_id = allowed.get('com.apple.application-identifier', '')
+    team_id = allowed.get('com.apple.developer.team-identifier', '')
+    if not team_id or application_id.partition('.')[2] != bundle_id:
+        sys.exit(f'The iCloud provisioning profile must authorize the exact app identifier {bundle_id}.')
+    if not profile_object.get('ProvisionsAllDevices') or allowed.get('com.apple.security.get-task-allow'):
+        sys.exit('Select a Developer ID distribution provisioning profile.')
+    expiration = profile_object.get('ExpirationDate')
+    if not expiration or expiration.replace(tzinfo=datetime.timezone.utc) <= datetime.datetime.now(datetime.timezone.utc):
+        sys.exit('The iCloud provisioning profile has expired.')
+    fingerprints = {hashlib.sha1(certificate).hexdigest().upper() for certificate in profile_object.get('DeveloperCertificates', [])}
+    if signer.upper() not in fingerprints:
+        sys.exit('The iCloud provisioning profile does not authorize the selected Developer ID signing certificate.')
+    services = allowed.get('com.apple.developer.icloud-services', [])
+    if isinstance(services, str):
+        services = [services]
+    # Apple can authorize all iCloud services in the profile. Request only CloudKit when signing.
+    if (not {'CloudKit', '*'}.intersection(services)
+            or icloud_container not in allowed.get('com.apple.developer.icloud-container-identifiers', [])):
+        sys.exit(f'The iCloud provisioning profile must authorize CloudKit in {icloud_container}.')
+    environments = allowed.get('com.apple.developer.icloud-container-environment', [])
+    if isinstance(environments, str):
+        environments = [environments]
+    if environments and 'Production' not in environments:
+        sys.exit('The iCloud provisioning profile must support the Production environment.')
+    icloud_entitlements = {
+        'com.apple.application-identifier': application_id,
+        'com.apple.developer.team-identifier': team_id,
+        'com.apple.developer.icloud-container-identifiers': [icloud_container],
+        'com.apple.developer.icloud-services': ['CloudKit'],
+        'com.apple.developer.icloud-container-environment': 'Production',
+    }
 contents = app / 'Contents'
 if not options.check:
     existing_plist = contents / 'Info.plist'
@@ -405,7 +475,7 @@ swift_driver = ('xcrun', 'swiftc', '-sdk', sdk, '-target', 'arm64-apple-macos14.
 swift_options = ('-swift-version', '5', '-parse-as-library', '-import-objc-header', bridge_header, '-F', sparkle)
 link_options = (*objects, wrapper, '-F', sparkle, '-framework', 'Sparkle', '-Xlinker', '-rpath',
                 '-Xlinker', '@executable_path/../Frameworks', '-Xlinker', '-lc++', '-framework', 'Cocoa',
-                '-framework', 'SwiftUI', '-framework', 'IOSurface', '-framework', 'JavaScriptCore', '-lxml2', '-lsqlite3', '-o', executable)
+                '-framework', 'SwiftUI', '-framework', 'IOSurface', '-framework', 'UniformTypeIdentifiers', '-lxml2', '-lsqlite3', '-o', executable)
 if options.development:
     compiler_version = subprocess.check_output(['xcrun', 'swiftc', '--version'])
     sdk_configuration = Path(sdk) / 'SDKSettings.json'
@@ -450,6 +520,7 @@ plist(contents / 'Info.plist', {
     'CFBundleShortVersionString': options.version, 'CFBundleVersion': str(options.build_number),
     'SuyeChromiumVersion': LOCK['chromium'],
     **updater_plist,
+    **({'SuyeBookmarkSyncContainer': icloud_container} if icloud_container else {}),
     **({'LSEnvironment': {'SUYE_PROFILE_DIR': str(profile)}} if qa else {}),
     'CFBundleIconFile': 'AppIcon',
     'CFBundleDevelopmentRegion': 'zh-Hans', 'CFBundleLocalizations': ['zh-Hans', 'en'],
@@ -462,7 +533,6 @@ plist(contents / 'Info.plist', {
 })
 catalog_path = ROOT / 'Resources/Localizable.xcstrings'
 shutil.copytree(ROOT / 'Resources/BookmarkAdapter', contents / 'Resources/BookmarkAdapter', dirs_exist_ok=True)
-embed_plantuml(VENDOR, contents / 'Resources')
 catalog = json.loads(catalog_path.read_text()) if catalog_path.exists() else None
 localized_name = json.dumps(app_display_name)
 for language in ('zh-Hans', 'en'):
@@ -516,14 +586,23 @@ shutil.copyfile(ROOT / 'Resources/CEF-LICENSE.txt', contents / 'Resources/CEF-LI
 shutil.copyfile(CEF / 'CREDITS.html', contents / 'Resources/Chromium-Credits.html')
 clean_signing_metadata(app)
 app_entitlements = ROOT / 'Resources/entitlements-app.plist' if developer_id else legacy_entitlements
+embedded_profile = contents / 'embedded.provisionprofile'
+if icloud_profile:
+    embedded_profile.write_bytes(icloud_profile)
+    merged_entitlements = plistlib.loads(app_entitlements.read_bytes())
+    merged_entitlements.update(icloud_entitlements)
+    app_entitlements = NATIVE / 'app-icloud.entitlements'
+    plist(app_entitlements, merged_entitlements)
+elif embedded_profile.exists():
+    embedded_profile.unlink()
 run('codesign', '--force', '--sign', signer, '--options', 'runtime', *timestamp, '--entitlements', app_entitlements, app)
 run('codesign', '--verify', '--deep', '--strict', app)
 if options.sign_like is None or requested_identity():
     save_identity(BUILD, signing_identity)
 if options.notarize:
-    if options.zip:
+    if options.zip or updater_plist:
         notarized_zip(app, options.notarize)
-    else:
+    if not options.zip:
         release_dmg(app, signer, options.notarize)
 else:
     print(f'\nBuilt: {app}\nSigned build without notarization.')

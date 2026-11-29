@@ -23,6 +23,8 @@ struct BrowserView: View {
     @State private var pageTint: (id: UUID, hex: String?)?
     var sidebarWidth: Double { liveSidebarWidth ?? preferences.values.resolvedSidebarWidth }
     var sidebarVisible: Bool { !window.isQuickLink && preferences.values.sidebarVisible && !window.sidebarHidden }
+    var showsIconSidebar: Bool { !window.isQuickLink && !sidebarVisible && preferences.values.browsing.enabled(.iconSidebar) }
+    static let iconSidebarWidth: CGFloat = 42
     private var hasTopWindowDrag: Bool {
         preferences.values.enablesFullWidthWindowDrag && !window.isQuickLink && !window.isFullScreen
     }
@@ -48,19 +50,14 @@ struct BrowserView: View {
                         .environment(\.colorScheme, palette.text.scheme)
                         .foregroundStyle(palette.text.primary.color)
                         .transition(.move(edge: .leading))
+                } else if showsIconSidebar {
+                    iconSidebar(palette)
                 }
-                ZStack {
-                    browsingPane(palette).opacity(window.notesVisible ? 0 : 1)
-                        .allowsHitTesting(!window.notesVisible).accessibilityHidden(window.notesVisible)
-                    if window.notesVisible {
-                        NotesWorkspace(library: store.notes, session: window.notesSession,
-                                       pageTitle: activeTab?.displayTitle, pageURL: activeTab?.url) { store.openExternalURL($0, in: window) }
-                    }
-                }
+                browsingPane(palette)
                 // Let the window theme continue under the empty pane, with a
                 // slight lift to keep the boundary with the sidebar visible.
                 .background(window.currentLayout == nil ? Color.white.opacity(0.08) : Color(nsColor: .textBackgroundColor))
-                .modifier(WindowPageBorder(appearance: border, sidebarVisible: sidebarVisible))
+                .modifier(WindowPageBorder(appearance: border, sidebarVisible: sidebarVisible || showsIconSidebar))
                 .overlay(alignment: .top) {
                     if hasTopWindowDrag, inset > 0 {
                         WindowDragRegion().frame(height: inset).accessibilityHidden(true)
@@ -69,7 +66,7 @@ struct BrowserView: View {
                 .padding(.top, max(0, topChrome - inset))
                 .overlayPreferenceValue(PageLoadingAnchors.self) { anchors in
                     GeometryReader { geometry in
-                        ForEach(window.notesVisible ? [] : window.currentLayout?.ids ?? [], id: \.self) { id in
+                        ForEach(window.currentLayout?.ids ?? [], id: \.self) { id in
                             if let pane = anchors[id] {
                                 let bounds = geometry[pane.bounds]
                                 let halfHeight = TabDropGeometry.stackedDividerHeight / 2
@@ -107,7 +104,7 @@ struct BrowserView: View {
                     .environment(\.colorScheme, palette.text.scheme)
                     .foregroundStyle(palette.text.primary.color)
             }
-            if !window.isQuickLink && !sidebarVisible && preferences.values.browsing.enabled(.floatingSidebarButton) {
+            if !window.isQuickLink && !sidebarVisible && !showsIconSidebar && preferences.values.browsing.enabled(.floatingSidebarButton) {
                 FloatingSidebarButton(window: window)
             }
             if !window.isQuickLink && !sidebarVisible && window.floatingSidebar {
@@ -119,10 +116,10 @@ struct BrowserView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12)).shadow(color: .black.opacity(0.20), radius: 16, x: 8)
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
-            if !window.notesVisible, let tab = window.preview {
+            if let tab = window.preview {
                 LinkPreviewPanel(tab: tab, store: store, window: window,
                                  webpageInsets: EdgeInsets(top: max(topChrome, inset),
-                                                          leading: sidebarVisible ? sidebarWidth : inset,
+                                                          leading: sidebarVisible ? sidebarWidth : (showsIconSidebar ? Self.iconSidebarWidth : inset),
                                                           bottom: inset, trailing: inset),
                                  showsOrigin: !sidebarVisible && !window.floatingSidebar && !window.isQuickLink,
                                  themeColor: palette.accent)
@@ -130,7 +127,7 @@ struct BrowserView: View {
             }
             if window.showCommand {
                 CommandPanel(store: store, window: window, themeColor: palette.accent,
-                             sidebarInset: sidebarVisible || window.floatingSidebar ? sidebarWidth : 0,
+                             sidebarInset: sidebarVisible || window.floatingSidebar ? sidebarWidth : (showsIconSidebar ? Self.iconSidebarWidth : 0),
                              topInset: topChrome)
                     .transition(.identity)
             }
@@ -170,7 +167,7 @@ struct BrowserView: View {
         }
         .onDisappear { window.sidebarRevealTask?.cancel(); store.cancelSiteElementPick(in: window) }
         .overlay(alignment: .bottomTrailing) {
-            if (window.notesVisible || (!sidebarVisible && !window.floatingSidebar)),
+            if !sidebarVisible && !window.floatingSidebar,
                window.hasUnseenDownloads || window.showDownloads {
                 DownloadButton(store: store, window: window, floating: true).padding(12)
                     .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.86, anchor: .bottomTrailing)))
@@ -232,10 +229,34 @@ struct BrowserView: View {
             }
         }
         .sheet(item: $window.captureTab) { tab in PageCapturePanel(tab: tab, windowID: window.id) }
+        .sheet(item: $window.shelf) { shelf in SavedBrowsingPanel(shelf: shelf, store: store, window: window) }
+        .sheet(isPresented: Binding(get: { window.linkListDraft != nil }, set: { if !$0 { window.linkListDraft = nil } }), onDismiss: {
+            store.focusedTab(in: window)?.requestPageFocus()
+        }) {
+            OpenLinkListPanel(text: window.linkListDraft ?? "") { store.openLinkList($0, in: window) }
+        }
         .sheet(item: $window.passwordTarget) { target in
             BrowserCredentialPanel(store: .local(profile: LocalFiles.directory, bundleID: Bundle.main.bundleIdentifier),
                                    target: target, window: window)
         }
+    }
+    private func iconSidebar(_ palette: SidebarPalette) -> some View {
+        VStack(spacing: 5) {
+            iconButton("sidebar.left", "显示侧栏", size: 16) { store.performCommand(.toggleSidebar, in: window) }
+            iconButton("plus", "新标签页", size: 15) { store.toggleNewTabInput(in: window) }
+            Divider()
+            ScrollView {
+                LazyVStack(spacing: 3) {
+                    ForEach(window.ids, id: \.self) { id in
+                        if let tab = store.tabs[id] {
+                            CompactSidebarTab(tab: tab, window: window, store: store)
+                        }
+                    }
+                }
+            }.scrollIndicators(.hidden)
+        }.padding(.vertical, 7).frame(width: Self.iconSidebarWidth)
+            .foregroundStyle(palette.text.primary.color)
+            .environment(\.sidebarPalette, palette)
     }
     private func quickLinkToolbar(_ palette: SidebarPalette) -> some View {
         let tab = store.focusedTab(in: window)
@@ -270,23 +291,7 @@ struct BrowserView: View {
                 .environment(\.colorScheme, palette.emptyText.scheme)
         }
     }
-    @ViewBuilder private func sidebar(_ palette: SidebarPalette) -> some View {
-        if window.notesVisible {
-            VStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    if !window.isFullScreen { WindowControlsAnchor().frame(width: 62, height: 32) }
-                    iconButton("sidebar.left", sidebarVisible ? "收起侧栏" : "显示侧栏", size: 16, width: 28, height: 32) { store.performCommand(.toggleSidebar, in: window) }
-                    Spacer(minLength: 0).background { if hasTopWindowDrag { WindowDragRegion().accessibilityHidden(true) } }
-                }.frame(height: 32).padding(.top, 6)
-                NotesSidebar(library: store.notes, session: window.notesSession, palette: palette,
-                             openSettings: { store.showNotesSettings?() })
-                iconButton("globe", "返回浏览", width: 30, height: 27) { store.setNotesVisible(false, in: window) }
-                    .frame(maxWidth: .infinity)
-            }.padding(.horizontal, 8).padding(.bottom, 14)
-                .contentShape(Rectangle()).onHover { window.sidebarHovered = $0 }
-        } else { browsingSidebar(palette) }
-    }
-    private func browsingSidebar(_ palette: SidebarPalette) -> some View {
+    private func sidebar(_ palette: SidebarPalette) -> some View {
         let ordinaryCount = store.ordinaryTabIDs(in: window).count
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
@@ -323,6 +328,18 @@ struct BrowserView: View {
                     .padding(.top, 4).padding(.bottom, 6)
             }
             FavoriteTabRows(store: store, window: window, maximumHeight: sectionBudget.favorites, rename: { renameTarget = $0 })
+            if !store.isPrivate && (!store.savedSplits.isEmpty || !store.feeds.isEmpty) {
+                Menu {
+                    ForEach(store.savedSplits.prefix(15)) { item in
+                        Button(item.title) { store.openSavedSplit(item, in: window) }
+                    }
+                    Button(tr("管理已保存的分屏…")) { store.performCommand(.savedSplits, in: window) }
+                    if !store.feeds.isEmpty { Button(tr("RSS 动态目录")) { store.performCommand(.feeds, in: window) } }
+                } label: {
+                    Label(tr(store.savedSplits.isEmpty ? "RSS 动态目录" : "已保存的分屏"), systemImage: "rectangle.split.2x1")
+                        .font(.system(size: 12))
+                }.menuStyle(.borderlessButton).fixedSize()
+            }
             HStack(spacing: 6) {
                 Rectangle().fill(.primary.opacity(0.08)).frame(height: 1)
                 if ordinaryCount > 1 {
@@ -467,6 +484,7 @@ struct BrowserView: View {
                     Spacer(minLength: 0)
                 }.padding(.leading, 12).padding(.vertical, 10).frame(minHeight: 38).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(tr("地址栏")).accessibilityValue(address ?? "").help(address ?? "")
+            if #available(macOS 15, *), let tab { AddressTranslationButton(tab: tab) }
             if hasAddress && !store.pinnedExtensions.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 0) {
@@ -498,6 +516,9 @@ struct BrowserView: View {
                 iconButton(tab.map { store.isBookmarked($0.id) } == true ? "star.fill" : "star", "书签", size: 15, width: 28, height: 28) { window.showBookmarks.toggle() }
                     .contextMenu { Button(tr("隐藏书签图标")) { store.setBookmarkAddressBarIconVisible(false) } }
             }
+            if showActions && tab?.offersLoginFill == true && store.commandAvailable(.fillPassword, in: window) {
+                iconButton("key", "填写网站密码…", size: 14, width: 27, height: 28) { store.performCommand(.fillPassword, in: window) }
+            }
             if showActions && hasAddress && !store.isPrivate { iconButton("slider.horizontal.3", "网站菜单", size: 15, width: 28, height: 28) { extensionsOpen.toggle() }
                 .popover(isPresented: $extensionsOpen, arrowEdge: .trailing) {
                     ExtensionPicker(store: store, url: extensionURL, showBookmarks: {
@@ -525,6 +546,23 @@ struct BrowserView: View {
         }
     }
 
+}
+
+private struct CompactSidebarTab: View {
+    @ObservedObject var tab: BrowserTab
+    @ObservedObject var window: BrowserWindowState
+    let store: BrowserStore
+
+    var body: some View {
+        Button { store.selectTab(tab.id) } label: {
+            WebsiteIcon(url: store.isPrivate ? nil : tab.url, size: 17, cacheOnly: true, liveImage: tab.currentSiteIcon)
+                .frame(width: 30, height: 30)
+                .background(window.active == tab.id ? Color.primary.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(Rectangle())
+        }.buttonStyle(ChromeIconButtonStyle())
+            .help(tab.displayTitle).accessibilityLabel(tab.displayTitle)
+            .accessibilityAddTraits(window.active == tab.id ? .isSelected : [])
+    }
 }
 private func newTabBackground(store: BrowserStore, window: BrowserWindowState) -> some View {
     Color.clear.contentShape(Rectangle()).onTapGesture(count: 2) {
@@ -797,13 +835,24 @@ struct BrowserPane: View {
             if tab.url == "about:blank" { Color(nsColor: .textBackgroundColor).frame(maxWidth: .infinity, maxHeight: .infinity) }
             else {
                 WebPage(tab: tab, windowID: window.id, revision: revision)
+                    .modifier(PageTranslationHost(tab: tab))
+                    .allowsHitTesting(tab.readerArticle == nil)
+                    .accessibilityHidden(tab.readerArticle != nil)
                 if let failure = tab.failure {
                     VStack(spacing: 14) { Image(systemName: "globe.badge.chevron.backward").font(.largeTitle).foregroundStyle(.secondary); Text(tr("无法打开此网页")).font(.title3); Text(failure).font(.caption).foregroundStyle(.secondary); Button(tr("重试")) { tab.web?.reload() } }
                         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(nsColor: .textBackgroundColor))
                 }
+                if let article = tab.readerArticle {
+                    ReaderView(article: article) { tab.readerArticle = nil; tab.requestPageFocus() }
+                }
             }
             if (hovered || store.draggingID == tab.id) && (window.currentLayout?.ids.count ?? 1) > 1 {
                 HStack(spacing: 2) {
+                    if store.commandAvailable(.toggleSplitLinks, in: window), window.currentLayout?.ids.first == tab.id {
+                        iconButton(window.linkedSplit == window.currentLayout ? "link.circle.fill" : "link", "切换分屏链接联动") {
+                            store.performCommand(.toggleSplitLinks, in: window)
+                        }.accessibilityValue(tr(window.linkedSplit == window.currentLayout ? "已开启" : "已关闭"))
+                    }
                     Image(systemName: "line.3.horizontal").font(.system(size: 11)).frame(width: 22, height: 24).overlay { NativeTabDrag(id: tab.id, title: tab.displayTitle, store: store, preview: AnyView(TabDragRowPreview(tab: tab, selected: true)), previewExtraWidth: 188, onSelect: { window.active = tab.id }) }
                     iconButton("minus", "移出分屏") { store.unsplit(tab.id) }
                 }.padding(3).background(SuyeStyle.sidebar, in: RoundedRectangle(cornerRadius: 6)).padding(5)
@@ -814,6 +863,61 @@ struct BrowserPane: View {
         .overlay(alignment: .topTrailing) { if tab.showFind { PageFindBar(tab: tab).id(tab.findFocusRequest).padding(10) } }
         .background { TabDropAnchor(kind: .pane(tab.id), windowID: window.id) }
             .onHover { hovered = $0 }
+    }
+}
+
+private struct OpenLinkListPanel: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var text: String
+    var open: (String) -> Void
+
+    var body: some View {
+        let preview = AddressCopyText.linkList(text)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(tr("打开多条网址…")).font(.title2)
+            Text(tr("每行输入一条完整的 HTTP 或 HTTPS 网址，最多打开 50 条。")).font(.subheadline).foregroundStyle(.secondary)
+            TextEditor(text: $text).font(.system(.body, design: .monospaced)).frame(minHeight: 120)
+                .accessibilityLabel(tr("网址列表"))
+            LabeledContent(tr("将打开的网址"), value: String(preview.urls.count))
+            if preview.skipped > 0 { LabeledContent(tr("重复、无效或超出上限的行"), value: String(preview.skipped)) }
+            HStack {
+                Spacer()
+                Button(tr("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("在新标签中打开")) { open(text); dismiss() }.buttonStyle(.borderedProminent).disabled(preview.urls.isEmpty)
+            }
+        }.padding(24).frame(width: 510)
+    }
+}
+@available(macOS 15, *)
+private struct AddressTranslationButton: View {
+    @ObservedObject var tab: BrowserTab
+
+    var body: some View {
+        if tab.offersPageTranslation {
+            let title = tr(tab.pageTranslation.buttonTitle ?? "正在显示原文")
+            Button {
+                tab.togglePageTranslation()
+            } label: {
+                Group {
+                    if tab.pageTranslation.isBusy {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "character.bubble").font(.system(size: 14, weight: .medium))
+                    }
+                }.frame(width: 27, height: 28)
+            }
+            .buttonStyle(ChromeIconButtonStyle())
+            .disabled(tab.pageTranslation.buttonTitle == nil)
+            .help(title).accessibilityLabel(title).accessibilityIdentifier("page-translation")
+            .contextMenu {
+                if case .idle = tab.pageTranslation {
+                    Button(tr("翻译为简体中文")) { tab.startPageTranslation(to: Locale.Language(identifier: "zh-Hans")) }
+                    Button(tr("翻译为英语")) { tab.startPageTranslation(to: Locale.Language(identifier: "en")) }
+                } else if let title = tab.pageTranslation.buttonTitle {
+                    Button(tr(title)) { tab.togglePageTranslation() }
+                }
+            }
+        }
     }
 }
 struct WebPage: NSViewRepresentable {

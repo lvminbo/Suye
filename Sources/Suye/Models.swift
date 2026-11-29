@@ -88,6 +88,13 @@ indirect enum PageLayout: Codable, Equatable {
             return .split(vertical: vertical, first: first.replacing(id, with: replacement), second: second.replacing(id, with: replacement))
         }
     }
+    func remapping(_ ids: [UUID: UUID]) -> PageLayout {
+        switch self {
+        case .page(let id): return .page(ids[id] ?? id)
+        case .split(let vertical, let first, let second):
+            return .split(vertical: vertical, first: first.remapping(ids), second: second.remapping(ids))
+        }
+    }
     func inserting(_ id: UUID, beside target: UUID, edge: SplitEdge) -> PageLayout {
         switch self {
         case .page(let value):
@@ -165,6 +172,34 @@ struct SavedWindow: Codable, Equatable {
     var frame: SavedWindowFrame? = nil
     var splitFractions: [String: Double]? = nil
 }
+struct SavedSplit: Codable, Identifiable {
+    var id = UUID()
+    let title: String
+    let layout: PageLayout
+    let addresses: [UUID: String]
+    let active: UUID
+    let fractions: [String: Double]
+}
+struct ReadingItem: Codable, Identifiable {
+    var id = UUID()
+    let url: String
+    var title: String
+    var read = false
+}
+enum BrowserShelf: String, Identifiable {
+    case savedSplits, readingList, saveSplit, feeds
+    var id: Self { self }
+}
+struct FeedEntry: Codable, Identifiable {
+    var id: String { url }
+    let title: String
+    let url: String
+}
+struct FeedSubscription: Codable, Identifiable {
+    var id: String { url }
+    let url: String
+    var entries: [FeedEntry] = []
+}
 struct BrowserLibrary: Codable {
     var bookmarks: [Bookmark] = []
     var history: [HistoryEntry] = []
@@ -180,6 +215,10 @@ struct SidebarSectionBudget {
     }
 }
 extension PageLayout {
+    var dividerKeys: [String] {
+        guard case .split(_, let first, let second) = self else { return [] }
+        return [storageKey] + first.dividerKeys + second.dividerKeys
+    }
     var storageKey: String {
         switch self {
         case .page(let id): return id.uuidString
@@ -217,6 +256,9 @@ struct BrowserSession: Codable {
     var libraryStoredSeparately: Bool? = nil
     var favoriteFolders: [FavoriteFolder]? = nil
     var archivedTabs: [ArchivedTab]? = nil
+    var savedSplits: [SavedSplit]? = nil
+    var readingList: [ReadingItem]? = nil
+    var feeds: [FeedSubscription]? = nil
 }
 struct FavoriteFolder: Codable, Identifiable, Equatable {
     static let maximumDepth = 3
@@ -328,11 +370,12 @@ struct BrowserShortcut: Codable, Identifiable, Equatable {
     var openedTabID: UUID? = nil
     var folderID: UUID? = nil
     var importedFromArc: Bool? = nil
+    var isBuiltIn: Bool? = nil
     static let defaults = [
-        BrowserShortcut(title: "Wikipedia", url: "https://www.wikipedia.org", mark: "W"),
-        BrowserShortcut(title: "GitHub", url: "https://github.com", mark: "chevron.left.forwardslash.chevron.right"),
-        BrowserShortcut(title: "MDN", url: "https://developer.mozilla.org", mark: "M"),
-        BrowserShortcut(title: "V8", url: "https://v8.dev", mark: "V8")
+        BrowserShortcut(title: "Wikipedia", url: "https://www.wikipedia.org", mark: "W", isBuiltIn: true),
+        BrowserShortcut(title: "GitHub", url: "https://github.com", mark: "chevron.left.forwardslash.chevron.right", isBuiltIn: true),
+        BrowserShortcut(title: "MDN", url: "https://developer.mozilla.org", mark: "M", isBuiltIn: true),
+        BrowserShortcut(title: "V8", url: "https://v8.dev", mark: "V8", isBuiltIn: true)
     ]
     // Local suggestions only; rendering the guide never contacts these websites.
     static let suggestions = [
@@ -343,6 +386,11 @@ struct BrowserShortcut: Codable, Identifiable, Equatable {
         BrowserShortcut(title: "飞书", url: "https://www.feishu.cn", mark: "paperplane.fill"),
         BrowserShortcut(title: "知乎", url: "https://www.zhihu.com", mark: "知")
     ] + defaults
+
+    var isUnmodifiedBuiltIn: Bool {
+        guard favoriteRow != true, importedFromArc != true, customIcon == nil else { return false }
+        return isBuiltIn ?? Self.defaults.contains { $0.url == url && $0.title == title && $0.mark == mark }
+    }
 
     var suggestionKey: String {
         guard var parts = URLComponents(string: url) else { return url }
@@ -633,6 +681,7 @@ struct PreferencesData: Codable {
     var searchEngine = "Google"
     var downloadDirectory = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory() + "/Downloads"
     var askDownload = true
+    var downloadOpenRules: [String: DownloadOpenDestination]?
 }
 enum SitePalette: String, Codable, CaseIterable, Identifiable {
     case original, paper, mist, charcoal
@@ -722,13 +771,6 @@ enum AddressResolver {
         return components.url?.absoluteString
     }
 }
-struct StickyNote: Codable, Equatable, Identifiable {
-    var id = UUID()
-    var title = ""
-    var text = ""
-    var updated = Date()
-}
-
 enum LocalFiles {
     static func defaultDirectory(in applicationSupport: URL) -> URL {
         let current = applicationSupport.appendingPathComponent("Suye", isDirectory: true)
@@ -877,6 +919,13 @@ struct BrowsingOptions: Codable, Equatable {
         get { AutoArchiveInterval(rawValue: choices["archiveInterval"] ?? "") ?? .off }
         set { choices["archiveInterval"] = newValue.rawValue }
     }
+    var sleepInterval: Int {
+        get {
+            let minutes = Int(choices["sleepInterval"] ?? "") ?? 0
+            return [15, 30, 60].contains(minutes) ? minutes : 0
+        }
+        set { choices["sleepInterval"] = String(newValue) }
+    }
     func enabled(_ option: BrowsingFlag) -> Bool {
         if let value = flags[option.rawValue] { return value }
         if option == .newTabOnTop, flags[BrowsingFlag.newTabAdjacent.rawValue] != nil { return false }
@@ -950,6 +999,7 @@ enum BrowsingFlag: String, CaseIterable {
     case foregroundLinks, popupsInTabs, middleClickClose, doubleClickClose, recentTabCycle, skipUnloaded, skipPinned
     case recentOnClose, closeOnBack, resetPinnedOnOpen, previewPinnedLinks
     case suggestTabs, suggestBookmarks, suggestHistory, suggestClipboard, suggestRecentSearches, searchEngineSuggestions
+    case iconSidebar, globalBrowsingShortcuts
     var defaultValue: Bool {
         switch self {
         case .tabHoverPreview, .compactHover, .compactFlash, .newTabOverlay, .newTabOnTop, .foregroundLinks, .popupsInTabs, .previewPinnedLinks,
@@ -1015,6 +1065,7 @@ struct KeyboardAction: Identifiable {
     static let addBookmark = KeyboardAction(title: "添加书签…", key: "", modifiers: 0)
     static let openSnippets = KeyboardAction(title: "打开速查", key: "k", modifiers: 3)
     static let pastePlainText = KeyboardAction(title: "粘贴为纯文本", key: "v", modifiers: 5)
+    static let focusNextPane = KeyboardAction(title: "聚焦下一个分屏", key: "]", modifiers: 3)
     static let all: [KeyboardAction] = [
         .init(title: "新标签页", key: "t"), .init(title: "访问地址栏", key: "l"), .init(title: "新建窗口", key: "n"),
         .init(title: "转为标签", key: "o"),
@@ -1026,7 +1077,7 @@ struct KeyboardAction: Identifiable {
         .init(title: "放大网页", key: "+"), .init(title: "缩小网页", key: "-"), .init(title: "实际大小", key: "0"),
         .init(title: "访问历史记录", key: "h", modifiers: 5), .init(title: "管理书签…", key: "b", modifiers: 3),
         .init(title: "下载", key: "j", modifiers: 5), .init(title: "开发者工具", key: "i", modifiers: 3),
-        .init(title: "撤销布局更改", key: "z", modifiers: 3), toggleFavorite, addBookmark, openSnippets, pastePlainText
+        .init(title: "撤销布局更改", key: "z", modifiers: 3), toggleFavorite, addBookmark, openSnippets, pastePlainText, focusNextPane
     ]
     static func migratingFavorites(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
         guard var keys = overrides else { return nil }
@@ -1047,7 +1098,7 @@ struct KeyboardAction: Identifiable {
     }
     static func preservingExistingShortcuts(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
         guard var keys = overrides else { return nil }
-        for action in [openSnippets, pastePlainText] where keys[action.id] == nil {
+        for action in [openSnippets, pastePlainText, focusNextPane] where keys[action.id] == nil {
             if conflict(action.defaultKey, for: action.id, overrides: keys) != nil { keys[action.id] = .unassigned }
         }
         return keys
@@ -1132,18 +1183,48 @@ struct FloatingPanelStyle: Codable, Equatable {
     }
 }
 
-enum DownloadStatus: String, Codable { case running, complete, failed, cancelled }
+enum DownloadStatus: String, Codable { case running, paused, complete, failed, cancelled }
+enum DownloadOpenDestination: String, Codable, CaseIterable, Identifiable {
+    case system, finder, browser
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .system: return "系统默认应用"
+        case .finder: return "在访达中显示"
+        case .browser: return "在 Suye 中打开"
+        }
+    }
+    static let browserFormats: Set<String> = ["pdf", "png", "jpg", "jpeg", "webp", "gif", "txt"]
+    static func extensionKey(_ text: String) -> String? {
+        let ext = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let key = ext.hasPrefix(".") ? String(ext.dropFirst()) : ext
+        guard (1...12).contains(key.count),
+              key.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) }) else { return nil }
+        return key
+    }
+}
+struct DownloadEngineIdentity: Codable, Equatable {
+    let id: UInt32
+    let started: Int64
+}
 struct BrowserDownload: Codable, Identifiable {
     var id = UUID()
     var engineID: UInt32?
+    var engineStartMilliseconds: Int64?
+    var restartResumeIdentity: DownloadEngineIdentity?
     var url: String
     var name: String
     var path = ""
     var received: Int64 = 0
     var total: Int64 = 0
     var status = DownloadStatus.running
+    var resumable: Bool?
     var failure: String?
     var date = Date()
+    var liveIdentity: DownloadEngineIdentity? {
+        guard let engineID, engineID > 0, let engineStartMilliseconds, engineStartMilliseconds > 0 else { return nil }
+        return DownloadEngineIdentity(id: engineID, started: engineStartMilliseconds)
+    }
 }
 
 enum SplitProportion {
@@ -1223,17 +1304,34 @@ struct WebsitePreferences: Codable, Equatable {
     var rules: [String: [String: String]] = [:]
     var defaults: [String: String] = [:]
     var blockThirdPartyCookies: Bool?
+    var blockKnownTrackers: Bool?
+    var contentBlockingExceptions: [String]?
+    var sleepExceptions: [String]?
+    var thirdPartyCookieExceptions: [String]?
+    var sessionOnlyCookies: Bool?
+    var clearWebsiteDataOnQuit: Bool?
+    var externalProtocols: [String: String]?
     var appearance = "system"
     var languages: [String] = []
     var recordHistory = true
     var resetPinnedOnStartup = false
     init() {}
-    private enum CodingKeys: String, CodingKey { case rules, defaults, blockThirdPartyCookies, appearance, languages, recordHistory, resetPinnedOnStartup }
+    private enum CodingKeys: String, CodingKey {
+        case rules, defaults, blockThirdPartyCookies, appearance, languages, recordHistory, resetPinnedOnStartup
+        case blockKnownTrackers, contentBlockingExceptions, sleepExceptions, thirdPartyCookieExceptions, sessionOnlyCookies, clearWebsiteDataOnQuit, externalProtocols
+    }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         rules = try c.decodeIfPresent([String: [String: String]].self, forKey: .rules) ?? [:]
         defaults = try c.decodeIfPresent([String: String].self, forKey: .defaults) ?? [:]
         blockThirdPartyCookies = try c.decodeIfPresent(Bool.self, forKey: .blockThirdPartyCookies)
+        blockKnownTrackers = try c.decodeIfPresent(Bool.self, forKey: .blockKnownTrackers)
+        contentBlockingExceptions = try c.decodeIfPresent([String].self, forKey: .contentBlockingExceptions)
+        sleepExceptions = try c.decodeIfPresent([String].self, forKey: .sleepExceptions)
+        thirdPartyCookieExceptions = try c.decodeIfPresent([String].self, forKey: .thirdPartyCookieExceptions)
+        sessionOnlyCookies = try c.decodeIfPresent(Bool.self, forKey: .sessionOnlyCookies)
+        clearWebsiteDataOnQuit = try c.decodeIfPresent(Bool.self, forKey: .clearWebsiteDataOnQuit)
+        externalProtocols = try c.decodeIfPresent([String: String].self, forKey: .externalProtocols)
         appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "system"
         languages = try c.decodeIfPresent([String].self, forKey: .languages) ?? []
         recordHistory = try c.decodeIfPresent(Bool.self, forKey: .recordHistory) ?? true

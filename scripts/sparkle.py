@@ -10,6 +10,33 @@ import subprocess
 import tempfile
 from urllib.parse import urlsplit
 from urllib.request import urlopen
+import xml.etree.ElementTree as ET
+
+
+RELEASES_URL = 'https://github.com/lvminbo/Suye/releases'
+RELEASE_FEED = RELEASES_URL + '/latest/download/appcast.xml'
+RELEASE_KEY_ACCOUNT = 'suye-release'
+RELEASE_PUBLIC_KEY = 'w1NFolRbUmYzR4QC0h6xeY9NS2rALAhNpkthQZgBoP8='
+APPCAST_NS = {'sparkle': 'http://www.andymatuschak.org/xml-namespaces/sparkle'}
+
+
+def appcast_archive_signature(appcast, archive, version, build_number, download_url):
+    root = ET.parse(appcast).getroot()
+    items = root.findall('channel/item')
+    if len(items) != 1:
+        raise ValueError('Expected one release entry in the staged appcast.')
+    item = items[0]
+    enclosure = item.find('enclosure')
+    if (item.findtext('sparkle:version', namespaces=APPCAST_NS) != str(build_number)
+            or item.findtext('sparkle:shortVersionString', namespaces=APPCAST_NS) != version
+            or item.findtext('sparkle:hardwareRequirements', namespaces=APPCAST_NS) != 'arm64'
+            or enclosure is None or enclosure.get('url') != download_url
+            or enclosure.get('length') != str(archive.stat().st_size)):
+        raise ValueError('The appcast version, architecture, URL or size does not match the staged update archive.')
+    signature = enclosure.get('{' + APPCAST_NS['sparkle'] + '}edSignature')
+    if not signature:
+        raise ValueError('The staged update archive is missing an EdDSA signature.')
+    return signature
 
 
 def update_configuration(feed_url, public_key, *, qa=False):

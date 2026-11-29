@@ -328,8 +328,13 @@ struct SnippetsPanel: View {
                     .accessibilityLabel(tr("链接地址")).accessibilityIdentifier("snippet-link-address")
             } else {
                 Text(tr(draft.kind == .table ? "粘贴表格（含表头）" : "内容")).foregroundStyle(.secondary)
-                TextEditor(text: $draft.body).font(.system(size: 13, design: draft.kind == .table ? .monospaced : .default))
-                    .scrollContentBackground(.hidden).padding(4).frame(height: 89)
+                Group {
+                    if draft.kind == .table {
+                        SnippetTableEditor(text: $draft.body)
+                    } else {
+                        TextEditor(text: $draft.body).font(.system(size: 13)).scrollContentBackground(.hidden)
+                    }
+                }.padding(4).frame(height: 89)
                     .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
                     .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false) }
                     .accessibilityLabel(tr("内容")).accessibilityIdentifier("snippet-content")
@@ -396,5 +401,56 @@ struct SnippetsPanel: View {
         do { error = nil; try action() }
         catch let issue as SnippetError { error = tr(issue.titleKey) }
         catch { self.error = tr("无法保存速查，请重试。") }
+    }
+}
+
+private struct SnippetTableEditor: NSViewRepresentable {
+    @Binding var text: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        let editor = TableTextView(frame: scroll.contentView.bounds)
+        editor.isRichText = false
+        editor.importsGraphics = false
+        editor.drawsBackground = false
+        editor.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        editor.textContainerInset = NSSize(width: 3, height: 4)
+        editor.isVerticallyResizable = true
+        editor.autoresizingMask = [.width]
+        editor.textContainer?.widthTracksTextView = true
+        editor.allowsUndo = true
+        editor.delegate = context.coordinator
+        editor.setAccessibilityLabel(tr("粘贴表格（含表头）"))
+        editor.setAccessibilityIdentifier("snippet-content")
+        scroll.documentView = editor
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.text = $text
+        if let editor = scroll.documentView as? TableTextView, editor.string != text { editor.string = text }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var text: Binding<String>
+        init(text: Binding<String>) { self.text = text }
+        func textDidChange(_ notification: Notification) {
+            if let editor = notification.object as? NSTextView { text.wrappedValue = editor.string }
+        }
+    }
+
+    final class TableTextView: NSTextView {
+        override func paste(_ sender: Any?) {
+            let clipboard = NSPasteboard.general
+            let table = clipboard.string(forType: .string).flatMap { SnippetTable(paste: $0) }
+                ?? clipboard.data(forType: .html).flatMap { SnippetTable(clipboardHTML: $0) }
+            if let table { insertText(table.editorText, replacementRange: selectedRange()) }
+            else { pasteAsPlainText(sender) }
+        }
     }
 }

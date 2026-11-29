@@ -19,6 +19,17 @@ struct ShortcutSettings: View {
                     preferences.values.browsing.shortcuts = nil
                 }.disabled(overrides.isEmpty)
             }.padding(.bottom, 8)
+            if matches("全局浏览快捷键", "⌃⌥⌘N ⌃⌥⌘K") {
+                SettingsControlRow(title: "全局浏览快捷键", detail: "⌃⌥⌘N 打开临时浏览窗口，⌃⌥⌘K 打开速查。Suye 运行时可在其他应用中使用。") {
+                    Toggle(tr("全局浏览快捷键"), isOn: Binding(
+                        get: { preferences.values.browsing.enabled(.globalBrowsingShortcuts) },
+                        set: { preferences.values.browsing.set(.globalBrowsingShortcuts, $0) }
+                    )).labelsHidden().toggleStyle(.switch)
+                }
+                if let error = preferences.globalShortcutError {
+                    Text(error).font(.caption).foregroundStyle(.red).padding(.bottom, 8)
+                }
+            }
             if showsCycle {
                 SettingsControlRow(title: "切换最近使用的标签") {
                     Text(cycleLabel).font(.system(size: 13)).settingsSecondaryText()

@@ -27,6 +27,7 @@ enum StoreTests {
         prefs.selectedAppIcon = .dusk
         precondition(Preferences().selectedAppIcon == .dusk)
         precondition(store.windows.isEmpty)
+        testSplitCommands(preferences: prefs)
         store.newWindow()
         let first = store.windows[0]
         let folderA = FavoriteFolder(title: "A")
@@ -847,5 +848,73 @@ enum StoreTests {
         print("PASS: onboarding site multi-selection, canonical URL deduplication, custom metadata, existing page reuse, deselection and restart persistence")
         testClearTabs()
         testDeduplicateTabs()
+        testBrowsingShelf()
+    }
+
+    private static func testSplitCommands(preferences: Preferences) {
+        let splitStore = BrowserStore(preferences: preferences)
+        splitStore.newWindow(url: "https://example.org/source")
+        let splitWindow = splitStore.windows[0]
+        let source = splitWindow.active!
+        splitStore.newTab(url: "https://example.org/detail", in: splitWindow)
+        let detail = splitWindow.active!
+        splitStore.split(detail, beside: source, edge: .right)
+        let layout = splitWindow.currentLayout!
+        splitWindow.splitFractions[layout.storageKey] = 0.4
+        splitStore.performCommand(.swapSplitPanes, in: splitWindow)
+        let swapped = splitWindow.currentLayout!
+        precondition(swapped.ids == [detail, source] && splitWindow.splitFractions[swapped.storageKey] == 0.6)
+        splitStore.performCommand(.focusNextPane, in: splitWindow)
+        precondition(splitWindow.active == source)
+        splitStore.performCommand(.toggleSplitLinks, in: splitWindow)
+        precondition(splitWindow.linkedSplit == swapped && !splitStore.routeLinkedSplit("https://example.org/detail#section", from: detail))
+        precondition(splitStore.routeLinkedSplit("https://example.org/article", from: detail))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        precondition(splitStore.tabs[source]?.url == "https://example.org/article")
+        splitStore.performCommand(.equalizeSplit, in: splitWindow)
+        precondition(splitWindow.splitFractions[swapped.storageKey] == nil)
+        splitWindow.splitFractions[swapped.storageKey] = 0.38
+        splitStore.beginClosingWindow(splitWindow)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        precondition(splitStore.windows.isEmpty && splitStore.closedWindows.count == 1)
+        splitStore.restoreClosedWindow()
+        let restored = splitStore.windows[0]
+        precondition(restored.groups == [swapped] && restored.active == source && restored.splitFractions[swapped.storageKey] == 0.38)
+        precondition(restored.linkedSplit == nil && splitStore.closedTabs.isEmpty)
+        print("PASS: linked split routing, keyboard focus, swap, equalize, and closed-window recovery")
+    }
+
+    private static func testBrowsingShelf() {
+        let preferences = Preferences()
+        let store = BrowserStore(preferences: preferences)
+        store.newWindow(url: "https://example.com/saved-left?utm_source=qa")
+        let first = store.windows.last!, left = first.active!
+        store.newTab(url: "https://example.com/saved-right", in: first)
+        let right = first.active!
+        store.split(right, beside: left, edge: .right)
+        first.splitFractions[first.currentLayout!.storageKey] = 0.41
+        store.saveSplit(in: first, title: "  Compare  ")
+        precondition(store.savedSplits.first?.title == "Compare")
+        store.saveToReadingList(store.tabs[left]!)
+        precondition(store.readingList.first?.url == "https://example.com/saved-left")
+        store.markReadingItem(store.readingList[0].id, read: true)
+        precondition(store.saveNow())
+        let restored = BrowserStore(preferences: Preferences())
+        precondition(restored.readingList.first?.read == true && restored.savedSplits.first?.title == "Compare")
+        restored.newWindow(url: "https://example.com/saved-right")
+        let second = restored.windows.last!, existing = restored.tabs[second.active!]!
+        restored.openSavedSplit(restored.savedSplits[0], in: second)
+        let group = second.currentLayout!
+        precondition(group.ids.count == 2 && group.ids.last == existing.id && restored.tabs[existing.id] === existing)
+        precondition(second.splitFractions[group.storageKey] == 0.41 && second.active == existing.id)
+        second.splitFractions[group.storageKey] = 0.63
+        restored.openSavedSplit(restored.savedSplits[0], in: second)
+        precondition(second.ids.count == 2 && second.splitFractions[group.storageKey] == 0.41)
+        let privateStore = BrowserStore(preferences: preferences, isPrivate: true)
+        privateStore.newWindow(url: "https://example.com/private")
+        let privateWindow = privateStore.windows[0]
+        privateStore.saveToReadingList(privateStore.tabs[privateWindow.active!]!)
+        precondition(privateStore.readingList.isEmpty && !privateStore.commandAvailable(.savedSplits, in: privateWindow))
+        print("PASS: saved split restoration reuses existing tabs, retains ratios, and excludes private browsing with persistent reading state")
     }
 }

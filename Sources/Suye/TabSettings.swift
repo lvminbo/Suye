@@ -8,6 +8,7 @@ struct TabSettings: View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsSectionHeading(title: "侧栏", symbol: "sidebar.left")
             option(.tabHoverPreview, "悬停预览标签页")
+            option(.iconSidebar, "折叠时显示图标侧栏", "收起侧栏后保留网站图标，悬停时展开完整侧栏。")
             row("侧栏密度") {
                 Picker(tr("侧栏密度"), selection: density) {
                     Text(tr("精致紧凑")).tag(SidebarDensity.compact)
@@ -36,6 +37,14 @@ struct TabSettings: View {
             row("自动归档", "归档长时间未使用且未加载的普通标签。") {
                 Picker(tr("自动归档"), selection: $preferences.values.browsing.archiveInterval) {
                     ForEach(AutoArchiveInterval.allCases) { Text(tr($0.label)).tag($0) }
+                }.labelsHidden().frame(width: 190)
+            }
+            row("自动休眠后台标签", "只休眠可重新加载的后台内容。分屏、音视频和表单页面保持活跃。") {
+                Picker(tr("自动休眠后台标签"), selection: $preferences.values.browsing.sleepInterval) {
+                    Text(tr("关闭")).tag(0)
+                    ForEach([15, 30, 60], id: \.self) { minutes in
+                        Text(String(format: tr("%lld 分钟"), Int64(minutes))).tag(minutes)
+                    }
                 }.labelsHidden().frame(width: 190)
             }
 

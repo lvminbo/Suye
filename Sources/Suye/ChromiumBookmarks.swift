@@ -181,4 +181,37 @@ final class ChromiumBookmarks: ObservableObject {
     static func importRows(_ rows: [Bookmark]) -> [[String: Any]] {
         rows.map { ["title": $0.title, "url": $0.url, "path": $0.folderPath ?? $0.folder.split(separator: "/").map(String.init)] }
     }
+    static func exportHTML(_ roots: [BookmarkNode]) -> Data {
+        func escape(_ text: String) -> String {
+            text.replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+                .replacingOccurrences(of: "\"", with: "&quot;")
+        }
+        var html = """
+            <!DOCTYPE NETSCAPE-Bookmark-file-1>
+            <META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+            <TITLE>Bookmarks</TITLE>
+            <H1>Bookmarks</H1>
+            <DL><p>
+
+            """
+        func append(_ nodes: [BookmarkNode]) {
+            for node in nodes {
+                let title = escape(node.displayTitle)
+                if let address = node.url {
+                    guard let url = URL(string: address), let scheme = url.scheme?.lowercased(),
+                          ["http", "https", "file"].contains(scheme) else { continue }
+                    html += "<DT><A HREF=\"\(escape(address))\">\(title)</A>\n"
+                } else {
+                    html += "<DT><H3>\(title)</H3>\n<DL><p>\n"
+                    append(node.children ?? [])
+                    html += "</DL><p>\n"
+                }
+            }
+        }
+        append(roots)
+        html += "</DL><p>\n"
+        return Data(html.utf8)
+    }
 }

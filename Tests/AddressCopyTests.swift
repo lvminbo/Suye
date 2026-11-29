@@ -11,6 +11,10 @@ import Foundation
         let emoji = "a🚀b"
         precondition(AddressCopyText.value(emoji, selection: NSRange(location: 1, length: 1)) == emoji)
         precondition(AddressCopyText.value(url, selection: (url as NSString).range(of: "appearance-check")) == "appearance-check")
+        let preview = AddressCopyText.linkList("https://example.org/a\r\n https://example.org/b \nhttps://example.org/a\nfile:///example\nhttps://name:secret@example.org\nhttps://example.org/a b")
+        precondition(preview.urls == ["https://example.org/a", "https://example.org/b"] && preview.skipped == 4)
+        let capped = AddressCopyText.linkList((0..<52).map { "https://example.org/\($0)" }.joined(separator: "\n"))
+        precondition(capped.urls.count == 50 && capped.skipped == 2)
         print("PASS: selected-address copy, Unicode/emoji boundaries, empty and invalid selection fallback")
     }
 }

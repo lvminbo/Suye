@@ -44,8 +44,59 @@
     }
     return {added};
   }
+  let cookieWrite = Promise.resolve();
   async function perform(request) {
     switch (request.op) {
+      case 'cookieExceptions': {
+        if (!Array.isArray(request.origins) || request.origins.length > 200 || typeof request.sessionOnly !== 'boolean') {
+          throw new Error('Invalid cookie configuration');
+        }
+        const patterns = [...new Set(request.origins.map(origin => {
+          const site = new URL(origin);
+          if (!['http:', 'https:'].includes(site.protocol) || site.origin !== origin || site.username || site.password) {
+            throw new Error('Invalid cookie exception origin');
+          }
+          return site.protocol + '//' + site.hostname + ':' + (site.port || (site.protocol === 'https:' ? '443' : '80')) + '/*';
+        }))];
+        const pending = cookieWrite.then(async () => {
+          await chrome.contentSettings.cookies.clear({scope:'regular'});
+          for (const secondaryPattern of patterns) {
+            await chrome.contentSettings.cookies.set({primaryPattern:'<all_urls>', secondaryPattern,
+              setting: request.sessionOnly ? 'session_only' : 'allow', scope:'regular'});
+          }
+          return {applied:true};
+        });
+        cookieWrite = pending.catch(() => {});
+        return pending;
+      }
+      case 'download': {
+        const {downloadID: id, url, startMilliseconds, action} = request;
+        if (!Number.isSafeInteger(id) || id < 1 || typeof url !== 'string' ||
+            !Number.isSafeInteger(startMilliseconds) || startMilliseconds < 1 ||
+            !['status', 'pause', 'resume', 'cancel'].includes(action)) throw new Error('Invalid download request');
+        const find = async () => {
+          const [item] = await chrome.downloads.search({id});
+          if (item && !item.incognito && item.url === url && Date.parse(item.startTime) === startMilliseconds) return item;
+        };
+        let item = await find();
+        if (!item) return {found:false};
+        let applied = false;
+        if (action === 'resume' && item.canResume) {
+          await chrome.downloads.resume(id);
+          applied = true;
+        } else if (action === 'pause' && item.state === 'in_progress' && !item.paused) {
+          await chrome.downloads.pause(id);
+          applied = true;
+        } else if (action === 'cancel' && item.state === 'in_progress') {
+          await chrome.downloads.cancel(id);
+          applied = true;
+        }
+        if (applied) item = await find() ?? item;
+        const status = item.state === 'in_progress' ? (item.paused ? 'paused' : 'running')
+          : item.error === 'USER_CANCELED' ? 'cancelled' : item.state === 'complete' ? 'complete' : 'failed';
+        return {found:true, applied, item:{id, url, startMilliseconds, status, path:item.filename,
+          received:item.bytesReceived, total:item.totalBytes, resumable:item.canResume}};
+      }
       case 'clearBrowsingData': {
         // This privileged operation is reachable only through the pinned local IPC page.
         const allowed = new Set(['cookies', 'cache', 'cacheStorage', 'fileSystems', 'indexedDB', 'localStorage', 'serviceWorkers', 'history']);
@@ -59,6 +110,8 @@
         await chrome.browsingData.remove(options, Object.fromEntries(request.types.map(t => [t, true])));
         return {cleared: request.types};
       }
+      case 'syncTree': return await window.suyeBookmarkSync.snapshot();
+      case 'syncApply': return await window.suyeBookmarkSync.apply(request);
       case 'tree': return await api.getTree();
       case 'children': return await children(request.parentId);
       case 'create': return await api.create(request.details);

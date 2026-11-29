@@ -17,6 +17,8 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = Path('Resources/CEF.lock.json')
 SOURCE = 'https://cef-builds.spotifycdn.com/'
+CHROME_STABLE = ('https://versionhistory.googleapis.com/v1/chrome/platforms/mac_arm64/channels/'
+                 'stable/versions/all/releases?filter=fraction%3D1%2Cendtime%3Dnone&orderBy=version%20desc&pageSize=1')
 PLATFORM = 'macosarm64'
 CHROMIUM_VERSION = r'\d+\.\d+\.\d+\.\d+'
 CEF_VERSION = re.compile(rf'(\d+\.\d+\.\d+)\+g[0-9a-f]+\+chromium-({CHROMIUM_VERSION})')
@@ -71,6 +73,26 @@ def read_index(path):
         return json.load(response)
 
 
+def chrome_stable_version():
+    with urllib.request.urlopen(CHROME_STABLE, timeout=30) as response:
+        releases = json.load(response)['releases']
+    if len(releases) != 1:
+        raise ValueError('Google VersionHistory did not identify the current Chrome Stable rollout.')
+    release = releases[0]
+    version = release['version']
+    if (release['fraction'] != 1 or release['serving'].get('endTime')
+            or not re.fullmatch(CHROMIUM_VERSION, version)):
+        raise ValueError('Invalid Chrome Stable release metadata from Google VersionHistory.')
+    return version
+
+
+def verify_release_version(current, candidate, chrome):
+    if candidate is not None:
+        raise ValueError(f"Stable CEF {candidate['chromium']} is available. Run scripts/update-cef.py --apply before releasing.")
+    if tuple(map(int, current['chromium'].split('.'))) < tuple(map(int, chrome.split('.'))):
+        raise ValueError(f"Chrome Stable {chrome} is ahead of the latest verified macosarm64 CEF ({current['chromium']}).")
+
+
 def write_lock(path, candidate):
     with tempfile.TemporaryDirectory(prefix='.cef-lock-', dir=path.parent) as temporary:
         staged = Path(temporary) / path.name
@@ -107,12 +129,18 @@ def main():
     mode.add_argument('--apply', action='store_true', help='Apply after isolated native checks pass')
     mode.add_argument('--write-candidate', type=Path, metavar='FILE',
                       help='Write an untested candidate to FILE for CI validation')
+    mode.add_argument('--release-check', action='store_true',
+                      help='Require current production Chrome and stable CEF patch levels')
     options = parser.parse_args()
     try:
         original = (ROOT / LOCK).read_bytes()
         current = json.loads(original)
         print(f"Locked Chromium {current['chromium']} (CEF {current['version']})", flush=True)
         candidate = stable_candidate(read_index(options.index), current)
+        if options.release_check:
+            chrome = chrome_stable_version()
+            print(f'Chrome Stable for Apple Silicon at full rollout: {chrome}', flush=True)
+            verify_release_version(current, candidate, chrome)
         if candidate is None:
             print('No newer stable CEF package for macosarm64.')
             return 0

@@ -154,6 +154,16 @@ struct FavoriteTabRows: View {
             })
             menu.addItem(ActionMenuItem(tr("移除动态文件夹")) { store.dissolveFavoriteFolder(id) })
         } else {
+            let folders = store.favoriteFolderSubtree(id)
+            let links = store.favoriteDefinitions.filter { entry in
+                entry.folderID.map { folders[$0] != nil } == true && AddressCopyText.isWebLink(entry.url)
+            }
+            let copy = ActionMenuItem(tr("复制目录链接为 Markdown")) {
+                let markdown = links.map { AddressCopyText.markdownLink(title: $0.title, url: AddressCopyText.cleanLink($0.url)) }
+                AddressCopy.copy(markdown.joined(separator: "\n"), windowID: window.id)
+            }
+            copy.isEnabled = !links.isEmpty
+            menu.addItem(copy)
             if store.favoriteFolderPath(id).count < FavoriteFolder.maximumDepth {
                 menu.addItem(ActionMenuItem(tr("新建下级固定目录…")) { window.favoriteFolderEditor = FavoriteFolderEditorRequest(parentID: id) })
                 menu.addItem(ActionMenuItem(tr("新建动态文件夹…")) {

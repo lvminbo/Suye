@@ -1,12 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Suye Local Browser Services",
-  "version": "1.1.0",
-  "description": "Local bookmark and browsing-data service for Suye native UI.",
+  "version": "1.3.0",
+  "description": "Local bookmark, browsing-data and download service for Suye native UI.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3QKag+6M3acVmRaSrq4jaqtrkmt0j10ZsR5IrYJvMZUH1ai5SN/XGSU95GO/LqwHDBWE3oep6WBBsYLvnHPjWJL343LNK1a17mW5ky2iputvik00SSgiOAS8ZyKjoKKvrxmru/Q3jBiJD6Qyr92g4xcB8M6ot7z0XHG6CdifVsVMIflUyq+kX8p48QWR4ISaez/eSd9bcmeANPlqem88oc5Ww5hViCLvdBkQdvH4Wze8Zf8p+njMLv2TgV8BlzEs1UdT2FlH2Zf6zVBxF55di61pasfHYCqBbktphms65HK0tv/k5OHInRhx3PqWbP8mn9ZJKEyrrPFCRcGUbGW5awIDAQAB",
   "permissions": [
     "bookmarks",
-    "browsingData"
+    "browsingData",
+    "downloads",
+    "contentSettings"
   ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'"

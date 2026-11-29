@@ -26,6 +26,13 @@ import Foundation
         let qaA = BrowserPasswordStore.local(profile: URL(filePath: "/profiles/qa-a"), bundleID: "app.suye.browser.drag.qa")
         let qaB = BrowserPasswordStore.local(profile: URL(filePath: "/profiles/qa-b"), bundleID: "app.suye.browser.drag.qa")
         precondition(Set([production.service, qaA.service, qaB.service]).count == 3)
+        let generated = (0..<20).map { _ in BrowserPasswordStore.generatePassword() }
+        precondition(Set(generated).count == 20)
+        for password in generated {
+            precondition(password.count == 24 && password.contains(where: \.isUppercase) &&
+                         password.contains(where: \.isLowercase) && password.contains(where: \.isNumber) &&
+                         password.contains(where: { "!@#$%+-_".contains($0) }))
+        }
         print("PASS: password CSV quoting, origins, ports, duplicate handling and QA Keychain isolation")
     }
 }

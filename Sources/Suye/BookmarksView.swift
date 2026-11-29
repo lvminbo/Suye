@@ -149,6 +149,8 @@ struct BookmarksView: View {
                             Button(tr("新建文件夹…")) { edit = BookmarkEditRequest(parent: parent, folder: true) }
                             Button(tr("从浏览器导入…")) { importing = true }
                         } label: { Label(tr("添加"), systemImage: "plus") }.fixedSize().disabled(!service.ready || service.busy)
+                        Button(tr("导出书签 HTML…"), action: exportBookmarks)
+                            .disabled(!service.ready || service.busy || service.bookmarkNodes.isEmpty)
                         Spacer()
                         if !selected.isEmpty {
                             Menu(tr("移动到…")) {
@@ -176,6 +178,15 @@ struct BookmarksView: View {
             }
         } message: { Text(tr("文件夹中的书签也会删除。已打开的网页和收藏不受影响。")) }
         .onChange(of: service.roots) { _, _ in if let folderID, service.node(folderID) == nil { self.folderID = nil }; selected = selected.filter { service.node($0) != nil } }
+    }
+    private func exportBookmarks() {
+        let panel = NSSavePanel()
+        panel.title = tr("导出书签 HTML…")
+        panel.allowedContentTypes = [.html]
+        panel.nameFieldStringValue = "Suye Bookmarks.html"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try ChromiumBookmarks.exportHTML(service.roots).write(to: url, options: .atomic) }
+        catch { service.error = error.localizedDescription }
     }
     private func path(_ row: BookmarkNode) -> String { query.isEmpty && !(compact && !browsingFolders) ? "" : service.ancestors(of: row.id).dropLast().map(\.displayTitle).joined(separator: " / ") }
     private func open(_ row: BookmarkNode) {

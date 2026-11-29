@@ -17,6 +17,7 @@ enum DefaultBrowser {
 struct SettingsView: View {
     @ObservedObject var store: BrowserStore
     @ObservedObject var updates: ApplicationUpdates
+    @ObservedObject var bookmarkCloudSync: BookmarkCloudSync
     @EnvironmentObject var preferences: Preferences
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -36,9 +37,11 @@ struct SettingsView: View {
     @State private var settingsBackupFilename = ""
     @State private var settingsBackupStatus: String?
     @State private var settingsBackupFailed = false
-    init(store: BrowserStore, updates: ApplicationUpdates, initialSection: String = "通用") {
+    @State private var confirmBookmarkAccount = false
+    init(store: BrowserStore, updates: ApplicationUpdates, bookmarkCloudSync: BookmarkCloudSync, initialSection: String = "通用") {
         self.store = store
         self.updates = updates
+        self.bookmarkCloudSync = bookmarkCloudSync
         _selection = State(initialValue: initialSection)
     }
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -98,6 +101,12 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshDefaultBrowser() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in refreshDefaultBrowser() }
         .sheet(isPresented: $importing) { BrowserImportPanel(store: store) }
+        .alert(tr("使用当前 Apple 账号？"), isPresented: $confirmBookmarkAccount) {
+            Button(tr("取消"), role: .cancel) {}
+            Button(tr("开始同步")) { bookmarkCloudSync.useCurrentAccount() }
+        } message: {
+            Text(tr("这台 Mac 上的 Suye 书签会和当前 Apple 账号中的 Suye 书签合并。"))
+        }
         .sheet(isPresented: $clearing) { ClearDataPanel(store: store) }
         .sheet(isPresented: $managingPasswords) {
             BrowserCredentialPanel(store: .local(profile: LocalFiles.directory, bundleID: Bundle.main.bundleIdentifier))
@@ -133,7 +142,6 @@ struct SettingsView: View {
 
     @ViewBuilder private var settingsContent: some View {
         switch selection {
-        case "笔记": NotesSettingsPage(library: store.notes)
         case "通用":
             SettingsControlRow(title: "启动时", symbol: "arrow.clockwise") {
                 Picker(tr("启动时"), selection: $preferences.values.restoreSession) {
@@ -154,6 +162,24 @@ struct SettingsView: View {
             }
             SettingsControlRow(title: "浏览器资料", symbol: "tray.and.arrow.down") {
                 Button(tr("导入…")) { importing = true }
+            }
+            SettingsControlRow(title: "iCloud 书签同步",
+                               detail: bookmarkCloudSync.status == .off
+                                   ? "在使用同一 Apple 账号的 Mac 之间同步 Suye 书签和文件夹。"
+                                   : bookmarkCloudSync.status.rawValue,
+                               symbol: "icloud") {
+                HStack(spacing: 8) {
+                    if bookmarkCloudSync.status == .otherAccount {
+                        Button(tr("使用当前账号…")) { confirmBookmarkAccount = true }
+                    } else if bookmarkCloudSync.enabled {
+                        Button(tr("立即同步")) { bookmarkCloudSync.syncNow() }
+                            .disabled(bookmarkCloudSync.status == .syncing)
+                    }
+                    Toggle(tr("iCloud 书签同步"), isOn: Binding(get: { bookmarkCloudSync.enabled },
+                        set: { bookmarkCloudSync.setEnabled($0) }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        .disabled(!bookmarkCloudSync.available)
+                }
             }
             SettingsControlRow(title: "设置备份", detail: "将 Suye 设置保存为 JSON 文件，或从备份恢复。", symbol: "doc.badge.arrow.up") {
                 HStack(spacing: 8) {
@@ -242,6 +268,7 @@ struct SettingsView: View {
                 Toggle(tr("每次下载前询问保存位置"), isOn: $preferences.values.askDownload)
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
+            DownloadOpenRules(preferences: preferences)
         case "快捷键":
             ShortcutSettings(preferences: preferences)
         default:
@@ -458,33 +485,80 @@ struct SettingsView: View {
         if panel.runModal() == .OK, let url = panel.url { preferences.values.downloadDirectory = url.path }
     }
 }
+private struct DownloadOpenRules: View {
+    @ObservedObject var preferences: Preferences
+    @State private var draft = ""
+    private var rules: [String: DownloadOpenDestination] { preferences.values.downloadOpenRules ?? [:] }
+
+    var body: some View {
+        SettingsSectionHeading(title: "按文件类型打开下载", symbol: "doc")
+        ForEach(rules.keys.sorted(), id: \.self) { ext in
+            SettingsControlRow(title: "." + ext) {
+                Picker("." + ext, selection: Binding(get: { rules[ext] ?? .system }, set: { update(ext, to: $0) })) {
+                    ForEach(DownloadOpenDestination.allCases.filter { $0 != .browser || DownloadOpenDestination.browserFormats.contains(ext) }) {
+                        Text(tr($0.title)).tag($0)
+                    }
+                }.labelsHidden().frame(width: 165)
+                SettingsIconButton("minus.circle", title: "移除") { update(ext, to: nil) }
+            }
+        }
+        HStack {
+            TextField(tr("扩展名，例如 pdf"), text: $draft).textFieldStyle(.roundedBorder).onSubmit(add)
+            Button(tr("添加"), action: add).disabled(DownloadOpenDestination.extensionKey(draft) == nil)
+        }.padding(.vertical, 8)
+    }
+
+    private func add() {
+        guard let ext = DownloadOpenDestination.extensionKey(draft), rules[ext] == nil, rules.count < 100 else { return }
+        update(ext, to: .system)
+        draft = ""
+    }
+
+    private func update(_ ext: String, to destination: DownloadOpenDestination?) {
+        var next = rules
+        next[ext] = destination
+        preferences.values.downloadOpenRules = next.isEmpty ? nil : next
+    }
+}
+
 struct ImportPanel: View {
     @ObservedObject var store: BrowserStore
+    var arcOnly = false
     @Environment(\.dismiss) private var dismiss
     @State private var kind = "bookmarks"
     @State private var records: [[String: Any]] = []
     @State private var path = ""
     @State private var busy = false
     @State private var error = ""
-    @State private var result: Int?
+    @State private var result: BrowserImportCounts?
     @State private var request = ImportRequestState()
     @State private var previewKind: String?
     @State private var arcCounts: [ArcSidebarRole: Int] = [:]
     @State private var restoreArcSidebar = true
     @State private var includeArcOpenTabs = false
     private var arcLinks: [ArcSidebarLink] { BrowserImportReader.arcSidebarLinks(records) }
+    private var selectedArcLinks: [ArcSidebarLink] { restoreArcSidebar ? arcLinks.filter { $0.role != .open || includeArcOpenTabs } : [] }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(tr(result == nil ? "导入浏览器资料" : "导入完成")).font(.title2)
+            Text(tr(result != nil ? "导入完成" : arcOnly ? "从 Arc 导出文件导入…" : "导入浏览器资料")).font(.title2)
             if let result {
-                Text(tr("已添加资料数量") + ": \(result)").font(.body)
-                if !arcCounts.isEmpty { sidebarCounts(arcCounts) }
+                let historyImport = kind == "history"
+                let available = historyImport ? BrowserImportReader.history(records).count : BrowserImportReader.bookmarks(records).count
+                LabeledContent(tr(historyImport ? "访问历史记录" : "书签"), value: importCount(historyImport ? result.history : result.bookmarks, available: available))
+                let selectedCounts = Dictionary(grouping: selectedArcLinks, by: \.role).mapValues(\.count)
+                ForEach(ArcSidebarRole.allCases, id: \.self) { role in
+                    if let available = selectedCounts[role] {
+                        LabeledContent(tr(role.label), value: importCount(arcCounts[role, default: 0], available: available))
+                    }
+                }
                 if !error.isEmpty { Text(tr("部分资料未导入，请重试。") + " " + error).font(.caption).foregroundStyle(.red); Button(tr("重试")) { self.result = nil; commit() }.disabled(busy) }
             }
             else {
                 Text(tr("选择你从其他浏览器导出的文件，原文件不会被修改。")) .font(.system(size: 12)).settingsSecondaryText()
-                Picker(tr("资料类型"), selection: $kind) { Text(tr("书签")).tag("bookmarks"); Text(tr("访问历史记录")).tag("history") }.pickerStyle(.segmented).disabled(busy).onChange(of: kind) { _, _ in request.invalidate(); previewKind = nil; records = []; path = ""; error = "" }
-                Text(tr(kind == "bookmarks" ? "支持书签 HTML、Chromium JSON、Safari Bookmarks.plist 和 Firefox／Zen places.sqlite。" : "支持 Chromium History、Firefox／Zen places.sqlite 和 Safari History.db。")) .font(.system(size: 12)).settingsSecondaryText()
+                if !arcOnly {
+                    Picker(tr("资料类型"), selection: $kind) { Text(tr("书签")).tag("bookmarks"); Text(tr("访问历史记录")).tag("history") }.pickerStyle(.segmented).disabled(busy).onChange(of: kind) { _, _ in request.invalidate(); previewKind = nil; records = []; path = ""; error = "" }
+                    Text(tr(kind == "bookmarks" ? "支持书签 HTML、Chromium JSON、Safari Bookmarks.plist 和 Firefox／Zen places.sqlite。" : "支持 Chromium History、Firefox／Zen places.sqlite 和 Safari History.db。")) .font(.system(size: 12)).settingsSecondaryText()
+                }
                 if kind == "bookmarks" {
                     Text(tr("支持 Arc Data Export.md 和 StorableSidebar.json。Arc 目录会保存到书签。"))
                         .font(.system(size: 12)).settingsSecondaryText()
@@ -501,15 +575,18 @@ struct ImportPanel: View {
             HStack { Spacer(); Button(tr(result == nil ? "取消" : "完成")) { dismiss() }; if result == nil { Button(tr("确认导入")) { commit() }.buttonStyle(.borderedProminent).disabled(records.isEmpty || busy) } }
         }.padding(26).frame(width: 490).onDisappear { request.invalidate() }
     }
-    @ViewBuilder private func sidebarCounts(_ counts: [ArcSidebarRole: Int]) -> some View {
-        ForEach(ArcSidebarRole.allCases, id: \.self) { role in
-            if let count = counts[role] { Text(tr(role.label) + " · \(count)").font(.system(size: 12)).settingsSecondaryText() }
-        }
+    private func importCount(_ added: Int, available: Int) -> String {
+        guard error.isEmpty, available > added else { return String(added) }
+        return String(format: tr("已添加 %lld · 已跳过 %lld"), Int64(added), Int64(available - added))
     }
     private func chooseFile() {
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
+        if arcOnly { panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText, .json] }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         path = url.path; error = ""; busy = true; records = []
+        if arcOnly, url.pathExtension.lowercased() != "md", url.lastPathComponent != "StorableSidebar.json" {
+            busy = false; error = tr("请选择 Arc 导出的 Markdown 文件或 StorableSidebar.json。"); return
+        }
         includeArcOpenTabs = false
         let type = kind, token = request.begin(kind: kind)
         previewKind = nil
@@ -533,13 +610,13 @@ struct ImportPanel: View {
         guard !busy, previewKind == kind, request.token != nil else { return }
         let bookmarks = kind == "bookmarks" ? BrowserImportReader.bookmarks(records) : []
         let history = kind == "history" ? BrowserImportReader.history(records) : []
-        let sidebar = restoreArcSidebar ? arcLinks.filter { $0.role != .open || includeArcOpenTabs } : []
+        let sidebar = selectedArcLinks
         busy = true
         store.importBrowserData(bookmarks: bookmarks, history: history, sidebar: sidebar) { added, restored, failure in
             busy = false
             arcCounts = restored
             error = failure
-            result = added.map { $0.total + restored.values.reduce(0, +) }
+            result = added
         }
     }
 }

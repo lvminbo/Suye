@@ -122,6 +122,17 @@ struct PasswordImport {
 }
 
 struct BrowserPasswordStore: Sendable {
+    static func generatePassword() -> String {
+        let groups = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnopqrstuvwxyz", "23456789", "!@#$%+-_"]
+        let alphabet = Array(groups.joined())
+        var random = SystemRandomNumberGenerator()
+        var result = groups.compactMap { $0.randomElement(using: &random) }
+        while result.count < 24 {
+            result.append(alphabet[Int.random(in: alphabet.indices, using: &random)])
+        }
+        result.shuffle(using: &random)
+        return String(result)
+    }
     struct Failure: Error {
         let status: OSStatus
     }

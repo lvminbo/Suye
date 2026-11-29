@@ -5,7 +5,6 @@ import SwiftUI
 enum SuyeMain {
     @MainActor
     static func main() {
-        if CommandLine.arguments.dropFirst().first == NoteDiagrams.workerArgument { NoteDiagrams.runWorker(); return }
         let diagnostics = DiagnosticLog.shared
         if let argument = CommandLine.arguments.first(where: { $0.hasPrefix("--export-diagnostics=") }) {
             let path = String(argument.dropFirst("--export-diagnostics=".count))
@@ -77,6 +76,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     let preferences: Preferences
     let store: BrowserStore
     private let updates = ApplicationUpdates()
+    private lazy var bookmarkCloudSync = BookmarkCloudSync(bookmarks: store.bookmarkService)
     private var privateStore: BrowserStore?
     var controllers: [UUID: BrowserWindowController] = [:]
     private var settingsWindow: NSWindow?
@@ -86,12 +86,18 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingController: OnboardingWindowController?
     private var launched = false
     private var keyboardMonitor: Any?
+    private lazy var globalBrowsingShortcuts = GlobalBrowsingShortcuts { [weak self] id in self?.openFromGlobalShortcut(id) }
     private var archiveTimer: Timer?
+    private var memoryPressure: DispatchSourceMemoryPressure?
     private var queueURLs: [URL] = []
     private var appliedPreferences: PreferencesData?
     var restartRequested = false
     init(preferences: Preferences) { self.preferences = preferences; store = BrowserStore(preferences: preferences); super.init() }
     func prepare() {
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        pressure.setEventHandler { [weak self] in self?.store.suspendInactiveTabs(underPressure: true) }
+        pressure.resume()
+        memoryPressure = pressure
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .mouseMoved, .leftMouseDown, .leftMouseDragged]) { [weak self] event in
             guard let self else { return event }
             if let window = self.browserWindow {
@@ -101,7 +107,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 }
                 if event.type == .keyDown, !event.isARepeat {
                     let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-                    if !window.notesVisible, window.snippetsPresentation == nil, modifiers == .command, event.charactersIgnoringModifiers == "z",
+                    if window.snippetsPresentation == nil, modifiers == .command, event.charactersIgnoringModifiers == "z",
                        NSApp.keyWindow?.attachedSheet == nil, !(NSApp.keyWindow?.firstResponder is NSTextView),
                        self.activeStore.undoPreviewClose(in: window) { return nil }
                     window.undoPreviewCloseID = nil
@@ -115,8 +121,9 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                           let content = native.contentView else { continue }
                     let point = content.convert(native.convertPoint(fromScreen: screenPoint), from: nil)
                     let sidebarVisible = self.preferences.values.sidebarVisible && !state.sidebarHidden
+                    let collapsedWidth = self.preferences.values.browsing.enabled(.iconSidebar) ? BrowserView.iconSidebarWidth : 8
                     let region = NSRect(x: content.bounds.minX, y: content.bounds.minY,
-                                        width: sidebarVisible || state.floatingSidebar ? self.preferences.values.resolvedSidebarWidth : 8,
+                                        width: sidebarVisible || state.floatingSidebar ? self.preferences.values.resolvedSidebarWidth : collapsedWidth,
                                         height: content.bounds.height)
                     let inside = region.contains(point)
                     if sidebarVisible {
@@ -137,7 +144,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 self.activeStore.finishTabCycle(activate: false)
                 return nil
             } else if event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
-                      let window = self.browserWindow, !window.notesVisible, !window.showCommand,
+                      let window = self.browserWindow, !window.showCommand,
                       window.snippetsPresentation == nil, let preview = window.preview {
                 if !event.isARepeat { self.activeStore.close(preview.id) }
                 return nil
@@ -145,24 +152,23 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                       event.modifierFlags.intersection([.command, .option]).isEmpty,
                       let window = self.browserWindow, window.library == nil {
                 guard window.snippetsPresentation == nil else { return nil }
-                if window.notesVisible { window.notesSession.step(backwards: event.modifierFlags.contains(.shift)) }
-                else { self.activeStore.cycleRecentTab(in: window, backwards: event.modifierFlags.contains(.shift)) }
+                self.activeStore.cycleRecentTab(in: window, backwards: event.modifierFlags.contains(.shift))
                 return nil
             }
             if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
                let digit = Int(event.charactersIgnoringModifiers ?? ""), (1...9).contains(digit), let window = self.browserWindow {
                 guard window.snippetsPresentation == nil else { return nil }
-                if window.notesVisible {
-                    window.notesSession.select(index: digit == 9 ? window.notesSession.open.count - 1 : digit - 1)
-                    return nil
-                }
                 let ids = window.ids
                 if !ids.isEmpty { self.activeStore.selectTab(ids[digit == 9 ? ids.count - 1 : min(digit - 1, ids.count - 1)]) }
                 return nil
             }
             return event
         }
-        store.activateWindow = { [weak self] id in self?.controllers[id]?.window?.makeKeyAndOrderFront(nil) }
+        store.activateWindow = { [weak self] id in
+            guard let window = self?.controllers[id]?.window else { return }
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        }
         store.minimizeWindow = { [weak self] id in self?.controllers[id]?.window?.miniaturize(nil) }
         store.requestWindowClose = { [weak self] id in self?.controllers[id]?.window?.performClose(nil) }
         store.pageCloseConfirmationWindow = { [weak self] id in self?.controllers[id]?.window }
@@ -172,7 +178,6 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         store.closeWindow = { [weak self] id in self?.controllers.removeValue(forKey: id)?.window?.close() }
         store.showSettings = { [weak self] in self?.openSettings() }
         store.showTabSettings = { [weak self] in self?.openSettings(section: "标签") }
-        store.showNotesSettings = { [weak self] in self?.openSettings(section: "笔记") }
         store.showBookmarkManager = { [weak self] in self?.openBookmarkManager() }
         store.showBookmarkEditor = { [weak self] title, url in self?.openBookmarkEditor(title: title, url: url) }
         store.showAppearanceSettings = { [weak self] in self?.openSettings(section: "外观") }
@@ -186,6 +191,10 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             let next = self.preferences.values, previous = self.appliedPreferences
             self.appliedPreferences = next
+            if previous?.browsing.enabled(.globalBrowsingShortcuts) != next.browsing.enabled(.globalBrowsingShortcuts) {
+                let enabled = next.browsing.enabled(.globalBrowsingShortcuts)
+                self.preferences.globalShortcutError = self.globalBrowsingShortcuts.configure(enabled: enabled)
+            }
             if PBEngine.ready(), previous?.websites != next.websites { self.preferences.applyWebsitePreferences() }
             if previous?.language != next.language || previous?.browsing.shortcuts != next.browsing.shortcuts {
                 self.rebuildMenus(); self.settingsWindow?.title = tr("Suye 设置")
@@ -206,6 +215,18 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(quitCancelled), name: NSNotification.Name("SuyeQuitCancelled"), object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(downloadUpdated(_:)), name: NSNotification.Name("SuyeDownloadUpdated"), object: nil)
         if PBEngine.ready() { DispatchQueue.main.async { self.engineReady() } }
+    }
+    private func openFromGlobalShortcut(_ id: UInt32) {
+        guard launched, !store.isQuitting, onboardingController == nil else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        if id == 1 {
+            store.newWindow(quickLink: true)
+        } else if id == 2 {
+            if normalWindow == nil { store.newWindow() }
+            guard let window = normalWindow else { return }
+            store.activateWindow?(window.id)
+            store.performCommand(.openSnippets, in: window)
+        }
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
@@ -234,18 +255,24 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         }
         preferences.applyWebsitePreferences()
         store.startBookmarkService()
+        bookmarkCloudSync.start()
+        queueURLs.append(contentsOf: externalWebURLs(CommandLine.arguments.dropFirst().compactMap { argument in
+            URL(string: argument.hasPrefix("--url=") ? String(argument.dropFirst(6)) : argument)
+        }))
         if preferences.values.onboardingCompleted == false { openOnboarding(); return }
         beginBrowsing()
     }
     private func beginBrowsing() {
         if store.windows.isEmpty && queueURLs.isEmpty { store.newWindow() }
         else { for window in store.windows where controllers[window.id] == nil { showBrowser(window, store: store) } }
-        for url in queueURLs { store.openExternalURL(url, in: normalWindow) }; queueURLs = []
-        if let address = CommandLine.arguments.first(where: { $0.hasPrefix("--url=") }) { store.newTab(url: String(address.dropFirst(6)), in: normalWindow) }
+        openQueuedURLs()
         store.archiveInactiveTabs()
         if archiveTimer == nil {
             let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.store.archiveInactiveTabs() }
+                MainActor.assumeIsolated {
+                    self?.store.archiveInactiveTabs()
+                    self?.store.suspendInactiveTabs()
+                }
             }
             RunLoop.main.add(timer, forMode: .common)
             archiveTimer = timer
@@ -260,9 +287,9 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             if self.controllers.isEmpty { self.beginBrowsing() }
             else {
                 for window in self.store.windows where self.controllers[window.id] == nil { self.showBrowser(window, store: self.store) }
-                for url in self.queueURLs { self.store.openExternalURL(url, in: self.normalWindow) }
-                self.queueURLs = []
-                self.controllers.values.first?.window?.makeKeyAndOrderFront(nil)
+                if self.queueURLs.isEmpty {
+                    self.controllers.values.first?.window?.makeKeyAndOrderFront(nil)
+                } else { self.openQueuedURLs() }
             }
         }
         onboardingController = controller; controller.showWindow(nil); controller.window?.makeKeyAndOrderFront(nil)
@@ -339,9 +366,9 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         if settingsWindow == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 590), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false; window.title = tr("Suye 设置"); window.minSize = NSSize(width: 760, height: 540)
-            window.contentView = NSHostingView(rootView: SettingsView(store: store, updates: updates, initialSection: section ?? "通用").environmentObject(preferences)); window.center(); settingsWindow = window
+            window.contentView = NSHostingView(rootView: SettingsView(store: store, updates: updates, bookmarkCloudSync: bookmarkCloudSync, initialSection: section ?? "通用").environmentObject(preferences)); window.center(); settingsWindow = window
         } else if let section {
-            settingsWindow?.contentView = NSHostingView(rootView: SettingsView(store: store, updates: updates, initialSection: section).environmentObject(preferences))
+            settingsWindow?.contentView = NSHostingView(rootView: SettingsView(store: store, updates: updates, bookmarkCloudSync: bookmarkCloudSync, initialSection: section).environmentObject(preferences))
         }
         settingsWindow?.makeKeyAndOrderFront(nil)
         recordWindow(settingsWindow, kind: "settings")
@@ -368,11 +395,28 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     }
     @discardableResult
     private func openExternalURLs(_ urls: [URL]) -> Bool {
-        let safe = urls.filter { ["http", "https", "file"].contains($0.scheme ?? "") }
+        let safe = externalWebURLs(urls)
         guard !safe.isEmpty else { return false }
-        if !launched || onboardingController != nil { queueURLs += safe }
-        else { for url in safe { store.openExternalURL(url, in: normalWindow) } }
+        queueURLs += safe
+        if launched && onboardingController == nil { openQueuedURLs() }
         return true
+    }
+    private func externalWebURLs(_ urls: [URL]) -> [URL] {
+        urls.filter { url in
+            switch url.scheme?.lowercased() {
+            case "http", "https": return url.host?.isEmpty == false
+            case "file": return url.isFileURL
+            default: return false
+            }
+        }
+    }
+    private func openQueuedURLs() {
+        guard !queueURLs.isEmpty else { return }
+        let urls = queueURLs
+        queueURLs.removeAll()
+        NSApp.activate(ignoringOtherApps: true)
+        var seen = Set<URL>()
+        for url in urls where seen.insert(url).inserted { store.openExternalURL(url, in: normalWindow) }
     }
     @objc private func engineRelaunched(_ notification: Notification) {
         guard !store.isQuitting else { return }
@@ -400,6 +444,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     @objc func suyeWillQuit() -> Bool {
         guard store.beginQuitting() else { updates.quitWasCancelled(); return false }
         _ = privateStore?.beginQuitting()
+        PBEngine.setClearsWebsiteDataOnQuit(preferences.values.websites.clearWebsiteDataOnQuit == true)
         return true
     }
     @objc private func quitCancelled() {
@@ -482,10 +527,6 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 else if let window = self.browserWindow, window.snippetsPresentation != nil {
                     self.activeStore.dismissSnippets(in: window)
                 }
-                else if let window = self.activeWindow, window.notesVisible {
-                    if let note = window.notesSession.active { window.notesSession.close(note) }
-                    else { self.activeStore.setNotesVisible(false, in: window) }
-                }
                 else if let preview = self.browserWindow?.preview { self.activeStore.close(preview.id) }
                 else if let window = self.activeWindow {
                     let selected = window.selectedSidebarTabs.intersection(self.activeStore.ordinaryTabIDs(in: window))
@@ -498,6 +539,12 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.keyWindow?.performClose(nil)
             }, .separator(),
             commandItem(.restoreClosed, key: "t", modifiers: [.command, .shift]),
+            {
+                let item = ActionMenuItem(tr("恢复最近关闭的窗口")) { [weak self] in self?.store.restoreClosedWindow() }
+                item.enabledWhen = { [weak self] in self?.activeStore.isPrivate == false && self?.store.closedWindows.isEmpty == false }
+                return item
+            }(),
+            commandItem(.openLinkList),
             commandItem(.promotePreview, key: "o"),
             commandItem(.printPage, key: "p"), .separator(),
             commandItem(.toggleFavorite, key: KeyboardAction.toggleFavorite.key),
@@ -546,12 +593,16 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             commandItem(.history, key: "h", modifiers: [.command, .shift]),
             commandItem(.archive),
             commandItem(.openSnippets, key: KeyboardAction.openSnippets.key, modifiers: [.command, .option]),
-            commandItem(.notes),
             commandItem(.fillPassword),
+            commandItem(.readerMode), commandItem(.pictureInPicture), commandItem(.playPauseMedia),
+            commandItem(.saveToReadingList), commandItem(.readingList), commandItem(.feeds),
             commandItem(.bookmarks, key: "b", modifiers: [.command, .option]),
             commandItem(.downloads, key: "j", modifiers: [.command, .shift]),
             commandItem(.capturePage),
             commandItem(.developerTools, key: "i", modifiers: [.command, .option]), .separator(),
+            commandItem(.focusNextPane, key: KeyboardAction.focusNextPane.key, modifiers: [.command, .option]),
+            commandItem(.swapSplitPanes), commandItem(.equalizeSplit), commandItem(.toggleSplitLinks),
+            commandItem(.saveSplit), commandItem(.savedSplits),
             ActionMenuItem(tr("整理为四宫格")) { [weak self] in if let self, let window = self.activeWindow { self.activeStore.grid(window) } },
             ActionMenuItem(tr("撤销布局更改"), key: "z", modifiers: [.command, .option]) { [weak self] in self?.activeStore.undoLayout() }
         ])
@@ -647,10 +698,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard !state.groups.isEmpty else { return true }
-        state.closing = true
-        if let preview = state.preview { store.close(preview.id) }
-        for id in state.ids { store.close(id) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in if let self, !self.state.groups.isEmpty { self.state.closing = false } }
+        store.beginClosingWindow(state)
         return false
     }
 }

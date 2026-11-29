@@ -58,6 +58,8 @@ struct BrowserCredentialPanel: View {
             HStack {
                 if target == nil {
                     Button(tr("导入密码 CSV…")) { openingFile = true }
+                } else {
+                    Button(tr("从当前表单读取…"), action: readCurrentForm)
                 }
                 Button(tr("保存网站密码…")) { editor = LoginEditorRequest(website: site ?? "") }
                 if busy { ProgressView().controlSize(.small) }
@@ -82,6 +84,21 @@ struct BrowserCredentialPanel: View {
             Button(tr("删除"), role: .destructive) { delete(login) }
         } message: { login in
             Text(login.origin + " · " + login.username)
+        }
+    }
+
+    @MainActor private func readCurrentForm() {
+        guard let target, let window, let site, let page = target.tab.web, target.canFill(in: window) else { return }
+        busy = true
+        page.readLoginDraft(origin: site) { data in
+            busy = false
+            guard target.tab.web === page, target.canFill(in: window), data?["origin"] as? String == site,
+                  let username = data?["username"] as? String, let password = data?["password"] as? String,
+                  let login = BrowserLogin(website: site, username: username), PasswordImport.acceptsPassword(password) else {
+                message = tr("未找到可保存的同站登录表单。")
+                return
+            }
+            editor = LoginEditorRequest(website: site, existing: logins.first { $0 == login }, username: login.username, password: password)
         }
     }
 
@@ -175,6 +192,8 @@ private struct LoginEditorRequest: Identifiable {
     let id = UUID()
     var website = ""
     var existing: BrowserLogin?
+    var username = ""
+    var password = ""
 }
 
 private struct BrowserLoginEditor: View {
@@ -194,7 +213,10 @@ private struct BrowserLoginEditor: View {
             Text(tr(request.existing == nil ? "保存网站密码" : "更换密码")).font(.headline)
             TextField(tr("HTTPS 网站"), text: $site).disabled(request.existing != nil || !request.website.isEmpty)
             TextField(tr("用户名"), text: $username).disabled(request.existing != nil)
-            SecureField(tr("密码"), text: $password)
+            HStack {
+                SecureField(tr("密码"), text: $password)
+                Button(tr("生成强密码")) { password = BrowserPasswordStore.generatePassword() }
+            }
             if let message { Text(message).foregroundStyle(.secondary) }
             HStack {
                 Spacer()
@@ -206,7 +228,8 @@ private struct BrowserLoginEditor: View {
         .padding(22).frame(width: 390).disabled(busy)
         .onAppear {
             site = request.existing?.origin ?? request.website
-            username = request.existing?.username ?? ""
+            username = request.existing?.username ?? request.username
+            password = request.password
         }
     }
 
