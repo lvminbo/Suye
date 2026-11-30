@@ -36,7 +36,6 @@ def prepare_release(options):
     if public_key != RELEASE_PUBLIC_KEY:
         raise ValueError('The Sparkle key in the login Keychain differs from the public release key.')
 
-    run(sys.executable, 'scripts/update-cef.py', '--apply')
     destination.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.suye-staged-', dir=destination.parent) as staging:
         staging = Path(staging)

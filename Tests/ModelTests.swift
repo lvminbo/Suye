@@ -325,10 +325,12 @@ enum ModelTests {
         precondition(websites.rules.isEmpty)
         websites.languages = ["en-US", "EN-us", "zh-CN", "bad header\r\nInjected", "", "ja"]
         precondition(websites.resolvedLanguages == ["en-US", "zh-CN", "ja"])
+        websites.languages = ["EN-us", "ZH-hans-cn", "zh-Hant-TW", "zh-CN", "ja"]
+        precondition(websites.resolvedLanguages == ["EN-us", "zh-CN", "zh-Hant-TW", "ja"])
         websites.appearance = "future-mode"; precondition(websites.resolvedAppearance == "system")
         websites.recordHistory = false; websites.resetPinnedOnStartup = true
         var multilingual = WebsitePreferences()
-        multilingual.languages = ["zh-Hans-CN", "eng-US", "fra-FR", "de-DE", "ja-JP", "ko-KR", "it-IT", "es-ES", "pt-BR", "nl-NL"]
+        multilingual.languages = ["zh-Hant-TW", "eng-US", "fra-FR", "de-DE", "ja-JP", "ko-KR", "it-IT", "es-ES", "pt-BR", "nl-NL"]
         let websiteLanguages = multilingual.resolvedLanguages
         precondition(websiteLanguages == Array(multilingual.languages.prefix(6)))
         precondition(WebsitePreferences.acceptLanguageByteCount(websiteLanguages) == 128)

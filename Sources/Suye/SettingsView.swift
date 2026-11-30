@@ -193,7 +193,6 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled).padding(.vertical, 6)
             }
-            DiagnosticLogSettings()
             if updates.available {
                 SettingsSectionHeading(title: "软件更新", symbol: "arrow.clockwise")
                 row("自动检查更新", "Suye 打开时每天检查一次。") {

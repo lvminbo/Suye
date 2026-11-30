@@ -1,5 +1,6 @@
 // Private implementation included by SuyeBridge.mm. All calls run on CEF's UI thread.
 static NSDictionary *websitePolicies = @{};
+static NSHashTable<PBPrivateSession *> *privateWebsiteSessions;
 static NSMutableArray *sitePermissionPrompts;
 static NSObject *ContentBlockerLock() {
   static NSObject *lock=[NSObject new];
@@ -45,6 +46,22 @@ static void ApplySitePolicy(NSString *origin,NSString *kind,NSString *policy) {
     context->SetWebsiteSetting(origin.UTF8String,origin.UTF8String,CEF_CONTENT_SETTING_TYPE_GEOLOCATION_WITH_OPTIONS,setting);
   }
 }
+static bool SetWebsiteLanguages(CefRefPtr<CefRequestContext> context, NSString *languages) {
+  // Use profile preferences so changes apply without recreating browsers.
+  auto value=CefValue::Create();
+  value->SetString(languages.UTF8String);
+  CefString error;
+  const bool selected=context->SetPreference("intl.selected_languages",value,error);
+  const bool accepted=context->SetPreference("intl.accept_languages",value,error);
+  return selected && accepted;
+}
+static NSString *PrivateWebsiteLanguages(NSArray<NSString *> *languages) {
+  NSString *primary=languages.firstObject;
+  if(languages.count<2) return primary;
+  NSRange separator=[primary rangeOfString:@"-"];
+  if(separator.location==NSNotFound) return primary;
+  return [NSString stringWithFormat:@"%@,%@",primary,[primary substringToIndex:separator.location]];
+}
 static NSArray *ConfigureWebsites(NSDictionary *preferences) {
   if(!ready) return @[];
   @synchronized(ContentBlockerLock()) {
@@ -81,14 +98,15 @@ static NSArray *ConfigureWebsites(NSDictionary *preferences) {
     CefString error;
     if(!context->SetPreference("profile.cookie_controls_mode",nullptr,error)) [failures addObject:@"Cookie"];
   }
-  NSArray *languages=[preferences[@"languages"] isKindOfClass:NSArray.class] ? preferences[@"languages"] : @[];
+  NSArray<NSString *> *languages=[preferences[@"languages"] isKindOfClass:NSArray.class] ? preferences[@"languages"] : @[];
   if(languages.count) {
-    auto value=CefValue::Create(); value->SetString([languages componentsJoinedByString:@","].UTF8String); CefString error;
-    // An explicit CefSettings.accept_language_list would override these prefs
-    // on every request. Leave it unset and update both Profile language prefs.
-    bool selected=context->SetPreference("intl.selected_languages",value,error);
-    bool accepted=context->SetPreference("intl.accept_languages",value,error);
-    if(!selected || !accepted) [failures addObject:@"Language"];
+    bool applied=SetWebsiteLanguages(context,[languages componentsJoinedByString:@","]);
+    // CEF can derive the request header from the full profile preference.
+    NSString *privateLanguages=PrivateWebsiteLanguages(languages);
+    for(PBPrivateSession *session in privateWebsiteSessions.allObjects) {
+      if(!SetWebsiteLanguages([session requestContext],privateLanguages)) applied=false;
+    }
+    if(!applied) [failures addObject:@"Language"];
   }
   websitePolicies=[preferences copy]; return failures;
 }

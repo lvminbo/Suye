@@ -2,19 +2,19 @@ from pathlib import Path
 import json
 import runpy
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
-UPDATE = runpy.run_path(str(ROOT / 'scripts/update-cef.py'))
+with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
+    UPDATE = runpy.run_path(str(ROOT / 'scripts/update-cef.py'))
 SELECT = UPDATE['stable_candidate']
 APPLY = UPDATE['validate_and_apply']
 LOCK = UPDATE['LOCK']
 CURRENT = json.loads((ROOT / LOCK).read_bytes())
-BASELINE = {**CURRENT, 'version': '156.0.15+gcf671c0+chromium-156.0.8078.80',
-            'chromium': '156.0.8078.80'}
 
 
 def release(chromium, cef='158.0.1', channel='stable', package='minimal'):
@@ -34,6 +34,12 @@ def release(chromium, cef='158.0.1', channel='stable', package='minimal'):
 
 def index(*releases):
     return {'macosarm64': {'versions': list(releases)}}
+
+
+BASELINE = SELECT(index(release('156.0.8078.80', cef='156.0.15')),
+                  {'version': '155.0.1+gabcdef0+chromium-155.0.8077.1', 'chromium': '155.0.8077.1',
+                   'platform': 'macosarm64', 'archive': 'cef_binary_155.0.1+gabcdef0+chromium-155.0.8077.1_macosarm64_minimal.tar.bz2',
+                   'source': UPDATE['SOURCE'], 'sha1': 'b' * 40})
 
 
 class CefUpdateTests(unittest.TestCase):
@@ -73,22 +79,47 @@ class CefUpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Invalid archive metadata'):
             SELECT(index(bad), CURRENT)
 
+    def test_media_lock_is_distinct_from_upstream_and_cannot_be_replaced_by_stock(self):
+        upstream = release('158.0.8127.89')
+        stock = SELECT(index(upstream), BASELINE)
+        custom = {key: value for key, value in stock.items() if key != 'sha1'}
+        custom.update(media='h264-aac', source='https://example.org/cef/', sha256='b' * 64,
+                      frameworkUUID='00000000-0000-0000-0000-000000000000')
+        self.assertIsNone(SELECT(index(upstream), custom, require_current=True))
+        with self.assertRaisesRegex(ValueError, 'no matching official stable'):
+            SELECT(index(release('158.0.8127.88')), custom, require_current=True)
+        newer = SELECT(index(release('158.0.8127.90')), custom)
+        self.assertEqual(newer['chromium'], '158.0.8127.90')
+        with self.assertRaisesRegex(ValueError, 'would drop H.264/AAC'):
+            APPLY(json.dumps(custom).encode(), newer)
+        with self.assertRaisesRegex(ValueError, 'separate HTTPS'):
+            SELECT(index(upstream), {**custom, 'source': UPDATE['SOURCE']})
+        local = {**custom, 'source': None}
+        UPDATE['validate_lock'](local, allow_local=True)
+        with self.assertRaisesRegex(ValueError, 'cannot be applied or released'):
+            APPLY(json.dumps(stock).encode(), local)
+
     def test_apply_only_replaces_lock_after_successful_validation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             for directory in ('Resources', 'Sources', 'Tests', 'scripts'):
                 (root / directory).mkdir()
-            original = (ROOT / LOCK).read_bytes()
+            (root / 'LICENSE').write_text('Suye test license')
+            original = json.dumps(BASELINE).encode()
             (root / LOCK).write_bytes(original)
             candidate = SELECT(index(release('999.0.10000.1', cef='999.0.1')), CURRENT)
+            del candidate['sha1']
+            candidate.update(media='h264-aac', source='https://example.org/cef/', sha256='b' * 64,
+                             frameworkUUID='00000000-0000-0000-0000-000000000000')
             checks = []
 
-            def validate(args, cwd, check):
+            def validate(args, cwd, check, env=None):
                 self.assertTrue(check)
                 self.assertEqual((root / LOCK).read_bytes(), original)
                 self.assertEqual(json.loads((cwd / LOCK).read_bytes()), candidate)
+                self.assertEqual((cwd / 'LICENSE').read_text(), 'Suye test license')
                 checks.append(args)
-                if args == ['scripts/test.sh'] and len(checks) == 2:
+                if args[1:2] == ['scripts/verify-media.py'] and len(checks) == 4:
                     raise subprocess.CalledProcessError(1, args)
 
             with patch.dict(APPLY.__globals__, {'ROOT': root}), patch.object(subprocess, 'run', side_effect=validate):
@@ -97,7 +128,7 @@ class CefUpdateTests(unittest.TestCase):
                 self.assertEqual((root / LOCK).read_bytes(), original)
                 APPLY(original, candidate)
             self.assertEqual(json.loads((root / LOCK).read_bytes()), candidate)
-            self.assertEqual(len(checks), 4)
+            self.assertEqual(len(checks), 8)
 
 
 if __name__ == '__main__':

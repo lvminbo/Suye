@@ -37,6 +37,10 @@ struct AboutView: View {
 
             Divider()
 
+            DiagnosticLogSettings()
+
+            Divider()
+
             VStack(spacing: 8) {
                 Text(tr("开源许可")).font(.footnote).foregroundStyle(.secondary)
                 HStack(spacing: 8) {

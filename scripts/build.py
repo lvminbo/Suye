@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import plistlib
 import platform
+import posixpath
 import re
 import shutil
 import struct
@@ -21,12 +22,13 @@ import urllib.parse
 import urllib.request
 from signing import SigningError, requested_identity, resolve_identity, save_identity, signing_fingerprint
 from sparkle import embed_sparkle, prepare_sparkle, sign_sparkle, update_configuration
+from cef_dependency import FRAMEWORK, archive_checksum, is_media_build, validate_lock, verify_framework
 
 APP_NAME = 'SUYE'
 APP_DISPLAY_NAME = 'Suye'
 APP_BUNDLE_NAME = f'{APP_DISPLAY_NAME}.app'
 HELPER_NAME = f'{APP_NAME} Helper'
-RELEASE_VERSION = '1.0.0'
+RELEASE_VERSION = '1.0.1'
 VERSION_PATTERN = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -35,6 +37,8 @@ mode.add_argument('--prepare-only', action='store_true', help='Download the pinn
 mode.add_argument('--check', action='store_true', help='Compile and link native sources and build icons without making an app bundle')
 mode.add_argument('--print-release-tag', action='store_true', help='Print the Git tag for the selected public version and exit')
 parser.add_argument('--export-cef-inputs', type=Path, metavar='DIR', help='Export the pinned CEF path and a wrapper copy to an empty test directory')
+parser.add_argument('--cef-lock', type=Path, help='Use a candidate CEF lock for local validation')
+parser.add_argument('--cef-archive', type=Path, help='Use a local archive matching the candidate CEF lock')
 parser.add_argument('--qa', action='store_true')
 parser.add_argument('--gesture-qa', action='store_true')
 parser.add_argument('--bookmark-qa', action='store_true')
@@ -86,6 +90,8 @@ if options.notarize is not None and (not options.notarize.strip() or options.pre
     parser.error('--notarize requires a nonempty notarytool keychain profile and a production build.')
 if options.notarize_app is not None and not options.notarize:
     parser.error('--notarize-app requires --notarize.')
+if (options.cef_lock and (options.notarize or options.dmg_app)) or (options.cef_archive and not options.cef_lock):
+    parser.error('Local CEF overrides require --cef-lock and are for validation builds.')
 if options.release_output is not None and not options.notarize:
     parser.error('--release-output requires --notarize.')
 if options.notarize and not options.notarize_app and options.build_number is None:
@@ -111,6 +117,8 @@ if sys.platform != 'darwin' or platform.machine() != 'arm64':
     sys.exit(f'{APP_NAME} currently requires macOS on Apple Silicon, using a native arm64 Python and toolchain.')
 
 ROOT = Path(__file__).resolve().parents[1]
+cef_lock = options.cef_lock.resolve() if options.cef_lock else ROOT / 'Resources/CEF.lock.json'
+local_cef_archive = options.cef_archive.resolve() if options.cef_archive else None
 os.chdir(ROOT)
 BUILD = ROOT / '.build'
 RELEASE_OUTPUT = options.release_output.expanduser().resolve() if options.release_output else ROOT / 'dist'
@@ -129,11 +137,17 @@ if not (options.prepare_only or options.check or options.notarize_app or options
     signer = signing_identity['sha1']
     developer_id = signing_identity['name'].startswith('Developer ID Application: ')
     print(f"Signing with: {signing_identity['name']} ({signer})", flush=True)
-LOCK = json.loads((ROOT / 'Resources/CEF.lock.json').read_text())
+try:
+    LOCK = json.loads(cef_lock.read_bytes())
+    validate_lock(LOCK, allow_local=local_cef_archive is not None)
+except (KeyError, OSError, TypeError, ValueError) as error:
+    sys.exit(f'Invalid CEF lock: {error}')
 VENDOR = ROOT / '.vendor'
 DISTRIBUTION = LOCK['archive'].removesuffix('.tar.bz2')
-CEF = VENDOR / DISTRIBUTION
-CEF_BUILD = BUILD / 'cef-versions' / DISTRIBUTION
+CHECKSUM = 'sha256' if is_media_build(LOCK) else 'sha1'
+CEF_CACHE = VENDOR / 'cef-media' / LOCK[CHECKSUM] if is_media_build(LOCK) else VENDOR
+CEF = CEF_CACHE / DISTRIBUTION
+CEF_BUILD = BUILD / 'cef-versions' / (LOCK[CHECKSUM] if is_media_build(LOCK) else DISTRIBUTION)
 MIN_MACOS = '14.0'
 
 def run(*args):
@@ -183,13 +197,6 @@ def tool(name, bundled):
     if path.exists(): return str(path)
     sys.exit(f'{name} is required. Install it or set {name.upper()} to its path.')
 
-def sha1(path):
-    value = hashlib.sha1()
-    with path.open('rb') as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-            value.update(chunk)
-    return value.hexdigest()
-
 def package_zip(app, archive):
     run('ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app, archive)
 
@@ -201,6 +208,7 @@ def verify_release_app(app):
     requirement = ('anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists '
                    'and identifier "app.pace.browser"')
     run('codesign', '--verify', '--deep', '--strict', '-R', '=' + requirement, app)
+    verify_framework(app / 'Contents/Frameworks' / FRAMEWORK, LOCK)
     return info
 
 def release_paths(info, suffix):
@@ -313,8 +321,9 @@ if options.dmg_app:
 
 if options.notarize_app:
     source_app = options.notarize_app.resolve()
+    verify_release_app(source_app)
+    run(sys.executable, ROOT / 'scripts/verify-media.py', source_app)
     if options.zip:
-        verify_release_app(source_app)
         staged_app = NATIVE / APP_BUNDLE_NAME
         run('ditto', source_app, staged_app)
         notarized_zip(staged_app, options.notarize)
@@ -323,31 +332,43 @@ if options.notarize_app:
     sys.exit(0)
 
 # Build and test processes can share the downloads, including during an upgrade.
-VENDOR.mkdir(exist_ok=True)
-with (VENDOR / f'{DISTRIBUTION}.lock').open('a') as dependency_lock:
+CEF_CACHE.mkdir(parents=True, exist_ok=True)
+with (CEF_CACHE / f'{DISTRIBUTION}.lock').open('a') as dependency_lock:
     fcntl.flock(dependency_lock, fcntl.LOCK_EX)
+    if local_cef_archive and (not local_cef_archive.is_file()
+                             or archive_checksum(local_cef_archive, CHECKSUM) != LOCK[CHECKSUM]):
+        sys.exit('The local CEF archive checksum differs from the candidate lock.')
     if not CEF.exists():
-        archive = VENDOR / LOCK['archive']
-        offline_archive = VENDOR / 'cef.tar.bz2'
-        if not archive.exists() and offline_archive.is_file() and sha1(offline_archive) == LOCK['sha1']:
+        archive = CEF_CACHE / LOCK['archive']
+        offline_archive = CEF_CACHE / 'cef.tar.bz2'
+        if local_cef_archive:
+            archive = local_cef_archive
+        elif not archive.exists() and offline_archive.is_file() and archive_checksum(offline_archive, CHECKSUM) == LOCK[CHECKSUM]:
             archive = offline_archive
-        if not archive.exists() or sha1(archive) != LOCK['sha1']:
-            print('Downloading the pinned official CEF distribution…', flush=True)
+        elif not archive.exists() or archive_checksum(archive, CHECKSUM) != LOCK[CHECKSUM]:
+            print('Downloading the pinned CEF distribution…', flush=True)
             download = archive.with_suffix('.part')
             try:
                 url = LOCK['source'] + urllib.parse.quote(LOCK['archive'], safe='')
                 with urllib.request.urlopen(url, timeout=60) as source, download.open('wb') as output:
                     shutil.copyfileobj(source, output, 1024 * 1024)
-                if sha1(download) != LOCK['sha1']:
-                    sys.exit('CEF archive checksum mismatch. Retry with the pinned official download.')
+                if archive_checksum(download, CHECKSUM) != LOCK[CHECKSUM]:
+                    sys.exit(f'CEF archive {CHECKSUM.upper()} does not match Resources/CEF.lock.json.')
                 download.replace(archive)
             finally:
                 download.unlink(missing_ok=True)
-        with tempfile.TemporaryDirectory(prefix='cef-extract-', dir=VENDOR) as staging:
+        with tempfile.TemporaryDirectory(prefix='cef-extract-', dir=CEF_CACHE) as staging:
             with tarfile.open(archive) as source:
                 for member in source.getmembers():
-                    if member.name.startswith('/') or '..' in Path(member.name).parts:
-                        sys.exit('Unsafe archive path.')
+                    parts = Path(member.name).parts
+                    if not parts or parts[0] != DISTRIBUTION or '..' in parts:
+                        sys.exit(f'Unexpected CEF archive path: {member.name}')
+                    if member.issym():
+                        target = posixpath.normpath(posixpath.join(posixpath.dirname(member.name), member.linkname))
+                        if not target.startswith(DISTRIBUTION + '/'):
+                            sys.exit(f'Unsafe CEF archive symlink: {member.name}')
+                    elif not (member.isdir() or member.isfile()):
+                        sys.exit(f'Unsupported CEF archive entry: {member.name}')
                 source.extractall(staging)
             (Path(staging) / DISTRIBUTION).replace(CEF)
 
@@ -356,8 +377,9 @@ with (VENDOR / f'{DISTRIBUTION}.lock').open('a') as dependency_lock:
     if not version_header.exists() or expected_version not in version_header.read_text().splitlines():
         sys.exit(f'CEF cache does not match Resources/CEF.lock.json. Recreate the generated directory {CEF}.')
 
-    framework_binary = CEF / 'Release/Chromium Embedded Framework.framework/Chromium Embedded Framework'
+    framework_binary = CEF / 'Release' / FRAMEWORK
     run('xcrun', 'lipo', framework_binary, '-verify_arch', 'arm64')
+    verify_framework(framework_binary, LOCK)
     build_info = subprocess.check_output(['xcrun', 'vtool', '-arch', 'arm64', '-show-build', str(framework_binary)], text=True)
     minimum = re.search(r'(?m)^\s*minos\s+(\d+\.\d+(?:\.\d+)?)\s*$', build_info)
     if not minimum or tuple(map(int, minimum[1].split('.'))) > (14, 0, 0):
@@ -597,9 +619,11 @@ elif embedded_profile.exists():
     embedded_profile.unlink()
 run('codesign', '--force', '--sign', signer, '--options', 'runtime', *timestamp, '--entitlements', app_entitlements, app)
 run('codesign', '--verify', '--deep', '--strict', app)
+verify_framework(contents / 'Frameworks' / FRAMEWORK, LOCK)
 if options.sign_like is None or requested_identity():
     save_identity(BUILD, signing_identity)
 if options.notarize:
+    run(sys.executable, ROOT / 'scripts/verify-media.py', app)
     if options.zip or updater_plist:
         notarized_zip(app, options.notarize)
     if not options.zip:

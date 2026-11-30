@@ -31,7 +31,6 @@ struct SettingsSearchEntry: Identifiable {
         .init(category: "通用", title: "浏览器资料", terms: "import 导入 迁移 书签 历史"),
         .init(category: "通用", title: "iCloud 书签同步", terms: "cloud sync bookmarks apple account 云同步 收藏夹"),
         .init(category: "通用", title: "设置备份", terms: "settings backup import export restore preferences json 导出设置 导入设置 恢复 迁移"),
-        .init(category: "通用", title: "诊断日志", terms: "diagnostics logs error warning debug export JSONL 报错 排查"),
         .init(category: "隐私与安全", title: "网站密码", terms: "password keychain login csv 钥匙串 导入 登录"),
         .init(category: "外观", title: "外观模式", terms: "appearance mode light dark system 浅色 深色 夜间"),
         .init(category: "外观", title: "侧栏主题", terms: "theme color grain opacity 颜色 颗粒 透明度"),

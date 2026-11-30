@@ -172,7 +172,7 @@ extension BrowserStore {
             }
         }
     }
-    func openShortcut(_ shortcut: BrowserShortcut, in window: BrowserWindowState) {
+    func openShortcut(_ shortcut: BrowserShortcut, in window: BrowserWindowState, reset: Bool = false) {
         guard !window.closing, let index = shortcuts.firstIndex(where: { $0.id == shortcut.id && $0.favoriteRow != true }) else { return }
         dismissAddress(in: window, refocusPage: false)
         let current = shortcuts[index]
@@ -184,12 +184,12 @@ extension BrowserStore {
             tab = created
         }
         shortcuts[index].openedTabID = tab.id
-        openResidentTab(tab.id)
+        openResidentTab(tab.id, reset: reset)
     }
-    func openResidentTab(_ id: UUID) {
+    func openResidentTab(_ id: UUID, reset: Bool = false) {
         guard tabs[id]?.residentAddress != nil, let window = owner(of: id), !window.closing else { return }
-        if window.active == id, preferences.values.browsing.enabled(.resetPinnedOnOpen) { resetPinned(id) }
-        selectTab(id)
+        if reset || preferences.values.browsing.enabled(.resetPinnedOnOpen) { resetPinned(id) }
+        selectTab(id, resetResidentOnOpen: false)
     }
     func replacePinnedAddress(_ id: UUID) {
         guard let tab = tabs[id], let previous = tab.residentAddress,

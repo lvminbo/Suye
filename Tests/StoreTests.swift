@@ -254,6 +254,10 @@ enum StoreTests {
         residentStore.selectTab(otherID)
         residentStore.dropResident(.tab(residentTabID), in: residentWindow.id, before: defaults[0])
         precondition(residentWindow.active == otherID, "Reordering an existing resident item must not switch away from the page being read")
+        residentTab.navigate("https://resident.example/detail")
+        residentStore.openResidentTab(residentTabID, reset: true)
+        precondition(residentWindow.active == residentTabID && residentTab.url == residentTab.pinnedURL)
+        precondition(residentWindow.groups == residentLayout && residentStore.tabs[residentTabID] === residentTab)
         let stableResidentOrder = residentStore.residentOrder
         precondition(!residentStore.dropResident(.tab(residentTabID), in: residentWindow.id, before: .tab(residentTabID)))
         precondition(!residentStore.dropResident(.tab(residentTabID), in: residentWindow.id, before: .shortcut(UUID())))
@@ -306,6 +310,9 @@ enum StoreTests {
         shortcutStore.openShortcut(shortcut, in: shortcutWindow)
         precondition(shortcutStore.tabs.count == 1 && shortcutStore.tabs[shortcutID] === shortcutPage && shortcutPage.url == shortcutSubpage,
                      "Selecting a shortcut reuses the existing tab and keeps the current subpage")
+        shortcutStore.openShortcut(shortcut, in: shortcutWindow, reset: true)
+        precondition(shortcutWindow.ids == [shortcutID] && shortcutStore.tabs[shortcutID] === shortcutPage && shortcutPage.url == shortcut.url)
+        shortcutPage.navigate(shortcutSubpage)
         precondition(!shortcutStore.openResidentLink("https://wikipedia.org/wiki/example", from: shortcutID, newContext: false),
                      "Same-site links, including the www alias, stay in the existing page")
         let externalLink = "https://elsewhere.example/page"

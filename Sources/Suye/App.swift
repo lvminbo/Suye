@@ -498,8 +498,6 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             .separator(),
             ActionMenuItem(tr("欢迎使用 Suye…")) { [weak self] in self?.openOnboarding() },
             ActionMenuItem(tr("设置…"), key: ",") { [weak self] in self?.openSettings() }, .separator(),
-            ActionMenuItem(tr("导出诊断日志…"), handler: DiagnosticLogExport.show),
-            .separator(),
             NSMenuItem(title: tr("隐藏 Suye"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"),
             ActionMenuItem(tr("退出 Suye"), key: "q") { NSApp.terminate(nil) }
         ])

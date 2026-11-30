@@ -1342,7 +1342,9 @@ struct WebsitePreferences: Codable, Equatable {
         let source = languages.isEmpty ? Locale.preferredLanguages : languages
         var seen = Set<String>()
         var result: [String] = []
-        for code in source {
+        for language in source {
+            // Feishu Minutes falls back to English when macOS sends zh-Hans-CN.
+            let code = language.caseInsensitiveCompare("zh-Hans-CN") == .orderedSame ? "zh-CN" : language
             guard code.range(of: #"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}\z"#, options: .regularExpression) != nil,
                   seen.insert(code.lowercased()).inserted else { continue }
             let candidate = result + [code]

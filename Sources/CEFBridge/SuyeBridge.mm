@@ -304,6 +304,10 @@ class EngineApp final : public CefApp, public CefBrowserProcessHandler {
 }
 @end
 
+@interface PBPrivateSession ()
+- (CefRefPtr<CefRequestContext>)requestContext;
+@end
+
 #include "WebsitePermissions.h"
 
 class Completion final : public CefCompletionCallback {
@@ -1251,10 +1255,6 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
   if(!data) return {};
   return std::string(script)+"("+std::string(static_cast<const char *>(data.bytes),data.length)+")";
 }
-@interface PBPrivateSession ()
-- (CefRefPtr<CefRequestContext>)requestContext;
-@end
-
 @implementation PBPrivateSession {
   CefRefPtr<CefRequestContext> _context;
 }
@@ -1265,6 +1265,13 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
     if(ready) {
       CefRequestContextSettings settings;
       _context=CefRequestContext::CreateContext(settings,nullptr);
+      if(_context) {
+        if(!privateWebsiteSessions) privateWebsiteSessions=[NSHashTable weakObjectsHashTable];
+        [privateWebsiteSessions addObject:self];
+        NSString *languages=PrivateWebsiteLanguages(websitePolicies[@"languages"]);
+        if(languages.length && !SetWebsiteLanguages(_context,languages))
+          Diagnostics(@"warning",@"website.language_preferences_failed");
+      }
     }
   }
   return self;

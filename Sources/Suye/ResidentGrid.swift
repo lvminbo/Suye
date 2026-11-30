@@ -117,6 +117,7 @@ private struct ResidentShortcutTile: View {
             .overlay {
                 NativeTabDrag(id: shortcut.id, title: label, store: store, isShortcut: true, allowsHoverPreview: true, hoverPreviewActive: hovered, preview: visual,
                               middleClick: { if store.preferences.values.browsing.enabled(.middleClickClose) { store.close(tab.id) } },
+                              doubleClick: { store.openShortcut(shortcut, in: window, reset: true) },
                               menuProvider: menu, hoverChanged: { hovered = $0 }, pressChanged: { pressed = $0 },
                               onSelect: { store.openShortcut(shortcut, in: window) }).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -150,7 +151,14 @@ private struct ResidentTabTile: View {
                 if !tab.suspended { ResidentOpenIndicator(pageColor: store.preferences.values.browsing.enabled(.tabPageColor) ? tab.contentColorHex : nil).padding(.bottom, 4) }
             })
         return visual.opacity(store.draggingID == tab.id ? 0 : 1)
-            .overlay { NativeTabDrag(id: tab.id, title: tab.displayTitle, store: store, opensResidentCopy: true, allowsHoverPreview: true, hoverPreviewActive: hovered, preview: visual, middleClick: { store.closeFromInteraction(tab.id, middle: true) }, menuProvider: menu, hoverChanged: { hovered = $0 }, pressChanged: { pressed = $0 }, onSelect: { store.openResidentTab(tab.id) }).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            .overlay {
+                NativeTabDrag(id: tab.id, title: tab.displayTitle, store: store, opensResidentCopy: true,
+                              allowsHoverPreview: true, hoverPreviewActive: hovered, preview: visual,
+                              middleClick: { store.closeFromInteraction(tab.id, middle: true) },
+                              doubleClick: { store.openResidentTab(tab.id, reset: true) },
+                              menuProvider: menu, hoverChanged: { hovered = $0 }, pressChanged: { pressed = $0 },
+                              onSelect: { store.openResidentTab(tab.id) }).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             .background { if store.draggingID == tab.id { DragPlaceholder(radius: 8) } }
             .background { TabDropAnchor(kind: .resident(.tab(tab.id)), windowID: window.id) }
             .onHover { hovered = $0 }

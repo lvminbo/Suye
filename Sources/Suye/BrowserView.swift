@@ -340,43 +340,36 @@ struct BrowserView: View {
                         .font(.system(size: 12))
                 }.menuStyle(.borderlessButton).fixedSize()
             }
-            HStack(spacing: 6) {
-                Rectangle().fill(.primary.opacity(0.08)).frame(height: 1)
-                if ordinaryCount > 1 {
-                    Button { store.deduplicateTabs(in: window) } label: {
-                        Text(tr("去重")).font(.system(size: 11, weight: .medium)).foregroundStyle(palette.text.secondary.color)
-                            .padding(.horizontal, 5).frame(height: 22).contentShape(Rectangle())
-                    }.buttonStyle(ChromeIconButtonStyle())
-                        .opacity(window.sidebarHovered ? 1 : 0).allowsHitTesting(window.sidebarHovered)
-                        .disabled(!store.commandAvailable(.deduplicateTabs, in: window))
-                        .help(tr("关闭当前窗口网址完全相同的普通标签，保留当前页或最近使用的一份；跳过常驻、收藏和分屏"))
-                        .accessibilityLabel(tr("去重标签页"))
-                }
-                if ordinaryCount > 0 {
-                    Button { store.clearOrdinaryTabs(in: window) } label: {
-                        Text(tr("清理")).font(.system(size: 11)).foregroundStyle(palette.text.secondary.color.opacity(0.82))
-                            .padding(.horizontal, 5).frame(height: 22).contentShape(Rectangle())
-                    }.buttonStyle(ChromeIconButtonStyle())
-                        .opacity(window.sidebarHovered ? 1 : 0).allowsHitTesting(window.sidebarHovered)
-                        .disabled(store.pendingTabClears[window.id] != nil || store.draggingID != nil || store.draggingShortcutID != nil)
-                        .help(tr("关闭当前窗口的普通标签，可整批恢复"))
-                        .accessibilityLabel(tr("清理普通标签"))
-                }
-            }.frame(height: ordinaryCount > 0 ? 22 : 4).padding(.horizontal, 2)
+            Rectangle().fill(.primary.opacity(0.08)).frame(height: 1).frame(height: 6)
+                .padding(.horizontal, 2)
                 .background { TabDropAnchor(kind: .favoriteDivider, windowID: window.id) }
             let enteringNewTab = window.showCommand && !window.commandEditsCurrent
-            Button { store.openAddress(in: window, newTab: true) } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "plus").font(.system(size: 14))
-                    Text(tr("新标签页"))
-                    Spacer()
-                }.font(.system(size: 13))
-                    .foregroundStyle(enteringNewTab ? palette.selectionText.primary.color : palette.text.secondary.color)
-                    .padding(.horizontal, 10).frame(height: 34)
-                    .background(enteringNewTab ? palette.selection.color : .clear, in: RoundedRectangle(cornerRadius: 8))
-                    .contentShape(Rectangle())
-            }.buttonStyle(ChromeIconButtonStyle())
-                .accessibilityHint((preferences.values.browsing.shortcuts?["新标签页"] ?? BrowserShortcutKey(key: "t", modifiers: 1)).label)
+            HStack(spacing: 2) {
+                Button { store.openAddress(in: window, newTab: true) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "plus").font(.system(size: 14))
+                        Text(tr("新标签页")).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }.font(.system(size: 13))
+                        .foregroundStyle(enteringNewTab ? palette.selectionText.primary.color : palette.text.secondary.color)
+                        .padding(.horizontal, 10).frame(height: 34)
+                        .background(enteringNewTab ? palette.selection.color : .clear, in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                }.buttonStyle(ChromeIconButtonStyle())
+                    .accessibilityHint((preferences.values.browsing.shortcuts?["新标签页"] ?? BrowserShortcutKey(key: "t", modifiers: 1)).label)
+                if ordinaryCount > 1 {
+                    iconButton("square.on.square", "去重标签页", width: 24) { store.deduplicateTabs(in: window) }
+                        .disabled(!store.commandAvailable(.deduplicateTabs, in: window))
+                        .help(tr("关闭当前窗口网址完全相同的普通标签，保留当前页或最近使用的一份；跳过常驻、收藏和分屏"))
+                        .modifier(SidebarHoverAction(visible: window.sidebarHovered))
+                }
+                if ordinaryCount > 0 {
+                    iconButton("trash", "清理普通标签", width: 24) { store.clearOrdinaryTabs(in: window) }
+                        .disabled(!store.commandAvailable(.clearTabs, in: window) || store.draggingID != nil || store.draggingShortcutID != nil)
+                        .help(tr("关闭当前窗口的普通标签，可整批恢复"))
+                        .modifier(SidebarHoverAction(visible: window.sidebarHovered))
+                }
+            }.foregroundStyle(palette.text.secondary.color)
             GeometryReader { geometry in
                 ScrollView {
                     VStack(spacing: 0) {
@@ -571,6 +564,13 @@ private func newTabBackground(store: BrowserStore, window: BrowserWindowState) -
 }
 func iconButton(_ symbol: String, _ label: String, size: CGFloat = 12, width: CGFloat = 22, height: CGFloat = 24, weight: Font.Weight = .regular, action: @escaping () -> Void) -> some View {
     Button(action: action) { Image(systemName: symbol).font(.system(size: size, weight: weight)).frame(width: width, height: height).contentShape(Rectangle()) }.buttonStyle(ChromeIconButtonStyle()).help(tr(label)).accessibilityLabel(tr(label))
+}
+
+private struct SidebarHoverAction: ViewModifier {
+    let visible: Bool
+    func body(content: Content) -> some View {
+        content.opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
+    }
 }
 
 private struct BrowserEmptyState: View {

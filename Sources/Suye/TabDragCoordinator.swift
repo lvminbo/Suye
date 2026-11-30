@@ -222,7 +222,7 @@ final class TabDragCoordinator {
               let state = store.windows.first(where: { $0.id == windowID && !$0.closing && !$0.isQuickLink && $0.snippetsPresentation == nil }) else { return Proposal(window: window) }
         let candidates = frozenRegions.filter { $0.windowID == windowID && $0.window === window }
         let favoriteList = candidates.first(where: { $0.kind == .favoriteArea })?.screenRect
-        let favoriteDivider = candidates.first(where: { $0.kind == .favoriteDivider })?.screenRect
+        let favoriteDivider = candidates.first(where: { $0.kind == .favoriteDivider })?.screenRect?.insetBy(dx: 0, dy: -4)
         if !opensResidentCopy, let frame = favoriteList ?? favoriteDivider, (favoriteDivider.map { frame.union($0) } ?? frame).contains(point) {
             if candidates.contains(where: { region in
                 guard case .liveFolderContent = region.kind else { return false }
