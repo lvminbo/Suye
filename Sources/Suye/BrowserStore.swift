@@ -40,8 +40,6 @@ final class Preferences: ObservableObject {
     @Published var globalShortcutError: String?
     private static let externalAppPermissionsFile = LocalFiles.directory.appendingPathComponent("ExternalAppPermissions.json")
     @Published private(set) var externalAppPermissions: [ExternalAppPermission]
-    private var websiteObserver: NSObjectProtocol?
-    deinit { if let websiteObserver { NotificationCenter.default.removeObserver(websiteObserver) } }
     func applyWebsitePreferences() {
         guard PBEngine.ready(), let data = try? JSONEncoder().encode(values.websites), var payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         payload["languages"] = values.websites.resolvedLanguages
@@ -95,10 +93,6 @@ final class Preferences: ObservableObject {
         }
         currentValues = loaded
         L.language = loaded.language
-        websiteObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name("SuyeSitePermissionChanged"), object: nil, queue: .main) { [weak self] notification in
-            guard let self, let origin = notification.userInfo?["origin"] as? String, let kind = notification.userInfo?["kind"] as? String, let permission = WebsitePermission(rawValue: kind), let policy = notification.userInfo?["policy"] as? String else { return }
-            self.values.websites.setPolicy(policy, kind: permission, origin: origin)
-        }
     }
     var selectedAppIcon: BrowserAppIcon {
         get { values.selectedAppIcon }
@@ -134,6 +128,41 @@ struct ReaderArticle {
 }
 
 final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDelegate {
+    private func permissionWindow(for page: PBWebView, request: PBSitePermissionRequest) -> BrowserWindowState? {
+        guard web === page, WebsiteOrigin.parse(url) == request.origin, let store,
+              let window = store.previewWindow(for: id) ?? store.owner(of: id),
+              window.canShowSitePermission(for: id) else { return nil }
+        return window
+    }
+
+    func page(_ page: PBWebView, presentSitePermission request: PBSitePermissionRequest) -> Bool {
+        guard let store, let window = permissionWindow(for: page, request: request), window.websitePermission == nil,
+              window.presentWebsitePermission?(request, page, store.focusedTab(in: window) === self) == true else { return false }
+        window.websitePermission = (id, request)
+        return true
+    }
+
+    func page(_ page: PBWebView, dismissSitePermission request: PBSitePermissionRequest) {
+        let window = store?.windows.first { $0.websitePermission?.request === request }
+        window?.dismissWebsitePermission?(request)
+        window?.websitePermission = nil
+    }
+
+    func page(_ page: PBWebView, rememberSitePermission request: PBSitePermissionRequest) -> Bool {
+        guard let store, !store.isPrivate, let window = permissionWindow(for: page, request: request) else { return false }
+        let kinds = request.kinds.compactMap(WebsitePermission.init(rawValue:))
+        guard !kinds.isEmpty, kinds.count == request.kinds.count else { return false }
+        var values = store.preferences.values
+        for kind in kinds { values.websites.setPolicy("allow", kind: kind, origin: request.origin) }
+        do {
+            try store.preferences.replaceSettings(with: values)
+            return true
+        } catch {
+            window.showTransientNotice(tr("无法记住此网站的权限"))
+            return false
+        }
+    }
+
     func page(_ page: PBWebView, allowsExternalApplication application: String, scheme: String, origin: String) -> Bool {
         guard let store, !store.isPrivate else { return false }
         return store.preferences.externalAppPermissions.contains(.init(origin: origin, scheme: scheme, application: application))
@@ -509,6 +538,10 @@ final class BrowserWindowState: ObservableObject, Identifiable {
     @Published var favoriteFolderEditor: FavoriteFolderEditorRequest?
     @Published var siteAppearanceTab: BrowserTab?
     @Published var siteElementPick: SiteElementPick?
+    @Published var websitePermission: (tabID: UUID, request: PBSitePermissionRequest)?
+    weak var websitePermissionAddressAnchor: NSView?
+    var presentWebsitePermission: ((PBSitePermissionRequest, PBWebView, Bool) -> Bool)?
+    var dismissWebsitePermission: ((PBSitePermissionRequest) -> Void)?
     @Published var captureTab: BrowserTab?
     @Published var passwordTarget: BrowserPasswordTarget?
     @Published var linkedSplit: PageLayout?
@@ -573,6 +606,11 @@ final class BrowserWindowState: ObservableObject, Identifiable {
     init(id: UUID = UUID(), groups: [PageLayout] = [], active: UUID? = nil) { self.id = id; self.groups = groups; self.active = active; recentIDs = active.map { [$0] } ?? [] }
     var ids: [UUID] { groups.flatMap(\.ids) }
     var currentLayout: PageLayout? { groups.first { $0.ids.contains(active ?? UUID()) } ?? groups.first }
+    func canShowSitePermission(for tabID: UUID) -> Bool {
+        guard !closing else { return false }
+        if let preview { return preview.id == tabID }
+        return currentLayout?.ids.contains(tabID) == true
+    }
     var presentedLayout: PageLayout? {
         guard let layout = currentLayout, let pendingSplit,
               layout.ids.contains(pendingSplit.target), layout.ids.count < 4 else { return currentLayout }

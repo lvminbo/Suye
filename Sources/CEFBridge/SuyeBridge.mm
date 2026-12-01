@@ -557,8 +557,11 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
   }
   bool OnShowPermissionPrompt(CefRefPtr<CefBrowser> browser,uint64_t prompt,const CefString& origin,uint32_t permissions,CefRefPtr<CefPermissionPromptCallback> callback) override {
     NSArray *kinds=PermissionKinds(permissions);
-    RequestSitePermissions(view_,browser,String(origin),kinds,prompt,^(int decision) {
-      callback->Continue(decision==1 ? CEF_PERMISSION_RESULT_ACCEPT : decision==2 ? CEF_PERMISSION_RESULT_DENY : CEF_PERMISSION_RESULT_DISMISS);
+    NSString *address=String(origin);
+    const uint32_t singleRequest=CEF_PERMISSION_TYPE_LOCAL_NETWORK|CEF_PERMISSION_TYPE_LOOPBACK_NETWORK;
+    RequestSitePermissions(view_,browser,address,kinds,prompt,permissions && !(permissions & ~singleRequest),
+        ^(cef_permission_request_result_t result,BOOL once) {
+      RespondToPermissionPrompt(browser,address,kinds,callback,result,once);
     }); return true;
   }
   void OnDismissPermissionPrompt(CefRefPtr<CefBrowser> browser,uint64_t prompt,cef_permission_request_result_t) override { CancelSitePrompts(browser->GetIdentifier(),prompt,false); }
@@ -568,7 +571,10 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     NSMutableArray *kinds=[NSMutableArray array];
     if(permissions&CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE) [kinds addObject:@"microphone"];
     if(permissions&CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE) [kinds addObject:@"camera"];
-    RequestSitePermissions(view_,browser,String(origin),kinds,0,^(int decision) { if(decision==1) callback->Continue(permissions); else callback->Cancel(); });
+    RequestSitePermissions(view_,browser,String(origin),kinds,MediaPermissionPromptID,YES,
+        ^(cef_permission_request_result_t result,BOOL) {
+      if(result==CEF_PERMISSION_RESULT_ACCEPT) callback->Continue(permissions); else callback->Cancel();
+    });
     return true;
   }
   bool previewLink(PBWebView *view, const CefString& address, bool gesture) {
@@ -1322,6 +1328,10 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
   child.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable; child.frame=self.bounds;
 }
 - (BOOL)isLoading { return _browser && _browser->IsLoading(); }
+- (void)viewWillMoveToWindow:(NSWindow *)window {
+  if(_browser && self.window && self.window!=window) CancelSitePrompts(_browser->GetIdentifier());
+  [super viewWillMoveToWindow:window];
+}
 - (void)loadURL:(NSString *)url {if(_browser)_browser->GetMainFrame()->LoadURL(url.UTF8String);}
 - (void)downloadURL:(NSString *)url {if(_browser)_browser->GetHost()->StartDownload(url.UTF8String);}
 - (void)goBack {if(_browser)_browser->GoBack();}

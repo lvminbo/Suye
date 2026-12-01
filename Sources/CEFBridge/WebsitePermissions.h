@@ -1,7 +1,7 @@
 // Private implementation included by SuyeBridge.mm. All calls run on CEF's UI thread.
 static NSDictionary *websitePolicies = @{};
 static NSHashTable<PBPrivateSession *> *privateWebsiteSessions;
-static NSMutableArray *sitePermissionPrompts;
+static NSMutableArray<PBSitePermissionRequest *> *sitePermissionPrompts;
 static NSObject *ContentBlockerLock() {
   static NSObject *lock=[NSObject new];
   return lock;
@@ -142,76 +142,140 @@ static NSArray *PermissionKinds(uint32_t flags) {
   }
   return (flags&~recognized) ? nil : kinds;
 }
-@interface PBSitePermissionPrompt : NSObject
+@interface PBSitePermissionRequest ()
+@property(nonatomic,copy,readwrite) NSString *origin;
+@property(nonatomic,copy,readwrite) NSArray<NSString *> *kinds;
+@property(nonatomic,readwrite) BOOL allowsOnce;
+@property(nonatomic,readwrite) BOOL privateBrowsing;
 @property int browserID;
 @property uint64_t promptID;
 @property BOOL finished;
-@property(strong) NSAlert *alert;
-@property(copy) void (^completion)(int);
-- (void)finish:(int)decision;
+@property(nonatomic,weak) PBWebView *page;
+@property(nonatomic,copy) void (^completion)(PBSitePermissionDecision);
 @end
-@implementation PBSitePermissionPrompt
-- (void)finish:(int)decision {
-  if(self.finished) return; self.finished=YES;
-  void (^block)(int)=self.completion; self.completion=nil;
+@implementation PBSitePermissionRequest
+- (void)resolve:(PBSitePermissionDecision)decision {
+  if(self.finished) return;
+  self.finished=YES;
+  auto completion=self.completion;
+  self.completion=nil;
   [sitePermissionPrompts removeObject:self];
-  if(self.alert.window.sheetParent) [NSApp endSheet:self.alert.window returnCode:NSModalResponseCancel];
-  if(block) block(decision);
+  PBWebView *page=self.page;
+  id<PBWebViewDelegate> delegate=page.pageDelegate;
+  if(page && [delegate respondsToSelector:@selector(page:dismissSitePermission:)])
+    [delegate page:page dismissSitePermission:self];
+  if(completion) completion(decision);
 }
 @end
+
+static constexpr uint64_t MediaPermissionPromptID=UINT64_MAX-1;
+
 static void CancelSitePrompts(int browserID,uint64_t promptID=UINT64_MAX,bool notify=true) {
-  for(PBSitePermissionPrompt *prompt in [sitePermissionPrompts copy]) if(prompt.browserID==browserID && (promptID==UINT64_MAX || prompt.promptID==promptID)) { if(!notify) prompt.completion=nil; [prompt finish:0]; }
+  for(PBSitePermissionRequest *prompt in [sitePermissionPrompts copy]) {
+    if(prompt.browserID!=browserID || (promptID!=UINT64_MAX && prompt.promptID!=promptID)) continue;
+    if(!notify) prompt.completion=nil;
+    [prompt resolve:PBSitePermissionDecisionDismiss];
+  }
 }
-static void RequestSitePermissions(PBWebView *view,CefRefPtr<CefBrowser> browser,NSString *requesting,NSArray *kinds,uint64_t promptID,void (^completion)(int)) {
+
+static NSString *SitePolicy(NSString *origin,NSString *kind,BOOL privateBrowsing) {
+  NSString *rule=privateBrowsing ? nil : websitePolicies[@"rules"][origin][kind];
+  return rule ?: websitePolicies[@"defaults"][kind];
+}
+
+static void RequestSitePermissions(PBWebView *view,CefRefPtr<CefBrowser> browser,NSString *requesting,
+    NSArray<NSString *> *kinds,uint64_t promptID,BOOL allowsOnce,
+    void (^completion)(cef_permission_request_result_t,BOOL)) {
   NSString *origin=SiteOrigin(requesting);
   auto main=browser->GetMainFrame();
   NSString *top=main ? SiteOrigin(String(main->GetURL())) : nil;
   NSURLComponents *parts=origin ? [NSURLComponents componentsWithString:origin] : nil;
   BOOL secure=[parts.scheme isEqual:@"https"] || [@[@"localhost",@"127.0.0.1",@"[::1]",@"::1"] containsObject:parts.host];
-  if(!origin || ![origin isEqual:top] || !secure || !kinds.count) { completion(0); return; }
+  if(!origin || ![origin isEqual:top] || !secure || !kinds.count) {
+    completion(CEF_PERMISSION_RESULT_DISMISS,NO);
+    return;
+  }
   BOOL allAllowed=YES;
   BOOL privateBrowsing=view.isPrivateBrowsing;
   for(NSString *kind in kinds) {
-    NSString *policy=privateBrowsing ? websitePolicies[@"defaults"][kind] : (websitePolicies[@"rules"][origin][kind] ?: websitePolicies[@"defaults"][kind]);
-    if([policy isEqual:@"block"]) { completion(2); return; }
+    NSString *policy=SitePolicy(origin,kind,privateBrowsing);
+    if([policy isEqual:@"block"]) { completion(CEF_PERMISSION_RESULT_DENY,NO); return; }
     if(privateBrowsing || ![policy isEqual:@"allow"]) allAllowed=NO;
   }
-  if(allAllowed) { completion(1); return; }
-  if(!view.window || !view.window.isVisible || view.window.attachedSheet) { completion(0); return; }
-  if(!sitePermissionPrompts) sitePermissionPrompts=[NSMutableArray array];
-  PBSitePermissionPrompt *prompt=[PBSitePermissionPrompt new]; prompt.browserID=browser->GetIdentifier(); prompt.promptID=promptID;
-  NSBundle *bundle=[NSBundle bundleWithPath:[NSBundle.mainBundle pathForResource:view.interfaceLanguage ofType:@"lproj"]];
-  auto text=^(NSString *key){ return [bundle localizedStringForKey:key value:key table:nil]; };
-  NSMutableArray *names=[NSMutableArray array];
-  NSDictionary *titles=@{@"camera":@"摄像头",@"microphone":@"麦克风",@"location":@"位置",@"notifications":@"通知",
-                         @"clipboard":@"读取剪贴板",@"localNetwork":@"访问本地网络",@"loopbackNetwork":@"访问此 Mac 上的服务"};
-  for(NSString *kind in kinds) [names addObject:text(titles[kind])];
-  prompt.alert=[NSAlert new]; prompt.alert.messageText=text(@"允许此网站使用以下功能？");
-  NSString *feature=[names componentsJoinedByString:@"、"];
-  const bool onlyLoopback=kinds.count==1 && [kinds.firstObject isEqual:@"loopbackNetwork"];
-  if(onlyLoopback) {
-    feature=text(@"此网站想连接此 Mac 上运行的应用或服务。可以拒绝，只有需要这种连接的功能会受影响。");
+  if(allAllowed) { completion(CEF_PERMISSION_RESULT_ACCEPT,NO); return; }
+  NSWindow *window=view.window;
+  id<PBWebViewDelegate> delegate=view.pageDelegate;
+  if(!window.isVisible || window.attachedSheet || view.isHiddenOrHasHiddenAncestor ||
+     ![delegate respondsToSelector:@selector(page:presentSitePermission:)]) {
+    completion(CEF_PERMISSION_RESULT_DISMISS,NO);
+    return;
   }
-  NSString *detail=@"记住的选择可在“网站设置”中更改。系统权限仍由 macOS 确认。";
-  if(privateBrowsing) detail=@"此选择不会保存到常规浏览资料。";
-  else if(onlyLoopback) detail=@"记住的选择可在“网站设置”中更改。";
-  prompt.alert.informativeText=[NSString stringWithFormat:@"%@\n\n%@\n\n%@",origin,feature,text(detail)];
-  [prompt.alert addButtonWithTitle:text(@"暂不允许")];
-  [prompt.alert addButtonWithTitle:text(privateBrowsing ? @"仅本次允许" : @"允许并记住")];
-  if(!privateBrowsing) [prompt.alert addButtonWithTitle:text(@"阻止并记住")];
+
+  if(!sitePermissionPrompts) sitePermissionPrompts=[NSMutableArray array];
+  PBSitePermissionRequest *prompt=[PBSitePermissionRequest new];
+  prompt.browserID=browser->GetIdentifier();
+  prompt.promptID=promptID;
+  prompt.page=view;
+  prompt.origin=origin;
+  prompt.kinds=kinds;
+  prompt.allowsOnce=allowsOnce;
+  prompt.privateBrowsing=privateBrowsing;
+  __weak PBSitePermissionRequest *weakPrompt=prompt;
   __weak PBWebView *weakView=view;
-  prompt.completion=^(int decision) {
-    PBWebView *current=weakView; auto frame=browser->IsValid()?browser->GetMainFrame():nullptr;
-    if(!current || !frame || ![origin isEqual:SiteOrigin(String(frame->GetURL()))]) { completion(0); return; }
-    if(!privateBrowsing && (decision==1 || decision==2)) {
-      NSString *policy=decision==1?@"allow":@"block";
-      for(NSString *kind in kinds) {
-        ApplySitePolicy(origin,kind,policy);
-        [[NSNotificationCenter defaultCenter] postNotificationName:@"SuyeSitePermissionChanged" object:nil userInfo:@{@"origin":origin,@"kind":kind,@"policy":policy}];
+  __weak NSWindow *weakWindow=window;
+  prompt.completion=^(PBSitePermissionDecision decision) {
+    PBWebView *current=weakView;
+    NSWindow *owner=weakWindow;
+    auto frame=browser->IsValid() ? browser->GetMainFrame() : nullptr;
+    if(decision==PBSitePermissionDecisionDismiss || !current || !owner.isVisible || owner.attachedSheet ||
+       current.window!=owner || current.isHiddenOrHasHiddenAncestor || !frame ||
+       ![origin isEqual:SiteOrigin(String(frame->GetURL()))]) {
+      completion(CEF_PERMISSION_RESULT_DISMISS,NO);
+      return;
+    }
+    for(NSString *kind in kinds) {
+      if([SitePolicy(origin,kind,privateBrowsing) isEqual:@"block"]) {
+        // Dismiss instead of creating a Chromium exception for a changed rule.
+        completion(CEF_PERMISSION_RESULT_DISMISS,NO);
+        return;
       }
     }
-    completion(decision);
+    BOOL accepted=NO;
+    switch(decision) {
+      case PBSitePermissionDecisionAllowOnce: accepted=allowsOnce; break;
+      case PBSitePermissionDecisionAllowSession: accepted=privateBrowsing && !allowsOnce; break;
+      case PBSitePermissionDecisionAllowAndRemember: {
+        id<PBWebViewDelegate> ownerDelegate=current.pageDelegate;
+        PBSitePermissionRequest *request=weakPrompt;
+        accepted=!privateBrowsing && request &&
+          [ownerDelegate respondsToSelector:@selector(page:rememberSitePermission:)] &&
+          [ownerDelegate page:current rememberSitePermission:request];
+        break;
+      }
+      case PBSitePermissionDecisionDismiss: break;
+    }
+    completion(accepted ? CEF_PERMISSION_RESULT_ACCEPT : CEF_PERMISSION_RESULT_DISMISS,
+               accepted && decision==PBSitePermissionDecisionAllowOnce);
   };
   [sitePermissionPrompts addObject:prompt];
-  [prompt.alert beginSheetModalForWindow:view.window completionHandler:^(NSModalResponse response){ [prompt finish:response==NSAlertSecondButtonReturn?1:response==NSAlertThirdButtonReturn?2:0]; }];
+  if(![delegate page:view presentSitePermission:prompt]) [prompt resolve:PBSitePermissionDecisionDismiss];
+}
+
+static void RespondToPermissionPrompt(CefRefPtr<CefBrowser> browser,NSString *origin,NSArray<NSString *> *kinds,
+    CefRefPtr<CefPermissionPromptCallback> callback,cef_permission_request_result_t result,BOOL once) {
+  if(!once) { callback->Continue(result); return; }
+
+  // The attached CEF prompt accepts synchronously on the UI thread. Chromium hands
+  // the network loader its decision during Continue; remove the allow setting
+  // before the next request while preserving any existing permissions.
+  auto context=browser->GetHost()->GetRequestContext();
+  CefString url=SiteOrigin(origin).UTF8String;
+  std::vector<cef_content_setting_types_t> reset;
+  for(NSString *kind in kinds) {
+    cef_content_setting_types_t type;
+    if(PermissionType(kind,type) && context->GetContentSetting(url,url,type)==CEF_CONTENT_SETTING_VALUE_ASK)
+      reset.push_back(type);
+  }
+  callback->Continue(result);
+  for(auto type : reset) context->SetContentSetting(url,url,type,CEF_CONTENT_SETTING_VALUE_DEFAULT);
 }

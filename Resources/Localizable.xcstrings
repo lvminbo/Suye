@@ -9330,6 +9330,136 @@
         }
       }
     },
+    "允许使用摄像头？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow camera access?"
+          }
+        }
+      }
+    },
+    "允许使用麦克风？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow microphone access?"
+          }
+        }
+      }
+    },
+    "允许使用摄像头和麦克风？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow camera and microphone access?"
+          }
+        }
+      }
+    },
+    "允许获取你的位置？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow access to your location?"
+          }
+        }
+      }
+    },
+    "允许发送通知？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow notifications?"
+          }
+        }
+      }
+    },
+    "允许读取剪贴板？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow clipboard access?"
+          }
+        }
+      }
+    },
+    "允许访问本地网络？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow local network access?"
+          }
+        }
+      }
+    },
+    "允许连接此 Mac 上的服务？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow connections to services on this Mac?"
+          }
+        }
+      }
+    },
+    "此网站想连接同一网络中的设备或服务。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This website wants to connect to devices or services on your local network."
+          }
+        }
+      }
+    },
+    "此网站想连接此 Mac 上运行的应用或服务。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This website wants to connect to apps or services running on this Mac."
+          }
+        }
+      }
+    },
+    "仅允许一次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow once"
+          }
+        }
+      }
+    },
+    "在此无痕会话中允许": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow for this private session"
+          }
+        }
+      }
+    },
+    "无法记住此网站的权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save this website’s permission"
+          }
+        }
+      }
+    },
     "允许此网站使用以下功能？": {
       "localizations": {
         "en": {

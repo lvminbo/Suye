@@ -140,6 +140,10 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             }
             if event.type == .flagsChanged {
                 if !event.modifierFlags.contains(.control) { self.store.finishTabCycle(); self.privateStore?.finishTabCycle() }
+            } else if event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+                      let request = self.browserWindow?.websitePermission?.request {
+                request.resolve(.dismiss)
+                return nil
             } else if event.keyCode == 53, let window = self.browserWindow, window.cycleCandidate != nil {
                 self.activeStore.finishTabCycle(activate: false)
                 return nil
@@ -628,6 +632,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     var didClose: (() -> Void)?
     private var quickLinkObservation: AnyCancellable?
     private var windowDragObservation: AnyCancellable?
+    private let websitePermissions = WebsitePermissionPresentation()
     init(state: BrowserWindowState, store: BrowserStore, preferences: Preferences) {
         self.state = state; self.store = store
         let size = state.isQuickLink ? NSSize(width: 760, height: 560) : NSSize(width: 1160, height: 780)
@@ -652,6 +657,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             } else { window.center() }
         } else { window.center() }
         super.init(window: window); window.delegate = self
+        state.presentWebsitePermission = { [weak self] request, page, focused in
+            guard let self, self.window === page.window else { return false }
+            let useAddress = focused && preferences.values.sidebarVisible && !self.state.sidebarHidden && !self.state.isQuickLink
+            let address = useAddress ? self.state.websitePermissionAddressAnchor : nil
+            return self.websitePermissions.present(request, for: page, addressAnchor: address)
+        }
+        state.dismissWebsitePermission = { [weak self] request in self?.websitePermissions.dismiss(request) }
         windowDragObservation = preferences.$currentValues.map(\.enablesFullWidthWindowDrag)
             .combineLatest(state.$isQuickLink, state.$isFullScreen) { enabled, quickLink, fullScreen in
                 enabled && !quickLink && !fullScreen
@@ -683,6 +695,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) { rememberFrame() }
     func windowDidResignKey(_ notification: Notification) { state.cycleIDs = [] }
     func windowWillClose(_ notification: Notification) {
+        state.websitePermission?.request.resolve(.dismiss)
         didClose?()
         if store.windows.contains(where: { $0 === state }) {
             store.windows.removeAll { $0 === state }

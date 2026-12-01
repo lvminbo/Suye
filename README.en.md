@@ -15,6 +15,7 @@ Apple silicon Mac · macOS 14 or later. Open the DMG and drag Suye into Applicat
 - **Drag to split** · View up to four pages in one window. Name, save, and reopen layouts you use often.
 - **Sidebar tabs** · Pin the pages you use most. Hide the sidebar when you want more room.
 - **Bring your browsing data** · Import bookmarks and history from supported browsers, plus your Arc sidebar.
+- **Site permissions** · Allow camera, microphone, and local connections once, or remember your choice for the site.
 
 If a website breaks, include steps to reproduce and a URL you can share publicly. Open Suye → About Suye to see your version and export diagnostic logs.
 

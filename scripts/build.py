@@ -28,7 +28,7 @@ APP_NAME = 'SUYE'
 APP_DISPLAY_NAME = 'Suye'
 APP_BUNDLE_NAME = f'{APP_DISPLAY_NAME}.app'
 HELPER_NAME = f'{APP_NAME} Helper'
-RELEASE_VERSION = '1.0.1'
+RELEASE_VERSION = '1.0.2'
 VERSION_PATTERN = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 
 parser = argparse.ArgumentParser(description=__doc__)

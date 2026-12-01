@@ -1,6 +1,21 @@
 #import <Cocoa/Cocoa.h>
 NS_ASSUME_NONNULL_BEGIN
 @class PBWebView;
+typedef NS_ENUM(NSInteger, PBSitePermissionDecision) {
+    PBSitePermissionDecisionDismiss,
+    PBSitePermissionDecisionAllowOnce,
+    PBSitePermissionDecisionAllowSession,
+    PBSitePermissionDecisionAllowAndRemember,
+};
+
+@interface PBSitePermissionRequest : NSObject
+@property(nonatomic, copy, readonly) NSString *origin;
+@property(nonatomic, copy, readonly) NSArray<NSString *> *kinds;
+@property(nonatomic, readonly) BOOL allowsOnce;
+@property(nonatomic, readonly) BOOL privateBrowsing;
+- (void)resolve:(PBSitePermissionDecision)decision;
+@end
+
 @protocol PBWebViewDelegate <NSObject>
 - (void)page:(PBWebView *)page titleChanged:(NSString *)title;
 - (void)page:(PBWebView *)page addressChanged:(NSString *)address;
@@ -28,6 +43,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)page:(PBWebView *)page saveSnippet:(NSString *)selection source:(NSString *)url asLink:(BOOL)asLink;
 - (BOOL)page:(PBWebView *)page allowsExternalApplication:(NSString *)application scheme:(NSString *)scheme origin:(NSString *)origin;
 - (void)page:(PBWebView *)page rememberExternalApplication:(NSString *)application scheme:(NSString *)scheme origin:(NSString *)origin;
+- (BOOL)page:(PBWebView *)page presentSitePermission:(PBSitePermissionRequest *)request;
+- (void)page:(PBWebView *)page dismissSitePermission:(PBSitePermissionRequest *)request;
+- (BOOL)page:(PBWebView *)page rememberSitePermission:(PBSitePermissionRequest *)request;
 @end
 @interface PBEngine : NSObject
 + (BOOL)startWithCachePath:(NSString *)path

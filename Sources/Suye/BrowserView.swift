@@ -165,7 +165,14 @@ struct BrowserView: View {
         .onChange(of: window.showDownloads) { _, showing in
             if showing { window.hasUnseenDownloads = false }
         }
-        .onDisappear { window.sidebarRevealTask?.cancel(); store.cancelSiteElementPick(in: window) }
+        .onChange(of: window.websitePermission.map { window.canShowSitePermission(for: $0.tabID) }) { _, visible in
+            if visible == false { window.websitePermission?.request.resolve(.dismiss) }
+        }
+        .onDisappear {
+            window.websitePermission?.request.resolve(.dismiss)
+            window.sidebarRevealTask?.cancel()
+            store.cancelSiteElementPick(in: window)
+        }
         .overlay(alignment: .bottomTrailing) {
             if !sidebarVisible && !window.floatingSidebar,
                window.hasUnseenDownloads || window.showDownloads {
@@ -529,6 +536,11 @@ struct BrowserView: View {
                     .preferredColorScheme(palette.text.scheme)
             }
             .onHover { addressHovered = $0 }
+            .background {
+                if sidebarVisible {
+                    WebsitePermissionAddressAnchor(window: window).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
     }
     private var extensionURL: String { store.focusedTab(in: window).map(\.url).flatMap { $0 == "about:blank" ? nil : $0 } ?? "chrome://extensions/" }
     private var siteAppearanceAction: (() -> Void)? {
