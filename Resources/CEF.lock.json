@@ -3,7 +3,8 @@
   "chromium": "158.0.8127.89",
   "platform": "macosarm64",
   "archive": "cef_binary_158.0.6+g23f1736+chromium-158.0.8127.89_macosarm64_minimal.tar.bz2",
-  "sha1": "63faae7ccd6a497430c06d26b17c4cac20dca387",
-  "source": "https://cef-builds.spotifycdn.com/",
-  "media": null
+  "source": "https://github.com/lvminbo/Suye/releases/download/cef-media-158.0.6/",
+  "media": "h264-aac",
+  "sha256": "ab274dc488866ce81b983bae918fa72f9b7b9e0e6879b200e7825cca9b549fb9",
+  "frameworkUUID": "4C4C4443-5555-3144-A17C-BA5F634F6156"
 }

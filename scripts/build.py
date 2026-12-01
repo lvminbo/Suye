@@ -604,7 +604,12 @@ for suffix in ('', ' (Renderer)', ' (GPU)', ' (Plugin)', ' (Alerts)'):
         helper_entitlements = ('--entitlements', ROOT / 'Resources/entitlements-cef-jit.plist') if suffix in (' (Renderer)', ' (GPU)') else ()
     run('codesign', '--force', '--sign', signer, '--options', 'runtime', *timestamp, *helper_entitlements, helper.parent)
 shutil.copyfile(ROOT / 'LICENSE', contents / 'Resources' / f'{APP_NAME}-LICENSE.txt')
-shutil.copyfile(ROOT / 'Resources/CEF-LICENSE.txt', contents / 'Resources/CEF-LICENSE.txt')
+cef_license = contents / 'Resources/CEF-LICENSE.txt'
+shutil.copyfile(ROOT / 'Resources/CEF-LICENSE.txt', cef_license)
+media_notices = CEF / 'MEDIA-NOTICES.txt'
+if is_media_build(LOCK) and media_notices.is_file():
+    with cef_license.open('a', encoding='utf-8') as license_file:
+        license_file.write('\n\n' + media_notices.read_text(encoding='utf-8'))
 shutil.copyfile(CEF / 'CREDITS.html', contents / 'Resources/Chromium-Credits.html')
 clean_signing_metadata(app)
 app_entitlements = ROOT / 'Resources/entitlements-app.plist' if developer_id else legacy_entitlements
