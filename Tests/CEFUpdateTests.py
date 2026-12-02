@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 import json
 import runpy
@@ -61,15 +63,24 @@ class CefUpdateTests(unittest.TestCase):
     def test_rejects_downgrades(self):
         self.assertIsNone(SELECT(index(release('10.0.1000.0', cef='10.0.1')), CURRENT))
 
-    def test_release_check_blocks_stale_cef_and_chrome(self):
-        verify = UPDATE['verify_release_version']
-        current = {**CURRENT, 'chromium': '158.0.8127.89'}
-        verify(current, None, '158.0.8127.89')
-        verify(current, None, '158.0.8127.9')
-        with self.assertRaisesRegex(ValueError, 'Chrome Stable 158.0.8127.90 is ahead'):
-            verify(current, None, '158.0.8127.90')
-        with self.assertRaisesRegex(ValueError, 'Stable CEF 158.0.8127.90 is available'):
-            verify(current, {'chromium': '158.0.8127.90'}, '158.0.8127.89')
+    def test_release_check_uses_published_stable_cef(self):
+        main = UPDATE['main']
+        pinned = release(CURRENT['chromium'])
+        pinned['cef_version'] = CURRENT['version']
+        pinned['files'][0]['name'] = CURRENT['archive']
+        newer = release('999.0.10000.1', cef='999.0.1')
+        beta = {**newer, 'channel': 'beta'}
+
+        for available, code, message in (
+            (beta, 0, 'No newer stable CEF package for macosarm64.'),
+            (newer, 1, 'Stable CEF 999.0.10000.1 is available'),
+        ):
+            with self.subTest(channel=available['channel']), patch.object(sys, 'argv', ['update-cef.py', '--release-check']), \
+                    patch.dict(main.__globals__, {'read_index': lambda _: index(pinned, available)}), \
+                    patch.object(UPDATE['urllib'].request, 'urlopen', side_effect=AssertionError('Unexpected version lookup')), \
+                    redirect_stdout(StringIO()) as stdout, redirect_stderr(StringIO()) as stderr:
+                self.assertEqual(main(), code)
+                self.assertIn(message, stdout.getvalue() + stderr.getvalue())
 
     def test_rejects_missing_stable_or_invalid_archive_metadata(self):
         with self.assertRaisesRegex(ValueError, 'no stable'):

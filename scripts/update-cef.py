@@ -14,13 +14,13 @@ import tarfile
 import tempfile
 import urllib.request
 
-from cef_dependency import (CHROMIUM_VERSION, FRAMEWORK, MEDIA, PLATFORM, SOURCE,
+from cef_dependency import (FRAMEWORK, MEDIA, PLATFORM, SOURCE,
                             archive_checksum, framework_uuid, is_media_build, parse_version, validate_lock)
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = Path('Resources/CEF.lock.json')
-CHROME_STABLE = ('https://versionhistory.googleapis.com/v1/chrome/platforms/mac_arm64/channels/'
-                 'stable/versions/all/releases?filter=fraction%3D1%2Cendtime%3Dnone&orderBy=version%20desc&pageSize=1')
+
+
 def stable_candidate(index, current, *, require_current=False):
     validate_lock(current)
     _, pinned = parse_version(current['version'], current['chromium'])
@@ -60,26 +60,6 @@ def read_index(path):
         return json.loads(path.read_bytes())
     with urllib.request.urlopen(SOURCE + 'index.json', timeout=30) as response:
         return json.load(response)
-
-
-def chrome_stable_version():
-    with urllib.request.urlopen(CHROME_STABLE, timeout=30) as response:
-        releases = json.load(response)['releases']
-    if len(releases) != 1:
-        raise ValueError('Google VersionHistory did not identify the current Chrome Stable rollout.')
-    release = releases[0]
-    version = release['version']
-    if (release['fraction'] != 1 or release['serving'].get('endTime')
-            or not re.fullmatch(CHROMIUM_VERSION, version)):
-        raise ValueError('Invalid Chrome Stable release metadata from Google VersionHistory.')
-    return version
-
-
-def verify_release_version(current, candidate, chrome):
-    if candidate is not None:
-        raise ValueError(f"Stable CEF {candidate['chromium']} is available. Verify and lock its H.264/AAC build before releasing.")
-    if tuple(map(int, current['chromium'].split('.'))) < tuple(map(int, chrome.split('.'))):
-        raise ValueError(f"Chrome Stable {chrome} is ahead of the latest verified macosarm64 CEF ({current['chromium']}).")
 
 
 def media_lock(archive, source):
@@ -153,7 +133,7 @@ def main():
     mode.add_argument('--write-candidate', type=Path, metavar='FILE',
                       help='Write an untested candidate to FILE for CI validation')
     mode.add_argument('--release-check', action='store_true',
-                      help='Require current production Chrome and stable CEF patch levels')
+                      help='Require a verified media build for the latest published stable macosarm64 CEF')
     parser.add_argument('--source', help='HTTPS archive directory. Omit for local verification only.')
     parser.add_argument('--output', type=Path, help='New file for the candidate media lock')
     options = parser.parse_args()
@@ -181,13 +161,11 @@ def main():
         if options.release_check and not is_media_build(current):
             raise ValueError('Releases require a verified H.264/AAC CEF build. Apply a media lock before releasing.')
         candidate = stable_candidate(read_index(options.index), current, require_current=options.release_check)
-        if options.release_check:
-            chrome = chrome_stable_version()
-            print(f'Chrome Stable for Apple Silicon at full rollout: {chrome}', flush=True)
-            verify_release_version(current, candidate, chrome)
         if candidate is None:
             print('No newer stable CEF package for macosarm64.')
             return 0
+        if options.release_check:
+            raise ValueError(f"Stable CEF {candidate['chromium']} is available. Verify and lock its H.264/AAC build before releasing.")
         print(f"Candidate Chromium {candidate['chromium']} (CEF {candidate['version']})", flush=True)
         if is_media_build(current):
             message = 'Build and verify the H.264/AAC package for this version, then use --apply-media-lock.'
