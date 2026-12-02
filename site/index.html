@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111116">
+  <meta name="description" content="Suye 是 Apple 芯片 Mac 上的 Chromium 原生浏览器。导入 Arc 侧栏，拖动标签就能分屏，最多同窗四页。">
+  <meta property="og:title" content="Suye 浏览器 · 把空间留给网页">
+  <meta property="og:description" content="导入 Arc 侧栏，拖动标签就能分屏。适用于运行 macOS 14 或更高版本的 Apple 芯片 Mac。">
+  <meta property="og:image" content="https://lvminbo.github.io/Suye/assets/suye-demo.webp">
+  <title>Suye 浏览器 · 把空间留给网页</title>
+  <link rel="canonical" href="https://lvminbo.github.io/Suye/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://lvminbo.github.io/Suye/">
+  <link rel="alternate" hreflang="en" href="https://lvminbo.github.io/Suye/en/">
+  <link rel="icon" href="assets/suye.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="header">
+    <div class="shell header-inner">
+      <a class="brand" href="./" aria-label="SUYE 首页">
+        <img src="assets/suye.png" width="36" height="36" alt="">
+        <span>SUYE</span>
+      </a>
+      <nav class="section-nav" aria-label="站内导航">
+        <a href="#switch">从 Arc 迁移</a>
+        <a href="#features">功能</a>
+        <a href="#updates">版本更新</a>
+      </nav>
+      <a class="language" href="en/" lang="en" hreflang="en">English</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero shell" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="platform">macOS 原生浏览器</p>
+        <h1 id="hero-title">把空间<span>留给网页。</span></h1>
+        <p class="intro">平时专注看一页，需要对照时，把标签拖进网页区域。一个窗口，最多并排看四页。</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="https://github.com/lvminbo/Suye/releases/latest">下载 Suye</a>
+          <a class="text-link" href="#switch">从 Arc 换过来</a>
+        </div>
+        <p class="requirements">Apple 芯片 Mac · macOS 14 或更新版本</p>
+      </div>
+
+      <figure class="demo" aria-labelledby="demo-caption">
+        <video controls playsinline preload="none" width="1000" height="622" poster="assets/suye-demo.webp" aria-label="Suye 实录，演示把标签拖入分屏并收起侧栏">
+          <source src="assets/suye-demo.mp4" type="video/mp4">
+        </video>
+        <figcaption id="demo-caption"><span>Suye 实录</span> 从侧栏拖入标签，在同一个窗口对照浏览。</figcaption>
+      </figure>
+    </section>
+
+    <section class="shell section migration" id="switch" aria-labelledby="switch-title">
+      <div class="section-intro">
+        <h2 id="switch-title">从 Arc 过来，<br>常用网页也一起带过来。</h2>
+        <p>在首次使用引导中选 Arc，或打开「设置 → 通用 → 浏览器资料」。先预览，再确认要带过来的内容。也支持使用 Arc 导出文件恢复侧栏。</p>
+      </div>
+
+      <table class="migration-table">
+        <caption class="visually-hidden">Arc 资料导入 Suye 后的位置</caption>
+        <thead><tr><th scope="col">Arc 中的资料</th><th scope="col">导入 Suye 后</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Favorites</th><td>侧栏顶部的常用网站方块</td></tr>
+          <tr><th scope="row">固定标签</th><td>保留原有目录层级</td></tr>
+          <tr><th scope="row">普通标签</th><td>按需勾选，接着浏览</td></tr>
+          <tr><th scope="row">书签与访问历史</th><td>导入可读取的项目，用 ⌘T 搜索</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="shell section features" id="features" aria-labelledby="features-title">
+      <div class="section-intro">
+        <h2 id="features-title">熟悉的操作，<br>留在手边。</h2>
+        <p>Suye 用 Chromium 渲染网页，浏览器界面采用 macOS 原生控件。</p>
+      </div>
+
+      <div class="feature-grid">
+        <article><h3>侧栏</h3><p>把常用网页留在顶部。单击常驻方块接着浏览，双击回到固定网址。需要更多空间时，可以收起整个侧栏。</p></article>
+        <article><h3>命令栏与 Peek</h3><p>按 <kbd>⌘T</kbd> 打开网址，或查找标签、书签和历史。遇到链接可以先预览，再决定要不要打开。</p></article>
+        <article><h3>保存分屏</h3><p>给常用分屏命名，下次重新打开时，恢复页面顺序和分隔比例。</p></article>
+      </div>
+    </section>
+
+    <section class="shell section updates" id="updates" aria-labelledby="updates-title">
+      <div class="section-intro">
+        <h2 id="updates-title">版本更新</h2>
+        <p>已安装正式版的用户，可在「Suye → 检查更新…」升级。</p>
+        <a class="text-link" href="https://github.com/lvminbo/Suye/releases">查看所有版本</a>
+      </div>
+
+      <ul class="release-list">
+        <li><a href="https://github.com/lvminbo/Suye/releases/tag/v1.0.2">1.0.2</a><div><h3>网站权限由你决定</h3><p>原生浮层会显示发起请求的网站。摄像头、麦克风及本地连接可以仅允许一次，或为该网站记住选择。</p></div></li>
+        <li><a href="https://github.com/lvminbo/Suye/releases/tag/v1.0.1">1.0.1</a><div><h3>媒体播放与常驻方块</h3><p>修复飞书妙记录制播放，使用 macOS 系统解码 H.264 视频和 AAC 音频。常驻方块支持双击回到固定网址。</p></div></li>
+        <li><a href="https://github.com/lvminbo/Suye/releases/tag/v1.0.0">1.0.0</a><div><h3>保存常用分屏，阅读更专注</h3><p>分屏支持命名和恢复，并加入阅读模式、稍后阅读、RSS／Atom 订阅与视频画中画。</p></div></li>
+      </ul>
+    </section>
+
+    <section class="shell install" aria-labelledby="install-title">
+      <div>
+        <h2 id="install-title">在 Mac 上打开 Suye</h2>
+        <p>下载并打开 DMG，将 Suye 拖入「应用程序」。</p>
+      </div>
+      <a class="button button-primary" href="https://github.com/lvminbo/Suye/releases/latest">下载 Suye</a>
+    </section>
+  </main>
+
+  <footer class="shell footer">
+    <a class="brand" href="./" aria-label="SUYE 首页"><img src="assets/suye.png" width="28" height="28" alt=""><span>SUYE</span></a>
+    <nav aria-label="项目链接">
+      <a href="https://github.com/lvminbo/Suye">GitHub</a>
+      <a href="https://github.com/lvminbo/Suye/issues/new">问题反馈</a>
+      <a href="https://github.com/lvminbo/Suye/blob/main/LICENSE">MPL 2.0</a>
+    </nav>
+  </footer>
+</body>
+</html>
