@@ -172,7 +172,7 @@ extension BrowserStore {
             }
         }
     }
-    func openShortcut(_ shortcut: BrowserShortcut, in window: BrowserWindowState, reset: Bool = false) {
+    func openShortcut(_ shortcut: BrowserShortcut, in window: BrowserWindowState) {
         guard !window.closing, let index = shortcuts.firstIndex(where: { $0.id == shortcut.id && $0.favoriteRow != true }) else { return }
         dismissAddress(in: window, refocusPage: false)
         let current = shortcuts[index]
@@ -184,11 +184,11 @@ extension BrowserStore {
             tab = created
         }
         shortcuts[index].openedTabID = tab.id
-        openResidentTab(tab.id, reset: reset)
+        openResidentTab(tab.id)
     }
-    func openResidentTab(_ id: UUID, reset: Bool = false) {
+    func openResidentTab(_ id: UUID) {
         guard tabs[id]?.residentAddress != nil, let window = owner(of: id), !window.closing else { return }
-        if reset || preferences.values.browsing.enabled(.resetPinnedOnOpen) { resetPinned(id) }
+        resetPinned(id)
         selectTab(id, resetResidentOnOpen: false)
     }
     func replacePinnedAddress(_ id: UUID) {
@@ -209,14 +209,16 @@ extension BrowserStore {
         if let window = previewWindow(for: id), !newContext, !window.closing, let target = URL(string: url) {
             return routePreviewLink(target, in: window)
         }
-        guard let tab = tabs[id], let address = tab.residentAddress,
+        guard let tab = tabs[id], tab.residentAddress != nil,
               let window = owner(of: id), !window.closing else { return false }
         let target = url.isEmpty && newContext ? "about:blank" : url
+        guard AddressCopyText.isWebLink(target) || (newContext && target == "about:blank") else { return false }
         if !newContext {
-            // A legitimate redirect on entry load can establish a different current host.
-            let source = SiteSuggestions.site(for: tab.url) ?? SiteSuggestions.site(for: address)
-            guard let destination = SiteSuggestions.site(for: target), destination != source else { return false }
-            if preferences.values.peek, preferences.values.browsing.enabled(.previewPinnedLinks) {
+            if target != tab.url, (target.contains("#") || tab.url.contains("#")),
+               BrowserTab.sameResidentAddress(PageTranslationLanguage.addressWithoutFragment(target),
+                                              PageTranslationLanguage.addressWithoutFragment(tab.url)) { return false }
+            if preferences.values.peek, preferences.values.browsing.enabled(.previewPinnedLinks),
+               SiteSuggestions.site(for: target) != SiteSuggestions.site(for: tab.url) {
                 openPreview(target, from: id)
                 return true
             }
@@ -497,18 +499,32 @@ extension BrowserStore {
         guard let tab = tabs[id], let fid = tab.favoriteID, let index = shortcuts.firstIndex(where: { $0.id == fid }) else { return }
         shortcuts[index].title = tab.displayTitle; shortcuts[index].customIcon = tab.customIcon
     }
-    func closeFavoritePage(_ id: UUID) {
-        guard let tab = tabs[id], tab.favoriteID != nil, let window = owner(of: id) else { return }
-        let previousActive = window.active
-        let siblings = window.groups.first { $0.ids.contains(id) }?.ids.filter { $0 != id } ?? []
-        if (window.groups.first { $0.ids.contains(id) }?.ids.count ?? 0) > 1 {
-            guard applyDrop(id, action: .tab(window: window.id, before: nil), preserveFavorite: true) else { return }
+    func closeResidentPage(_ id: UUID, in window: BrowserWindowState) {
+        guard let tab = tabs[id], !tab.pendingSuspend else { return }
+        if tab.web != nil {
+            tab.pendingResidentClose = true
+            tab.suspend(confirmationWindow: pageCloseConfirmationWindow?(window.id))
+        } else {
+            tab.suspend()
+            finishResidentPageClose(id)
         }
-        if previousActive != id, let previousActive { window.active = previousActive }
+    }
+    func finishResidentPageClose(_ id: UUID) {
+        guard let window = owner(of: id), !window.closing,
+              let index = window.groups.firstIndex(where: { $0.ids.contains(id) }) else { return }
+        let layout = window.groups[index]
+        let siblings = layout.ids.filter { $0 != id }
+        if let remaining = layout.removing(id) {
+            window.groups.replaceSubrange(index...index, with: [remaining, .page(id)])
+            if window.linkedSplit == layout { window.linkedSplit = nil }
+        }
         if window.active == id {
-            if let next = (siblings + window.recentIDs + window.ids).first(where: { $0 != id && tabs[$0] != nil }) { selectTab(next) }
-            else { openAddress(in: window, newTab: true) }
+            window.active = (siblings + window.recentIDs + window.ids).first { candidate in
+                candidate != id && window.ids.contains(candidate) && tabs[candidate]?.suspended == false
+            }
+            if !window.showCommand { focusedTab(in: window)?.requestPageFocus() }
         }
-        tab.suspend()
+        objectWillChange.send()
+        scheduleSave()
     }
 }

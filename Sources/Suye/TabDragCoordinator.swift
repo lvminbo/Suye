@@ -219,7 +219,7 @@ final class TabDragCoordinator {
             return Proposal(action: .detach, rect: NSRect(x: point.x - 100, y: point.y - 95, width: 230, height: 135), label: tr("松开以新建窗口"), style: "window")
         }
         guard let rawID = window.identifier?.rawValue, let windowID = UUID(uuidString: rawID),
-              let state = store.windows.first(where: { $0.id == windowID && !$0.closing && !$0.isQuickLink && $0.snippetsPresentation == nil }) else { return Proposal(window: window) }
+              let state = store.windows.first(where: { $0.id == windowID && !$0.closing && !$0.isQuickLink }) else { return Proposal(window: window) }
         let candidates = frozenRegions.filter { $0.windowID == windowID && $0.window === window }
         let favoriteList = candidates.first(where: { $0.kind == .favoriteArea })?.screenRect
         let favoriteDivider = candidates.first(where: { $0.kind == .favoriteDivider })?.screenRect?.insetBy(dx: 0, dy: -4)

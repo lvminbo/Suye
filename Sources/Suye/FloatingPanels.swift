@@ -11,7 +11,7 @@ struct FloatingPanelPalette {
         let panel = floatingPanelBackground(style: style, systemDark: systemScheme == .dark, neutral: neutral)
         let panelSurface = FloatingThemeSurface(color: panel, requestedOpacity: opaque ? 1 : style.safeOpacity)
         let tint = background == .custom ? panel : themeColor ?? panel
-        let themedSelection = panel.mixed(with: tint, amount: 0.46)
+        let themedSelection = neutral ? tint.commandHighlight(against: panel) : panel.mixed(with: tint, amount: 0.46)
             .mixed(with: panelSurface.text.primary, amount: 0.16)
         rgb = panel
         surface = panelSurface

@@ -128,14 +128,14 @@ struct TabSettings: View {
             SettingsSectionHeading(title: "常驻标签", symbol: "pin.fill")
             row("关闭常驻标签时") {
                 Picker(tr("关闭常驻标签时"), selection: Binding(get: { preferences.values.browsing.choice("pinnedClose", default: "close") }, set: { preferences.values.browsing.choices["pinnedClose"] = $0 })) {
-                    ForEach([("关闭标签页", "close"), ("重置、休眠并切换", "reset-unload-switch"), ("休眠并切换", "unload-switch"), ("重置并切换", "reset-switch"), ("仅切换标签", "switch"), ("仅重置网址", "reset")], id: \.1) { Text(tr($0.0)).tag($0.1) }
+                    ForEach([("关闭网页，保留固定入口", "close"), ("重置、休眠并切换", "reset-unload-switch"), ("休眠并切换", "unload-switch"), ("重置并切换", "reset-switch"), ("仅切换标签", "switch"), ("仅重置网址", "reset")], id: \.1) { Text(tr($0.0)).tag($0.1) }
                 }.labelsHidden().frame(width: 190)
             }
             row("启动时恢复常驻标签的固定网址", "只在恢复会话时重置，切换标签时的行为独立设置。") {
                 Toggle("", isOn: Binding(get: { preferences.values.websites.resetPinnedOnStartup }, set: { preferences.values.websites.resetPinnedOnStartup = $0 }))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(tr("启动时恢复常驻标签的固定网址"))
             }
-            option(.resetPinnedOnOpen, "再次选中常驻标签时回到固定网址")
+            option(.resetPinnedOnOpen, "切换到常驻标签时重置网址", "单击常驻方块总会打开固定网址。")
             Text(tr("未打开的标签按需加载。右键可休眠后台标签；重新选中会载入保存的网址，网页表单可阻止休眠。"))
                 .font(.system(size: 12)).settingsSecondaryText().fixedSize(horizontal: false, vertical: true).padding(.top, 12)
         }

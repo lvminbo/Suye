@@ -84,6 +84,7 @@ struct ResidentGrid: View {
             TabActions.appendPinnedAddressItems(to: menu, tab: tab, store: store)
             TabActions.appendFavoriteFolderItems(to: menu, tab: tab, store: store, window: window)
             menu.addItem(ActionMenuItem(tr(tab.muted ? "取消静音" : "静音标签")) { tab.toggleMute() })
+            if !tab.suspended { menu.addItem(ActionMenuItem(tr("关闭网页")) { store.close(id) }) }
             menu.addItem(ActionMenuItem(tr("移出常驻区")) { store.removeResident(item) })
         } else {
             if case .shortcut(let id) = item, let shortcut = store.shortcuts.first(where: { $0.id == id }), let tab = store.shortcutTab(shortcut) {
@@ -106,8 +107,7 @@ private struct ResidentShortcutTile: View {
     @State private var pressed = false
     var body: some View {
         let selected = window.active == tab.id
-        let currentTitle = !BrowserTab.sameResidentAddress(tab.url, shortcut.url) && !tab.title.isEmpty ? tab.displayTitle : shortcut.title
-        let label = currentTitle + " — " + tr(selected ? "当前网页" : "已打开")
+        let label = shortcut.title + " — " + tr(selected ? "当前网页" : "已打开")
         let pageColor = store.preferences.values.browsing.enabled(.tabPageColor) ? tab.contentColorHex : nil
         let visual = AnyView(ResidentShortcutIcon(shortcut: shortcut, pageIcon: tab.residentSiteIcon, size: min(20, size * 0.44))
             .frame(maxWidth: .infinity).frame(height: size)
@@ -117,7 +117,6 @@ private struct ResidentShortcutTile: View {
             .overlay {
                 NativeTabDrag(id: shortcut.id, title: label, store: store, isShortcut: true, allowsHoverPreview: true, hoverPreviewActive: hovered, preview: visual,
                               middleClick: { if store.preferences.values.browsing.enabled(.middleClickClose) { store.close(tab.id) } },
-                              doubleClick: { store.openShortcut(shortcut, in: window, reset: true) },
                               menuProvider: menu, hoverChanged: { hovered = $0 }, pressChanged: { pressed = $0 },
                               onSelect: { store.openShortcut(shortcut, in: window) }).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -155,7 +154,6 @@ private struct ResidentTabTile: View {
                 NativeTabDrag(id: tab.id, title: tab.displayTitle, store: store, opensResidentCopy: true,
                               allowsHoverPreview: true, hoverPreviewActive: hovered, preview: visual,
                               middleClick: { store.closeFromInteraction(tab.id, middle: true) },
-                              doubleClick: { store.openResidentTab(tab.id, reset: true) },
                               menuProvider: menu, hoverChanged: { hovered = $0 }, pressChanged: { pressed = $0 },
                               onSelect: { store.openResidentTab(tab.id) }).frame(maxWidth: .infinity, maxHeight: .infinity)
             }

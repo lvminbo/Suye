@@ -137,19 +137,6 @@ struct BrowserView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
             }
-            ZStack {
-                if let presentation = window.snippetsPresentation {
-                    SnippetsPanel(library: store.snippets, presentation: presentation, windowID: window.id, themeColor: palette.accent,
-                                  dismiss: { store.dismissSnippets(in: window) },
-                                  openLink: { url in
-                                      store.dismissSnippets(in: window, refocusPage: false)
-                                      store.newTab(url: url.absoluteString, in: window)
-                                  })
-                        .id(presentation.id)
-                        .transition(.opacity.combined(with: .offset(y: -7)))
-                }
-            }.animation(reduceMotion ? nil : .easeOut(duration: 0.17), value: window.snippetsPresentation?.id)
-
         }
         .background { GeometryReader { size in Color.clear.onAppear { sidebarHeight = size.size.height }.onChange(of: size.size.height) { _, height in sidebarHeight = height } } }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: window.floatingSidebar)
@@ -212,6 +199,17 @@ struct BrowserView: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: window.showCopyConfirmation)
+        .overlay(alignment: .topTrailing) {
+            if let notice = window.notice {
+                BrowserNoticeCard(notice: notice, tint: palette.accent.color) { window.notice = nil }
+                    .id(notice.id)
+                    .padding(.top, max(topChrome, inset) + 44)
+                    .padding(.trailing, inset + 16)
+                    .transition(reduceMotion ? .opacity : .offset(y: -5).combined(with: .opacity))
+                    .zIndex(1)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: window.notice?.id)
         .onReceive(NotificationCenter.default.publisher(for: .suyeDidCopy)) { note in
             if note.object as? String == window.id.uuidString { window.confirmCopy() }
         }
@@ -222,7 +220,6 @@ struct BrowserView: View {
         .background { WindowControlsVisibility(visible: window.isQuickLink || sidebarVisible || window.floatingSidebar) }
         .ignoresSafeArea()
         .environment(\.locale, Locale(identifier: preferences.values.language))
-        .alert(tr("Suye"), isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) { Button(tr("好")) { store.message = nil } } message: { Text(store.message ?? "") }
         .sheet(isPresented: Binding(get: { window.library != nil }, set: { if !$0 { window.library = nil } })) {
             if window.library == BrowserCommand.archive.titleKey { ArchivedTabsPanel(store: store, window: window) }
             else { BrowserLibraryPanel(store: store, window: window) }
@@ -371,7 +368,13 @@ struct BrowserView: View {
                         .modifier(SidebarHoverAction(visible: window.sidebarHovered))
                 }
                 if ordinaryCount > 0 {
-                    iconButton("trash", "清理普通标签", width: 24) { store.clearOrdinaryTabs(in: window) }
+                    Menu {
+                        clearTabsChoices
+                    } label: {
+                        Image(systemName: "trash").font(.system(size: 13)).frame(width: 24, height: 30)
+                    }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .accessibilityLabel(tr("清理普通标签"))
                         .disabled(!store.commandAvailable(.clearTabs, in: window) || store.draggingID != nil || store.draggingShortcutID != nil)
                         .help(tr("关闭当前窗口的普通标签，可整批恢复"))
                         .modifier(SidebarHoverAction(visible: window.sidebarHovered))
@@ -417,7 +420,7 @@ struct BrowserView: View {
                     Button(tr("添加书签…")) { store.addBookmarkForCurrentPage(in: window) }
                     Button(tr("管理书签…")) { store.showBookmarkManager?() }
                     Divider()
-                    Button(tr("清理普通标签")) { store.clearOrdinaryTabs(in: window) }.disabled(!store.commandAvailable(.clearTabs, in: window))
+                    clearTabsMenu
                     Button(tr("去重标签页")) { store.deduplicateTabs(in: window) }.disabled(!store.commandAvailable(.deduplicateTabs, in: window))
                     Button(tr("恢复上次去重关闭的标签")) { store.restoreClearedTabs(in: window, deduplicated: true) }.disabled(!store.canRestoreClearedTabs(in: window, deduplicated: true))
                     Button(tr("恢复上次清理的标签")) { store.restoreClearedTabs(in: window) }.disabled(!store.canRestoreClearedTabs(in: window))
@@ -440,12 +443,22 @@ struct BrowserView: View {
                     Button(tr("新建固定目录…")) { window.favoriteFolderEditor = FavoriteFolderEditorRequest() }
                     Button(tr("新建动态文件夹…")) { window.favoriteFolderEditor = FavoriteFolderEditorRequest(isLive: true) }
                 }
-                Button(tr("清理普通标签")) { store.clearOrdinaryTabs(in: window) }.disabled(!store.commandAvailable(.clearTabs, in: window))
+                clearTabsMenu
                 Button(tr("去重标签页")) { store.deduplicateTabs(in: window) }.disabled(!store.commandAvailable(.deduplicateTabs, in: window))
                 Button(tr("恢复上次去重关闭的标签")) { store.restoreClearedTabs(in: window, deduplicated: true) }.disabled(!store.canRestoreClearedTabs(in: window, deduplicated: true))
                 Button(tr("恢复上次清理的标签")) { store.restoreClearedTabs(in: window) }.disabled(!store.canRestoreClearedTabs(in: window))
                 Button(tr("设置标签栏…")) { store.showTabSettings?() }
             }
+    }
+    private var clearTabsMenu: some View {
+        Menu(tr("清理普通标签")) { clearTabsChoices }
+            .disabled(!store.commandAvailable(.clearTabs, in: window))
+    }
+    private var clearTabsChoices: some View {
+        ForEach(TabClearAge.allCases, id: \.self) { age in
+            Button(tr(age.title)) { store.clearOrdinaryTabs(in: window, olderThan: age) }
+                .disabled(store.ordinaryTabIDs(in: window, olderThan: age).isEmpty)
+        }
     }
     @ViewBuilder private var emptySidebarArea: some View {
         let area = Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
@@ -1006,10 +1019,15 @@ struct CommandPanel: View {
     @State private var webTask: Task<Void, Never>?
     @State private var webSuggestions: (request: SearchSuggestionRequest, values: [String])?
     @State private var initialSuggestionsReady = false
+    @State private var siteSearch: SearchProvider?
     private let initialResultLimit = 5
     private var query: String { window.commandText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var commandsOnly: Bool { window.commandMode || query.hasPrefix(">") }
     private var commandQuery: String { query.hasPrefix(">") ? String(query.dropFirst()) : query }
+    private var siteShortcut: SearchProvider? {
+        guard siteSearch == nil, !commandsOnly, !query.isEmpty, window.pendingSplit == nil else { return nil }
+        return preferences.values.browsing.engines.first { $0.valid && $0.keyword.caseInsensitiveCompare(query) == .orderedSame }
+    }
 
     private var results: [CommandResult] {
         let local = localResults
@@ -1028,9 +1046,17 @@ struct CommandPanel: View {
     }
 
     private var localResults: [CommandResult] {
+        if let siteSearch {
+            guard !query.isEmpty else { return [] }
+            return [.init(id: "site-search", title: query, source: .webSearch, target: .siteSearch(siteSearch, query))]
+        }
         if commandsOnly {
             let commands = commandResults(for: commandQuery)
-            return commandQuery.isEmpty ? Array(commands.prefix(initialResultLimit)) : commands
+            if commandQuery.isEmpty { return Array(commands.prefix(initialResultLimit)) }
+            if let preferred = CommandResult.preferred(among: commands, for: commandQuery, activeTab: nil, activeURL: nil) {
+                return [preferred] + commands.filter { $0.id != preferred.id }
+            }
+            return commands
         }
 
         let matcher = LibrarySearchQuery(query)
@@ -1088,12 +1114,17 @@ struct CommandPanel: View {
         }
         let folders = selectingSplit || window.commandEditsCurrent ? [] : folderResults(for: query)
         let exactFolder = isAddress ? nil : folders.first { $0.title.caseInsensitiveCompare(query) == .orderedSame }
-        let matches = Array(((exactFolder.map { [$0] } ?? []) + Array(rows.prefix(folders.isEmpty ? 7 : 5)) +
-                             folders.filter { $0.id != exactFolder?.id } + commandResults(for: query)).prefix(11))
-        let direct = CommandResult(id: "navigate",
-            title: isAddress ? query : String(format: tr("搜索 %@"), query),
-            source: isAddress ? .address : .webSearch, address: address, target: .navigate(query))
-        return selectingSplit ? matches + [direct] : [direct] + matches
+        let folderRows = (exactFolder.map { [$0] } ?? []) + folders.filter { $0.id != exactFolder?.id }
+        let commands = commandResults(for: query)
+        let direct = CommandResult(id: "navigate", title: query, source: isAddress ? .address : .webSearch,
+                                   address: address, target: .navigate(query))
+        let preferred = selectingSplit || siteShortcut != nil ? nil : CommandResult.preferred(
+            among: rows + folderRows + commands, for: query, activeTab: window.active, activeURL: active?.url)
+        let otherRows = rows.lazy.filter { $0.id != preferred?.id }.prefix(folders.isEmpty ? 7 : 5)
+        let matches = Array(otherRows) + (folderRows + commands).filter { $0.id != preferred?.id }
+        if selectingSplit { return Array(matches.prefix(11)) + [direct] }
+        if let preferred { return [preferred, direct] + matches.prefix(10) }
+        return [direct] + matches.prefix(11)
     }
 
     private func commandResults(for term: String) -> [CommandResult] {
@@ -1131,32 +1162,40 @@ struct CommandPanel: View {
         let palette = FloatingPanelPalette(style: style, systemScheme: scheme, neutral: true, themeColor: themeColor, opaque: reduceTransparency)
         GeometryReader { geometry in
             let rows = results
-            let headerHeight: CGFloat = 64
-            let footerHeight: CGFloat = 35
-            let rowHeight: CGFloat = 44
-            let showsEmptyMessage = commandsOnly && !commandQuery.isEmpty && rows.isEmpty
-            let listHeight = showsEmptyMessage ? rowHeight + 1 : (rows.isEmpty ? 0 : CGFloat(rows.count) * rowHeight + 13)
-            let panelRect = style.commandFrame(in: geometry.size, contentHeight: headerHeight + listHeight + footerHeight)
+            let selected = rows.indices.contains(selectedIndex) ? rows[selectedIndex] : rows.first
+            let headerHeight: CGFloat = 62
+            let rowHeight: CGFloat = 42
+            let showsEmptyMessage = siteSearch == nil && commandsOnly && !commandQuery.isEmpty && rows.isEmpty
+            let listHeight = showsEmptyMessage ? rowHeight + 1 : (rows.isEmpty ? 0 : CGFloat(rows.count) * rowHeight + 15)
+            let panelRect = style.commandFrame(in: geometry.size, contentHeight: headerHeight + listHeight)
             ZStack(alignment: .topLeading) {
                 Color.black.opacity(style.safeDimming).allowsHitTesting(false).accessibilityHidden(true)
                 Color.clear.contentShape(Rectangle()).onTapGesture(perform: dismiss)
                     .padding(.leading, sidebarInset).padding(.top, topInset).accessibilityHidden(true)
                 VStack(spacing: 0) {
                     HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .medium))
+                        Image(systemName: headerSymbol(selected)).font(.system(size: 18, weight: .medium))
                             .frame(width: 24).foregroundStyle(palette.surface.text.secondary.color).accessibilityHidden(true)
-                        if commandsOnly {
-                            Text(tr("命令")).font(.system(size: 12, weight: .semibold))
+                        if let mode = siteSearch?.name ?? (commandsOnly ? tr("命令") : nil) {
+                            Text(mode).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                                .frame(maxWidth: 100, alignment: .leading)
                                 .padding(.horizontal, 7).padding(.vertical, 3)
                                 .background(palette.foreground.opacity(0.10), in: RoundedRectangle(cornerRadius: 5))
                         }
                         AddressField(text: $window.commandText, selection: $textSelection, submit: submit, cancel: dismiss,
-                                     moveSelection: moveSelection, handleTab: enterCommandMode, handleBackspace: leaveCommandMode,
+                                     moveSelection: moveSelection, handleTab: enterSearchMode, handleBackspace: leaveSearchMode,
                                      placeholder: addressPlaceholder,
                                      fontSize: 21, fontWeight: .medium, themeText: palette.surface.text)
                             .id(window.commandFocusRequest)
                             .frame(height: 32)
-                            .accessibilityHint(tr("空输入时按 Tab 搜索命令"))
+                            .accessibilityHint(addressInputHint)
+                        if let shortcut = siteShortcut {
+                            modeHint(String(format: tr("搜索 %@"), shortcut.name), key: "Tab", palette: palette)
+                        } else if query.isEmpty && (siteSearch != nil || window.commandMode) {
+                            modeHint(tr("返回搜索"), key: "⌫", palette: palette)
+                        } else if query.isEmpty && !commandsOnly && siteSearch == nil && window.pendingSplit == nil {
+                            modeHint(tr("命令"), key: "Tab", palette: palette)
+                        }
                         if !window.commandText.isEmpty {
                             iconButton(copied ? "checkmark" : "link", "选中复制", size: 14, width: 28, height: 30, weight: .bold) {
                                 copied = AddressCopy.copy(window.commandText, selection: textSelection, windowID: window.id)
@@ -1177,23 +1216,16 @@ struct CommandPanel: View {
                             ScrollView {
                                 VStack(spacing: 0) {
                                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                                        resultRow(row, selected: selectedIndex == index, height: rowHeight, palette: palette)
+                                        resultRow(row, selected: selectedIndex == index, compact: panelRect.width < 480,
+                                                  height: rowHeight, palette: palette)
                                             .id(index)
                                             .onHover { inside in if inside { selectedIndex = index; selectionWasMoved = true } }
                                     }
-                                }.padding(.horizontal, 8).padding(.vertical, 6)
+                                }.padding(.horizontal, 8).padding(.vertical, 7)
                             }.frame(maxHeight: .infinity)
                                 .onChange(of: selectedIndex) { _, index in proxy.scrollTo(index, anchor: .center) }
                         }
                     }
-                    let selected = rows.indices.contains(selectedIndex) ? rows[selectedIndex] : rows.first
-                    Rectangle().fill(palette.foreground.opacity(0.09)).frame(height: 1)
-                    ViewThatFits(in: .horizontal) {
-                        keyboardFooter(selected: selected, showsLabels: true)
-                        keyboardFooter(selected: selected, showsLabels: false)
-                    }.foregroundStyle(palette.surface.text.secondary.color)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).frame(height: footerHeight - 1)
                 }.frame(width: panelRect.width, height: panelRect.height, alignment: .top)
                     .foregroundStyle(palette.foreground).background { palette.background }
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1216,33 +1248,47 @@ struct CommandPanel: View {
             searchLibrary()
         }.onChange(of: window.showCopyConfirmation) { _, visible in if !visible { copied = false } }.onExitCommand(perform: dismiss)
         .onChange(of: lookup) { previous, next in
-            if previous.query.text != next.query.text || previous.commandsOnly != next.commandsOnly {
+            if previous.query.text != next.query.text || previous.commandsOnly != next.commandsOnly || previous.siteSearch != next.siteSearch {
                 initialSuggestionsReady = true
                 copied = false; selectedIndex = 0; selectionWasMoved = false
             }
             searchLibrary()
         }
+        .onChange(of: window.commandFocusRequest) { _, _ in siteSearch = nil }
         .onDisappear { suggestions.invalidate(); libraryTask?.cancel(); webTask?.cancel() }
     }
     private var addressPlaceholder: String {
         if window.pendingSplit != nil { return "选择要分屏的网页" }
-        return commandsOnly ? "搜索浏览器命令" : "搜索书签、历史记录、标签页或输入网址"
+        if let siteSearch { return String(format: tr("搜索 %@"), siteSearch.name) }
+        return commandsOnly ? "搜索浏览器命令" : "搜索或输入网址"
+    }
+    private var addressInputHint: String {
+        if let siteShortcut { return String(format: tr("按 Tab 搜索 %@"), siteShortcut.name) }
+        guard query.isEmpty && window.pendingSplit == nil else { return "" }
+        if siteSearch != nil || window.commandMode { return tr("返回搜索") + " · ⌫" }
+        return commandsOnly ? "" : tr("空输入时按 Tab 搜索命令")
+    }
+    private func headerSymbol(_ selected: CommandResult?) -> String {
+        if siteSearch != nil { return "magnifyingglass" }
+        if commandsOnly { return selected?.symbol ?? "command" }
+        return query.isEmpty ? "magnifyingglass" : selected?.symbol ?? "magnifyingglass"
     }
     private struct Lookup: Equatable {
         var query: CommandSuggestionState.Query
         var revision: LibrarySearchRevision
         var commandsOnly: Bool
+        var siteSearch: SearchProvider?
         var web: SearchSuggestionRequest?
     }
     private var lookup: Lookup {
         let options = preferences.values.browsing
-        let searchPages = !commandsOnly && !store.isPrivate
+        let searchPages = siteSearch == nil && !commandsOnly && !store.isPrivate
         let includeBookmarks = searchPages && options.enabled(.suggestBookmarks)
         let includeHistory = searchPages && options.enabled(.suggestHistory)
         return Lookup(query: .init(text: query, includeBookmarks: includeBookmarks, includeHistory: includeHistory),
                       revision: .init(bookmarks: includeBookmarks ? store.searchRevision.bookmarks : 0,
                                       history: includeHistory ? store.searchRevision.history : 0),
-                      commandsOnly: commandsOnly,
+                      commandsOnly: commandsOnly, siteSearch: siteSearch,
                       web: searchPages && options.enabled(.searchEngineSuggestions)
                         ? SearchSuggestionRequest(engine: preferences.values.searchEngine, query: query, customEngines: options.engines) : nil)
     }
@@ -1260,40 +1306,31 @@ struct CommandPanel: View {
         case .tab: return "切换到已有标签"
         case .folder: return "定位固定目录"
         case .command: return "执行命令"
+        case .siteSearch(let provider, let query): url = provider.resolve(query)
         case .url(let address): url = address
         case .navigate(let query), .search(let query): url = AddressResolver.resolve(query, preferences: preferences.values)
         }
         guard let url else { return "打开网址" }
         return store.addressDestination(for: url, in: window) == .currentTab ? "在当前页打开" : "在新标签页打开"
     }
-    private func keyboardFooter(selected: CommandResult?, showsLabels: Bool) -> some View {
-        HStack(spacing: 12) {
-            if let selected {
-                keyboardHint("↑ ↓", "选择", showsLabel: showsLabels)
-                keyboardHint("↵", actionTitle(selected), showsLabel: showsLabels)
-            }
-            if commandsOnly && window.commandMode && query.isEmpty {
-                keyboardHint("⌫", "返回搜索", showsLabel: showsLabels)
-            } else if !commandsOnly && query.isEmpty && window.pendingSplit == nil {
-                keyboardHint("Tab", "命令", showsLabel: showsLabels)
-            }
-            keyboardHint("Esc", "关闭", showsLabel: showsLabels)
-        }.fixedSize(horizontal: true, vertical: false)
-    }
-    private func keyboardHint(_ keys: String, _ action: String, showsLabel: Bool) -> some View {
-        HStack(spacing: 4) {
-            Text(keys).font(.system(size: 11, weight: .medium, design: .monospaced))
+    private func modeHint(_ action: String, key: String, palette: FloatingPanelPalette) -> some View {
+        HStack(spacing: 5) {
+            Text(action).lineLimit(1).truncationMode(.tail)
+            Text(key).fontDesign(.monospaced)
                 .padding(.horizontal, 4).padding(.vertical, 2)
-                .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
-            if showsLabel { Text(tr(action)).font(.system(size: 11)) }
-        }.help(tr(action)).accessibilityLabel(keys + " " + tr(action))
+                .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+        }.font(.system(size: 11, weight: .medium)).foregroundStyle(palette.surface.text.secondary.color)
+            .frame(maxWidth: 150, alignment: .trailing).fixedSize(horizontal: true, vertical: false)
+            .help(action + " · " + key).accessibilityLabel(action + " · " + key)
     }
-    private func resultRow(_ row: CommandResult, selected: Bool, height: CGFloat, palette: FloatingPanelPalette) -> some View {
+    private func resultRow(_ row: CommandResult, selected: Bool, compact: Bool, height: CGFloat, palette: FloatingPanelPalette) -> some View {
         let text = selected ? palette.selectionText : palette.surface.text
         let source = tr(row.source.rawValue)
         let action = tr(actionTitle(row))
         let title = row.displayTitle
         let detail = [source, row.location, row.address].compactMap { $0 }.joined(separator: " · ")
+        let subtitle = [row.displaySite, row.location].compactMap { $0 }.joined(separator: " · ")
+        let switchesTab = row.source == .tab || row.source == .favorite
         return Button { execute(row) } label: {
             HStack(spacing: 10) {
                 Group {
@@ -1302,17 +1339,29 @@ struct CommandPanel: View {
                     } else if row.source.showsWebsiteIcon {
                         WebsiteIcon(url: row.address, size: 18, cacheOnly: true, fallbackColor: text.secondary.color)
                     } else {
-                        Image(systemName: row.source.symbol).font(.system(size: 16, weight: .medium))
+                        Image(systemName: row.symbol).font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(text.secondary.color)
                     }
                 }.frame(width: 24).accessibilityHidden(true)
-                Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let location = row.location {
-                    Text(location).font(.system(size: 11)).foregroundStyle(text.secondary.color)
-                        .lineLimit(1).truncationMode(.head).frame(maxWidth: 102)
+                HStack(spacing: 6) {
+                    Text(title).font(.system(size: 14, weight: selected ? .semibold : .medium)).lineLimit(1)
+                        .layoutPriority(1)
+                    if !subtitle.isEmpty {
+                        Text("· " + subtitle).font(.system(size: 12)).foregroundStyle(text.secondary.color)
+                            .lineLimit(1).frame(maxWidth: compact ? 96 : 148).fixedSize(horizontal: true, vertical: false)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                if selected {
+                    HStack(spacing: 6) {
+                        if !compact && (switchesTab || window.pendingSplit != nil) {
+                            Text(action).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                        }
+                        Image(systemName: switchesTab && window.pendingSplit == nil ? "arrow.right" : "return")
+                            .font(.system(size: 12, weight: .semibold)).padding(5)
+                            .background(text.primary.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                            .fixedSize()
+                    }.foregroundStyle(text.primary.color).accessibilityHidden(true)
                 }
-                Text(selected && row.source != .command ? action : source).font(.system(size: 12, weight: .medium)).foregroundStyle(text.secondary.color)
-                    .lineLimit(1).fixedSize(horizontal: true, vertical: false).layoutPriority(1)
             }.padding(.horizontal, 10).frame(height: height).contentShape(Rectangle())
                 .foregroundStyle(text.primary.color)
                 .background(selected ? palette.selection.color : .clear, in: RoundedRectangle(cornerRadius: 8))
@@ -1321,14 +1370,21 @@ struct CommandPanel: View {
             .accessibilityHint([action, row.location, row.address].compactMap { $0 }.joined(separator: " · "))
             .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
-    private func enterCommandMode() -> Bool {
-        guard window.pendingSplit == nil, !commandsOnly, query.isEmpty else { return false }
+    private func enterSearchMode() -> Bool {
+        if let shortcut = siteShortcut {
+            siteSearch = shortcut
+            window.commandText = ""
+            return true
+        }
+        guard window.pendingSplit == nil, !commandsOnly, siteSearch == nil, query.isEmpty else { return false }
         window.commandText = ""
         window.commandMode = true
         return true
     }
-    private func leaveCommandMode() -> Bool {
-        guard window.commandMode, window.commandText.isEmpty else { return false }
+    private func leaveSearchMode() -> Bool {
+        guard window.commandText.isEmpty else { return false }
+        if siteSearch != nil { siteSearch = nil; return true }
+        guard window.commandMode else { return false }
         window.commandMode = false
         return true
     }
@@ -1378,7 +1434,12 @@ struct CommandPanel: View {
         selectionWasMoved = true
         selectedIndex = (min(selectedIndex, count - 1) + offset + count) % count
     }
-    private func dismiss() { store.dismissAddress(in: window) }
+    private func dismiss() {
+        if let siteSearch, preferences.values.browsing.enabled(.rememberDraft) {
+            window.commandText = query.isEmpty ? siteSearch.keyword : siteSearch.keyword + " " + query
+        }
+        store.dismissAddress(in: window)
+    }
     private func submit() {
         let rows = results
         guard !rows.isEmpty else { return }
@@ -1401,6 +1462,8 @@ struct CommandPanel: View {
                 store.revealFavoriteFolder(folder, in: owner, tabID: id)
             }
         case .url(let url): store.submitAddress(url, in: window)
+        case .siteSearch(let provider, let query):
+            if let url = provider.resolve(query) { store.submitAddress(url, in: window) }
         case .folder(let id):
             store.dismissAddress(in: window)
             store.revealFavoriteFolder(id, in: window)

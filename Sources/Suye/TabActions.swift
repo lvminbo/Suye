@@ -59,10 +59,7 @@ enum TabActions {
         let after = ActionMenuItem(tr("关闭后面的普通标签")) { for id in trailing { store.close(id) } }
         after.isEnabled = !trailing.isEmpty; menu.addItem(after)
         menu.addItem(.separator())
-        if tab.favoriteID != nil {
-            menu.addItem(ActionMenuItem(tr("关闭网页，保留固定入口")) { store.closeFavoritePage(tab.id) })
-        }
-        menu.addItem(ActionMenuItem(tr("关闭标签页")) { if tab.favoriteID != nil { store.closeFromInteraction(tab.id) } else { store.close(tab.id) } })
+        menu.addItem(ActionMenuItem(tr(tab.pinned ? "关闭网页" : "关闭标签页")) { store.closeFromInteraction(tab.id) })
         let restore = ActionMenuItem(tr("恢复最近关闭的标签")) { store.restoreClosedTab(in: window) }
         restore.isEnabled = !store.closedTabs.isEmpty; menu.addItem(restore)
         return menu

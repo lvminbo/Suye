@@ -49,6 +49,23 @@ struct ThemeRGB: Equatable {
     func contrast(against other: ThemeRGB) -> Double {
         (max(luminance, other.luminance) + 0.05) / (min(luminance, other.luminance) + 0.05)
     }
+
+    func commandHighlight(against panel: ThemeRGB) -> ThemeRGB {
+        let minimum = min(red, green, blue)
+        let maximum = max(red, green, blue)
+        let spread = maximum - minimum
+        let midpoint = panel.luminance < ThemeTextPalette.blackTextLimit ? 0.44 : 0.37
+        let strength = min(1.85, 0.58 / max(spread, 0.001))
+        let center = (minimum + maximum) / 2
+        let fill = ThemeRGB(midpoint + (red - center) * strength,
+                            midpoint + (green - center) * strength,
+                            midpoint + (blue - center) * strength)
+        let contrastColor = ThemeTextPalette(background: panel).primary
+        let adjustment = minimumThemeOpacity(from: 0) {
+            fill.mixedInLinearLight(with: contrastColor, amount: $0).contrast(against: panel) >= 3
+        }
+        return fill.mixedInLinearLight(with: contrastColor, amount: adjustment)
+    }
 }
 
 struct ThemeTextPalette {

@@ -86,7 +86,9 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingController: OnboardingWindowController?
     private var launched = false
     private var keyboardMonitor: Any?
-    private lazy var globalBrowsingShortcuts = GlobalBrowsingShortcuts { [weak self] id in self?.openFromGlobalShortcut(id) }
+    private var noticeObservation: AnyCancellable?
+    private var privateNoticeObservation: AnyCancellable?
+    private lazy var globalBrowsingShortcuts = GlobalBrowsingShortcuts { [weak self] in self?.openFromGlobalShortcut() }
     private var archiveTimer: Timer?
     private var memoryPressure: DispatchSourceMemoryPressure?
     private var queueURLs: [URL] = []
@@ -94,6 +96,9 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     var restartRequested = false
     init(preferences: Preferences) { self.preferences = preferences; store = BrowserStore(preferences: preferences); super.init() }
     func prepare() {
+        noticeObservation = observeNotices(in: store)
+        NotificationCenter.default.addObserver(self, selector: #selector(scheduleNoticePresentation), name: NSWindow.didBecomeKeyNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(scheduleNoticePresentation), name: NSWindow.didEndSheetNotification, object: nil)
         let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
         pressure.setEventHandler { [weak self] in self?.store.suspendInactiveTabs(underPressure: true) }
         pressure.resume()
@@ -107,7 +112,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 }
                 if event.type == .keyDown, !event.isARepeat {
                     let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-                    if window.snippetsPresentation == nil, modifiers == .command, event.charactersIgnoringModifiers == "z",
+                    if modifiers == .command, event.charactersIgnoringModifiers == "z",
                        NSApp.keyWindow?.attachedSheet == nil, !(NSApp.keyWindow?.firstResponder is NSTextView),
                        self.activeStore.undoPreviewClose(in: window) { return nil }
                     window.undoPreviewCloseID = nil
@@ -148,20 +153,17 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 self.activeStore.finishTabCycle(activate: false)
                 return nil
             } else if event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
-                      let window = self.browserWindow, !window.showCommand,
-                      window.snippetsPresentation == nil, let preview = window.preview {
+                      let window = self.browserWindow, !window.showCommand, let preview = window.preview {
                 if !event.isARepeat { self.activeStore.close(preview.id) }
                 return nil
             } else if event.keyCode == 48, event.modifierFlags.contains(.control),
                       event.modifierFlags.intersection([.command, .option]).isEmpty,
                       let window = self.browserWindow, window.library == nil {
-                guard window.snippetsPresentation == nil else { return nil }
                 self.activeStore.cycleRecentTab(in: window, backwards: event.modifierFlags.contains(.shift))
                 return nil
             }
             if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
                let digit = Int(event.charactersIgnoringModifiers ?? ""), (1...9).contains(digit), let window = self.browserWindow {
-                guard window.snippetsPresentation == nil else { return nil }
                 let ids = window.ids
                 if !ids.isEmpty { self.activeStore.selectTab(ids[digit == 9 ? ids.count - 1 : min(digit - 1, ids.count - 1)]) }
                 return nil
@@ -220,17 +222,10 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(downloadUpdated(_:)), name: NSNotification.Name("SuyeDownloadUpdated"), object: nil)
         if PBEngine.ready() { DispatchQueue.main.async { self.engineReady() } }
     }
-    private func openFromGlobalShortcut(_ id: UInt32) {
+    private func openFromGlobalShortcut() {
         guard launched, !store.isQuitting, onboardingController == nil else { return }
         NSApp.activate(ignoringOtherApps: true)
-        if id == 1 {
-            store.newWindow(quickLink: true)
-        } else if id == 2 {
-            if normalWindow == nil { store.newWindow() }
-            guard let window = normalWindow else { return }
-            store.activateWindow?(window.id)
-            store.performCommand(.openSnippets, in: window)
-        }
+        store.newWindow(quickLink: true)
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
@@ -305,6 +300,31 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     var browserWindow: BrowserWindowState? { activeController?.state }
     var activeWindow: BrowserWindowState? { browserWindow ?? store.windows.first }
     private var activeStore: BrowserStore { activeController?.store ?? store }
+    private func observeNotices(in source: BrowserStore) -> AnyCancellable {
+        source.$message.compactMap { $0 }.sink { [weak self] _ in self?.scheduleNoticePresentation() }
+    }
+    @objc private func scheduleNoticePresentation() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let parent = NSApp.keyWindow, parent.isVisible, NSApp.modalWindow == nil,
+                  parent.sheetParent == nil, parent.attachedSheet == nil else { return }
+            let controller = self.activeController
+            let source: BrowserStore
+            if let controller {
+                guard !controller.state.closing else { return }
+                source = controller.store
+            } else if parent === self.settingsWindow || parent === self.bookmarkManagerWindow || parent === self.onboardingController?.window {
+                source = self.store
+            } else { return }
+            guard !source.isQuitting, let notice = source.message else { return }
+            source.message = nil
+            if let controller {
+                controller.state.notice = notice
+            } else {
+                SuyeDialog.showNotice(title: notice.title, message: notice.explanation, symbol: notice.symbol,
+                                      detail: notice.detail, on: parent)
+            }
+        }
+    }
     private var normalWindow: BrowserWindowState? {
         if let activeController, activeController.store === store, !activeController.state.isQuickLink, !activeController.state.closing {
             return activeController.state
@@ -336,13 +356,17 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         if let privateStore { privateStore.newWindow(); return }
         let session = BrowserStore(preferences: preferences, isPrivate: true)
         privateStore = session
+        privateNoticeObservation = observeNotices(in: session)
         session.createWindow = { [weak self, weak session] window in
             if let self, let session { self.showBrowser(window, store: session) }
         }
         session.closeWindow = { [weak self, weak session] id in
             guard let self else { return }
             self.controllers.removeValue(forKey: id)?.window?.close()
-            if let session, session.windows.isEmpty, self.privateStore === session { self.privateStore = nil }
+            if let session, session.windows.isEmpty, self.privateStore === session {
+                self.privateNoticeObservation = nil
+                self.privateStore = nil
+            }
         }
         session.activateWindow = store.activateWindow
         session.minimizeWindow = store.minimizeWindow
@@ -470,7 +494,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     private func commandItem(_ command: BrowserCommand, key: String = "", modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
         let item = ActionMenuItem(tr(command.titleKey), key: key, modifiers: modifiers) { [weak self] in
             guard let self else { return }
-            if (command == .toggleFavorite || command == .openSnippets),
+            if command == .toggleFavorite,
                let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
             let chromeCommands: [BrowserCommand: String] = [.find: "IDC_FIND", .printPage: "IDC_PRINT", .zoomIn: "IDC_ZOOM_PLUS", .zoomOut: "IDC_ZOOM_MINUS", .resetZoom: "IDC_ZOOM_NORMAL", .developerTools: "IDC_DEV_TOOLS", .restoreClosed: "IDC_RESTORE_TAB"]
             if let name = chromeCommands[command], PBEngine.handleExtensionCommand(name) { return }
@@ -483,7 +507,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return false }
             if command == .restoreClosed { return !self.activeStore.closedTabs.isEmpty || (NSApp.keyWindow != nil && self.browserWindow == nil && NSApp.keyWindow !== self.settingsWindow) }
             guard let window = self.browserWindow else {
-                return command != .toggleFavorite && command != .openSnippets && NSApp.keyWindow != nil && NSApp.keyWindow !== self.settingsWindow
+                return command != .toggleFavorite && NSApp.keyWindow != nil && NSApp.keyWindow !== self.settingsWindow
             }
             return window.library == nil && self.activeStore.commandAvailable(command, in: window)
         }
@@ -497,6 +521,10 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             let check = ActionMenuItem(tr("检查更新…")) { [weak self] in self?.updates.check() }
             check.enabledWhen = { [weak self] in self?.updates.canCheck ?? false }
             appItems.append(check)
+        } else if Bundle.main.bundleIdentifier == "app.pace.browser",
+                  Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") == nil,
+                  let releaseURL = URL(string: "https://github.com/lvminbo/Suye/releases/latest") {
+            appItems.append(ActionMenuItem(tr("下载正式版…")) { NSWorkspace.shared.open(releaseURL) })
         }
         menu(tr("Suye"), into: main, items: appItems + [
             .separator(),
@@ -520,15 +548,13 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             ActionMenuItem(tr("新建无痕窗口"), key: "n", modifiers: [.command, .shift]) { [weak self] in self?.openPrivateWindow() },
             ActionMenuItem(tr("关闭标签页"), key: "w") { [weak self] in
                 guard let self else { return }
+                guard NSApp.keyWindow?.sheetParent == nil, NSApp.keyWindow?.attachedSheet == nil else { return }
                 if PBEngine.handleExtensionCommand("IDC_CLOSE_TAB") { return }
                 if let aboutWindow = self.aboutWindow, aboutWindow.isKeyWindow { aboutWindow.performClose(nil) }
                 else if NSApp.keyWindow === self.onboardingController?.window { self.onboardingController?.window?.performClose(nil) }
                 else if NSApp.keyWindow === self.settingsWindow { self.settingsWindow?.performClose(nil) }
                 else if NSApp.keyWindow === self.bookmarkManagerWindow { self.bookmarkManagerWindow?.performClose(nil) }
                 else if NSApp.keyWindow === self.bookmarkEditorWindow { self.bookmarkEditorWindow?.performClose(nil) }
-                else if let window = self.browserWindow, window.snippetsPresentation != nil {
-                    self.activeStore.dismissSnippets(in: window)
-                }
                 else if let preview = self.browserWindow?.preview { self.activeStore.close(preview.id) }
                 else if let window = self.activeWindow {
                     let selected = window.selectedSidebarTabs.intersection(self.activeStore.ordinaryTabIDs(in: window))
@@ -537,6 +563,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 }
             },
             ActionMenuItem(tr("关闭窗口"), key: "w", modifiers: [.command, .shift]) {
+                guard NSApp.keyWindow?.sheetParent == nil, NSApp.keyWindow?.attachedSheet == nil else { return }
                 if PBEngine.handleExtensionCommand("IDC_CLOSE_WINDOW") { return }
                 NSApp.keyWindow?.performClose(nil)
             }, .separator(),
@@ -594,7 +621,6 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             commandItem(.clearTabs), commandItem(.restoreCleared), .separator(),
             commandItem(.history, key: "h", modifiers: [.command, .shift]),
             commandItem(.archive),
-            commandItem(.openSnippets, key: KeyboardAction.openSnippets.key, modifiers: [.command, .option]),
             commandItem(.fillPassword),
             commandItem(.readerMode), commandItem(.pictureInPicture), commandItem(.playPauseMedia),
             commandItem(.saveToReadingList), commandItem(.readingList), commandItem(.feeds),

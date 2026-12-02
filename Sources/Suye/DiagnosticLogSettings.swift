@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 enum DiagnosticLogExport {
     @MainActor static func show() {
+        let parent = NSApp.keyWindow
         let panel = NSSavePanel()
         if let format = UTType(filenameExtension: "jsonl") {
             panel.allowedContentTypes = [format]
@@ -14,11 +15,8 @@ enum DiagnosticLogExport {
         do { try DiagnosticLog.shared.export(to: url) }
         catch {
             DiagnosticLog.shared.record(.error, "diagnostics.export_failed", error: error)
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = tr("无法导出诊断日志")
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
+            SuyeDialog.showNotice(title: tr("无法导出诊断日志"), symbol: "doc.badge.exclamationmark",
+                                  detail: error.localizedDescription, on: parent?.isVisible == true ? parent : nil)
         }
     }
 }

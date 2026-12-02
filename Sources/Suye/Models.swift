@@ -117,6 +117,7 @@ struct SavedTab: Codable {
     var contentColorHex: String? = nil
     var lastUsedAt: Date? = nil
     var openedFromResidentDrag: Bool? = nil
+    var residentPageClosed: Bool? = nil
 }
 struct ArchivedTab: Codable, Identifiable {
     var id = UUID()
@@ -680,7 +681,12 @@ struct PreferencesData: Codable {
     var browsing: BrowsingOptions { get { browserOptions ?? BrowsingOptions() } set { browserOptions = newValue } }
     var searchEngine = "Google"
     var downloadDirectory = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory() + "/Downloads"
-    var askDownload = true
+    // The original askDownload key stored the old opt-out default as well as explicit choices.
+    var downloadLocationPrompt: Bool?
+    var askDownload: Bool {
+        get { downloadLocationPrompt ?? false }
+        set { downloadLocationPrompt = newValue }
+    }
     var downloadOpenRules: [String: DownloadOpenDestination]?
 }
 enum SitePalette: String, Codable, CaseIterable, Identifiable {
@@ -830,7 +836,8 @@ enum LocalFiles {
         registryLock.lock(); defer { registryLock.unlock() }; return notices
     }
     private static func recordNotice(_ message: String) {
-        registryLock.lock(); defer { registryLock.unlock() }; notices.append(message)
+        registryLock.lock(); defer { registryLock.unlock() }
+        if !notices.contains(message) { notices.append(message) }
     }
     private static func state(for name: String) -> FileState {
         registryLock.lock(); defer { registryLock.unlock() }
@@ -1002,7 +1009,7 @@ enum BrowsingFlag: String, CaseIterable {
     case iconSidebar, globalBrowsingShortcuts
     var defaultValue: Bool {
         switch self {
-        case .tabHoverPreview, .compactHover, .compactFlash, .newTabOverlay, .newTabOnTop, .foregroundLinks, .popupsInTabs, .previewPinnedLinks,
+        case .tabHoverPreview, .compactHover, .compactFlash, .newTabOverlay, .newTabOnTop, .foregroundLinks, .popupsInTabs,
              .middleClickClose, .recentTabCycle, .recentOnClose, .suggestTabs, .suggestBookmarks, .suggestHistory, .suggestRecentSearches, .searchEngineSuggestions: return true
         default: return false
         }
@@ -1063,7 +1070,6 @@ struct KeyboardAction: Identifiable {
     var defaultKey: BrowserShortcutKey { BrowserShortcutKey(key: key, modifiers: modifiers) }
     static let toggleFavorite = KeyboardAction(title: "移入或移出固定区", key: "d", storedID: "移到收藏区")
     static let addBookmark = KeyboardAction(title: "添加书签…", key: "", modifiers: 0)
-    static let openSnippets = KeyboardAction(title: "打开速查", key: "k", modifiers: 3)
     static let pastePlainText = KeyboardAction(title: "粘贴为纯文本", key: "v", modifiers: 5)
     static let focusNextPane = KeyboardAction(title: "聚焦下一个分屏", key: "]", modifiers: 3)
     static let all: [KeyboardAction] = [
@@ -1077,7 +1083,7 @@ struct KeyboardAction: Identifiable {
         .init(title: "放大网页", key: "+"), .init(title: "缩小网页", key: "-"), .init(title: "实际大小", key: "0"),
         .init(title: "访问历史记录", key: "h", modifiers: 5), .init(title: "管理书签…", key: "b", modifiers: 3),
         .init(title: "下载", key: "j", modifiers: 5), .init(title: "开发者工具", key: "i", modifiers: 3),
-        .init(title: "撤销布局更改", key: "z", modifiers: 3), toggleFavorite, addBookmark, openSnippets, pastePlainText, focusNextPane
+        .init(title: "撤销布局更改", key: "z", modifiers: 3), toggleFavorite, addBookmark, pastePlainText, focusNextPane
     ]
     static func migratingFavorites(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
         guard var keys = overrides else { return nil }
@@ -1097,11 +1103,17 @@ struct KeyboardAction: Identifiable {
         return all.first { $0.id != action && (overrides[$0.id] ?? $0.defaultKey) == candidate }?.title
     }
     static func preservingExistingShortcuts(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
-        guard var keys = overrides else { return nil }
-        for action in [openSnippets, pastePlainText, focusNextPane] where keys[action.id] == nil {
+        guard var keys = supportedOverrides(overrides) else { return nil }
+        for action in [pastePlainText, focusNextPane] where keys[action.id] == nil {
             if conflict(action.defaultKey, for: action.id, overrides: keys) != nil { keys[action.id] = .unassigned }
         }
         return keys
+    }
+    static func supportedOverrides(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
+        guard let overrides else { return nil }
+        let supportedIDs = Set(all.map(\.id))
+        let keys = overrides.filter { supportedIDs.contains($0.key) }
+        return keys.isEmpty ? nil : keys
     }
 }
 
@@ -1221,6 +1233,9 @@ struct BrowserDownload: Codable, Identifiable {
     var resumable: Bool?
     var failure: String?
     var date = Date()
+    // Older completed records have no open state.
+    var opened: Bool?
+    var isUnopened: Bool { status == .complete && opened == false }
     var liveIdentity: DownloadEngineIdentity? {
         guard let engineID, engineID > 0, let engineStartMilliseconds, engineStartMilliseconds > 0 else { return nil }
         return DownloadEngineIdentity(id: engineID, started: engineStartMilliseconds)

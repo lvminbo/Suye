@@ -19,8 +19,8 @@ struct ShortcutSettings: View {
                     preferences.values.browsing.shortcuts = nil
                 }.disabled(overrides.isEmpty)
             }.padding(.bottom, 8)
-            if matches("全局浏览快捷键", "⌃⌥⌘N ⌃⌥⌘K") {
-                SettingsControlRow(title: "全局浏览快捷键", detail: "⌃⌥⌘N 打开临时浏览窗口，⌃⌥⌘K 打开速查。Suye 运行时可在其他应用中使用。") {
+            if matches("全局浏览快捷键", "⌃⌥⌘N") {
+                SettingsControlRow(title: "全局浏览快捷键", detail: "Suye 运行时，在其他应用中按 ⌃⌥⌘N 可打开临时浏览窗口。") {
                     Toggle(tr("全局浏览快捷键"), isOn: Binding(
                         get: { preferences.values.browsing.enabled(.globalBrowsingShortcuts) },
                         set: { preferences.values.browsing.set(.globalBrowsingShortcuts, $0) }
@@ -56,9 +56,10 @@ struct ShortcutSettings: View {
                 Text(tr("没有找到设置")).font(.caption).settingsSecondaryText().padding(.top, 8)
             }
         }
-        .alert(tr("快捷键冲突"), isPresented: Binding(get: { !error.isEmpty }, set: { if !$0 { error = "" } })) {
-            Button(tr("好")) { error = "" }
-        } message: { Text(error) }
+        .sheet(isPresented: Binding(get: { !error.isEmpty }, set: { if !$0 { error = "" } })) {
+            SuyeDialog(title: tr("快捷键冲突"), message: error,
+                       symbol: "keyboard", tone: .warning, actionTitle: tr("知道了")) { error = "" }
+        }
     }
 
     private func matches(_ title: String, _ shortcut: String) -> Bool {

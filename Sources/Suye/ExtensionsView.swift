@@ -115,7 +115,9 @@ struct ExtensionImportPanel: View {
     }
 }
 func openExtensions(_ store: BrowserStore, url: String) {
-    if !PBEngine.openExtensionBrowser(withURL: url, title: tr("Suye 扩展")) { store.message = tr("无法打开扩展浏览窗口。") }
+    if !PBEngine.openExtensionBrowser(withURL: url, title: tr("Suye 扩展")) {
+        store.message = .init(title: tr("无法打开扩展浏览窗口。"), symbol: "puzzlepiece.extension")
+    }
 }
 struct ExtensionPicker: View {
     @ObservedObject var store: BrowserStore

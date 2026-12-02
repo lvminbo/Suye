@@ -17,7 +17,6 @@ struct WebsiteSettings: View {
     @ObservedObject var preferences: Preferences
     @State private var originInput = ""
     @State private var selectedOrigin: String?
-    @State private var confirmingClear = false
     @State private var busy = false
     @State private var result: String?
     @State private var storageEstimate: String?
@@ -117,7 +116,7 @@ struct WebsiteSettings: View {
             }
             let remaining = preferences.externalAppPermissions.filter { $0.origin != origin }
             if remaining.count != preferences.externalAppPermissions.count {
-                SettingsControlRow(title: "打开飞书客户端", detail: "此网站已获准打开飞书。") {
+                SettingsControlRow(title: "打开外部应用", detail: "此网站已获准在关联的应用中打开链接。") {
                     Button(tr("撤销允许")) { preferences.updateExternalAppPermissions(remaining) }
                 }
             }
@@ -128,7 +127,7 @@ struct WebsiteSettings: View {
                     preferences.updateExternalAppPermissions(remaining)
                 }
                 Spacer()
-                Button(tr("清除此网站数据…")) { selectedOrigin = origin; confirmingClear = true }.disabled(busy)
+                Button(tr("清除此网站数据…")) { selectedOrigin = origin }.disabled(busy)
             }.padding(.vertical, 12)
             if let tab = store.tabs.values.first(where: { WebsiteOrigin.parse($0.url) == origin && $0.web != nil && !$0.loading }),
                let page = tab.web {
@@ -155,11 +154,16 @@ struct WebsiteSettings: View {
         if let error = preferences.cookieExceptionError { Text(error).font(.caption).foregroundStyle(.red).padding(.top, 8) }
         }
         .onChange(of: origin) { _, _ in storageEstimate = nil }
-        .confirmationDialog(tr("清除此网站数据？"), isPresented: $confirmingClear, titleVisibility: .visible) {
-            Button(tr("确认清除"), role: .destructive) { if let selectedOrigin { clear(selectedOrigin) } }
-            Button(tr("取消"), role: .cancel) {}
-        } message: {
-            Text((selectedOrigin ?? "") + "\n" + tr("将删除此来源的本地存储、数据库、离线缓存和网络缓存。Cookie 会按同一主域名清理，其他子域名也可能退出登录。现有网页不会自动刷新，也可能重新写入数据。"))
+        .sheet(isPresented: Binding(get: { selectedOrigin != nil }, set: { if !$0 { selectedOrigin = nil } })) {
+            if let origin = selectedOrigin {
+                SuyeDialog(title: tr("清除此网站数据？"),
+                           message: tr("将清除此网站的存储和缓存。同一主域名下的网站也可能退出登录，已打开的网页可能重新写入数据。"),
+                           symbol: "trash", tone: .destructive, detail: origin, detailSymbol: "globe",
+                           actionTitle: tr("清除数据"), cancel: { selectedOrigin = nil }) {
+                    selectedOrigin = nil
+                    clear(origin)
+                }
+            }
         }
     }
     private func protocolRow(_ kind: String, title: String) -> some View {

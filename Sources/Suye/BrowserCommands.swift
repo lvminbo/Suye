@@ -2,7 +2,7 @@ import Foundation
 
 enum BrowserCommand: String, CaseIterable, Identifiable {
     case settings, newWindow, restoreClosed, clearTabs, restoreCleared, toggleSidebar, splitRight, splitBottom, unsplit, detach
-    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite, fillPassword, openSnippets, promotePreview
+    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite, fillPassword, promotePreview
     case minimizeWindow, closeWindow, manageExtensions
     case focusNextPane, swapSplitPanes, equalizeSplit, toggleSplitLinks, openLinkList, readerMode
     case savedSplits, saveSplit, readingList, saveToReadingList, pictureInPicture, feeds, playPauseMedia
@@ -32,7 +32,6 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .minimizeWindow: return "最小化窗口"
         case .closeWindow: return "关闭窗口"
         case .manageExtensions: return "管理与迁移扩展…"
-        case .openSnippets: return KeyboardAction.openSnippets.title
         case .fillPassword: return "填写网站密码…"
         case .settings: return "打开设置"
         case .newWindow: return "新建窗口"
@@ -85,7 +84,6 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .minimizeWindow: return "minimize window 最小化 窗口"
         case .closeWindow: return "close window 关闭 窗口"
         case .manageExtensions: return "manage extensions add extension 扩展 管理扩展 扩展设置"
-        case .openSnippets: return "snippets quick reference saved text 速查 常用片段 查资料"
         case .fillPassword: return "fill saved website login password credentials 填写 密码 登录"
         case .settings: return "settings preferences 设置 偏好"
         case .newWindow: return "new window 新窗口"
@@ -116,12 +114,59 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
     }
     func matches(_ query: String) -> Bool {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().split(whereSeparator: { $0.isWhitespace })
-        let haystack = (titleKey + " " + aliases).lowercased()
+        let haystack = (titleKey + " " + tr(titleKey) + " " + aliases).lowercased()
         return words.allSatisfy { haystack.contains($0) }
+    }
+
+    func isExactMatch(_ query: String, title: String) -> Bool {
+        let names = [title, titleKey, rawValue] + (self == .settings ? ["preferences", "设置", "偏好"] : [])
+        return names.contains { LibrarySearchQuery.normalize($0.trimmingCharacters(in: CharacterSet(charactersIn: "…"))) == query }
+    }
+
+    var symbol: String {
+        switch self {
+        case .settings: return "gearshape"
+        case .newWindow: return "macwindow.badge.plus"
+        case .restoreClosed, .restoreCleared, .restoreDeduplicated: return "arrow.uturn.backward"
+        case .clearTabs: return "trash"
+        case .deduplicateTabs: return "square.on.square"
+        case .toggleSidebar: return "sidebar.left"
+        case .splitRight, .unsplit: return "rectangle.split.2x1"
+        case .splitBottom: return "rectangle.split.1x2"
+        case .detach, .promotePreview: return "arrow.up.right.square"
+        case .capturePage: return "camera"
+        case .archive: return "archivebox"
+        case .toggleFavorite, .pin: return "pin"
+        case .fillPassword: return "key"
+        case .minimizeWindow: return "minus.rectangle"
+        case .closeWindow: return "xmark.rectangle"
+        case .manageExtensions: return "puzzlepiece.extension"
+        case .focusNextPane, .swapSplitPanes: return "arrow.left.arrow.right"
+        case .equalizeSplit: return "equal"
+        case .toggleSplitLinks, .openLinkList: return "link"
+        case .readerMode: return "doc.text"
+        case .savedSplits, .saveSplit: return "square.grid.2x2"
+        case .readingList, .saveToReadingList: return "eyeglasses"
+        case .pictureInPicture: return "pip"
+        case .feeds: return "dot.radiowaves.left.and.right"
+        case .playPauseMedia: return "playpause"
+        case .copyURL, .copyCleanURL, .copySplitLinks: return "doc.on.doc"
+        case .resetPinned: return "arrow.counterclockwise"
+        case .mute: return "speaker.slash"
+        case .find: return "magnifyingglass"
+        case .printPage: return "printer"
+        case .zoomIn: return "plus.magnifyingglass"
+        case .zoomOut: return "minus.magnifyingglass"
+        case .resetZoom: return "1.magnifyingglass"
+        case .history: return "clock.arrow.circlepath"
+        case .bookmarks: return "bookmark"
+        case .downloads: return "arrow.down.to.line"
+        case .developerTools: return "chevron.left.forwardslash.chevron.right"
+        }
     }
 }
 struct CommandResult: Identifiable {
-    enum Target { case navigate(String), tab(UUID), url(String), search(String), folder(UUID), command(BrowserCommand) }
+    enum Target { case navigate(String), tab(UUID), url(String), search(String), siteSearch(SearchProvider, String), folder(UUID), command(BrowserCommand) }
     enum Source: String {
         case tab = "标签页"
         case favorite = "固定标签"
@@ -159,6 +204,11 @@ struct CommandResult: Identifiable {
     var location: String? = nil
     var target: Target
 
+    var symbol: String {
+        if case .command(let command) = target { return command.symbol }
+        return source.symbol
+    }
+
     var displayTitle: String {
         guard let address else { return title }
         let site = SiteSuggestions.site(for: address)
@@ -168,5 +218,51 @@ struct CommandResult: Identifiable {
             return site ?? tr("无标题页面")
         }
         return trimmed
+    }
+
+    var displaySite: String? {
+        guard source.showsWebsiteIcon, let address, let site = SiteSuggestions.site(for: address),
+              site.caseInsensitiveCompare(displayTitle) != .orderedSame else { return nil }
+        return site
+    }
+
+    static func preferred(among candidates: [CommandResult], for input: String, activeTab: UUID?, activeURL: String?) -> CommandResult? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = LibrarySearchQuery.normalize(trimmed)
+        guard !query.isEmpty, !AddressResolver.isAddress(trimmed) else { return nil }
+        let exactCommands = candidates.filter { row in
+            if case .command(let command) = row.target { return command.isExactMatch(query, title: row.title) }
+            return false
+        }
+        if exactCommands.count == 1 { return exactCommands.first }
+        if let folder = candidates.first(where: { $0.source == .folder && LibrarySearchQuery.normalize($0.title) == query }) { return folder }
+        guard !query.contains(where: \.isWhitespace) else { return nil }
+
+        var best: CommandResult?
+        var bestScore = 0
+        for row in candidates {
+            let score: Int
+            switch row.target {
+            case .tab(let id) where id != activeTab:
+                let title = LibrarySearchQuery.normalize(row.title)
+                let words = title.split { !$0.isLetter && !$0.isNumber }
+                if row.matchesSiteName(query) { score = 4 }
+                else if title == query { score = 3 }
+                else if words.contains(Substring(query)) { score = 2 }
+                else { score = 0 }
+            case .url where (row.source == .history || row.source == .bookmark) && row.address != activeURL:
+                score = row.matchesSiteName(query) ? 1 : 0
+            default:
+                score = 0
+            }
+            if score > bestScore { best = row; bestScore = score }
+        }
+        return best
+    }
+
+    private func matchesSiteName(_ query: String) -> Bool {
+        guard let address, let site = SiteSuggestions.site(for: address),
+              let hostName = site.split(separator: ".").first else { return false }
+        return LibrarySearchQuery.normalize(String(hostName)) == query
     }
 }

@@ -73,6 +73,7 @@ final class ApplicationUpdates: NSObject, ObservableObject, SPUUserDriver, SPUUp
         checkObservation = updater.observe(\.canCheckForUpdates) { [weak self] _, _ in
             DispatchQueue.main.async { self?.canCheck = self?.updater?.canCheckForUpdates ?? false }
         }
+        if updater.automaticallyChecksForUpdates { updater.checkForUpdatesInBackground() }
     }
 
     func check() { updater?.checkForUpdates() }

@@ -249,5 +249,26 @@ extension StoreTests {
         precondition(privacy.closedTabs.isEmpty && privacy.clearedTabBatches.isEmpty && privacyWindow.clearConfirmationBatchID == nil)
         precondition(BrowserCommand.clearTabs.matches("清理") && BrowserCommand.restoreCleared.matches("restore clear"))
         print("PASS: Clear History during pending Chromium approval cannot recreate cleared recovery records")
+
+        do {
+            let byAge = fresh()
+            byAge.newWindow(url: "https://age.example/old")
+            let ageWindow = byAge.windows[0], old = ageWindow.active!
+            byAge.newTab(url: "https://age.example/recent", in: ageWindow)
+            let recent = ageWindow.active!
+            byAge.newTab(url: "https://age.example/visible", in: ageWindow)
+            let visible = ageWindow.active!
+            byAge.newTab(url: "https://age.example/pin", in: ageWindow)
+            let pinned = ageWindow.active!
+            byAge.setPinned(pinned, true)
+            byAge.selectTab(visible)
+            let now = Date()
+            for id in [old, visible, pinned] { byAge.tabs[id]?.lastUsedAt = now.addingTimeInterval(-3_600) }
+            precondition(byAge.ordinaryTabIDs(in: ageWindow, olderThan: .hour, now: now) == [old])
+            precondition(byAge.ordinaryTabIDs(in: ageWindow, olderThan: .day, now: now).isEmpty)
+            byAge.clearOrdinaryTabs(in: ageWindow, olderThan: .hour); finish(byAge, ageWindow)
+            precondition(Set(ageWindow.ids) == Set([recent, visible, pinned]))
+            precondition(byAge.clearedBatch(in: ageWindow)?.entries.map(\.tab.id) == [old])
+        }
     }
 }

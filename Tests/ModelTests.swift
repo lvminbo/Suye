@@ -194,6 +194,10 @@ enum ModelTests {
         precondition(KeyboardAction.migratingFavorites(migrated) == migrated)
         let customFavoriteKey = [KeyboardAction.toggleFavorite.id: bookmarkKey]
         precondition(KeyboardAction.toggleFavorite.id == "移到收藏区" && KeyboardAction.migratingFavorites(customFavoriteKey) == customFavoriteKey)
+        let plainPaste = KeyboardAction.pastePlainText
+        precondition(plainPaste.defaultKey.label == "⇧⌘V")
+        precondition(KeyboardAction.preservingExistingShortcuts(["新标签页": plainPaste.defaultKey, "Retired Command": commandD]) ==
+            ["新标签页": plainPaste.defaultKey, plainPaste.id: .unassigned])
         browserPrefs.browsing.shortcuts = ["新标签页": .init(key: "y", modifiers: 3)]
         let optionsRoundTrip = try JSONDecoder().decode(PreferencesData.self, from: JSONEncoder().encode(browserPrefs))
         precondition(optionsRoundTrip.browsing == browserPrefs.browsing && upgraded.browsing.engines.isEmpty)
@@ -396,12 +400,17 @@ enum ModelTests {
 private func checkSettingsBackup(in directory: URL) throws {
     let origin = "https://settings.example"
     var source = PreferencesData()
+    precondition(!source.askDownload)
+    var legacyPreferences = try JSONSerialization.jsonObject(with: JSONEncoder().encode(source)) as! [String: Any]
+    legacyPreferences["askDownload"] = true
+    let migrated = try JSONDecoder().decode(PreferencesData.self, from: JSONSerialization.data(withJSONObject: legacyPreferences))
+    precondition(!migrated.askDownload)
     source.onboardingCompleted = true
     source.language = "en"
     source.theme = "dark"
     source.zoom = 125
     source.downloadDirectory = directory.path
-    source.askDownload = false
+    source.askDownload = true
     source.browsing.recentSearches = ["source search history"]
     let engine = SearchProvider(name: "Example", keyword: "ex", template: origin + "/search?q=%s")
     source.browsing.engines = [engine]
@@ -427,9 +436,16 @@ private func checkSettingsBackup(in directory: URL) throws {
     current.browsing.recentSearches = ["local search history"]
     let restored = decoded.restoredPreferences(over: current, installedExtensions: [installed, unrelated])
     precondition(restored.theme == "dark" && restored.language == "en" && restored.zoom == 125)
-    precondition(restored.downloadDirectory == directory.path && !restored.askDownload)
+    precondition(restored.downloadDirectory == directory.path && restored.askDownload)
     precondition(restored.browsing.engines == [engine] && restored.searchEngine == engine.id.uuidString)
     precondition(restored.browsing.shortcuts == source.browsing.shortcuts)
+    let legacyFile = file.replacingOccurrences(of: "\"shortcuts\" : {", with: """
+    "shortcuts" : {
+      "Retired Command" : { "key" : "t", "modifiers" : 3 },
+    """)
+    precondition(legacyFile != file)
+    let legacy = try SettingsBackup.decode(Data(legacyFile.utf8))
+    precondition(legacy.preferences.browsing.shortcuts == source.browsing.shortcuts)
     precondition(restored.browsing.recentSearches == ["local search history"] && restored.onboardingCompleted == false)
     precondition(restored.websites.policy(.notifications, origin: origin) == "allow" && restored.websites.blockThirdPartyCookies == true)
     precondition(restored.websites.languages == ["en-US", "zh-CN"] && restored.siteAppearances == source.siteAppearances)

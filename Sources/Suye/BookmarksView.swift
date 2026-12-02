@@ -170,13 +170,16 @@ struct BookmarksView: View {
         .onAppear { if service.ready { refresh() } else if !service.loading { service.retry() } }
         .sheet(item: $edit) { request in BookmarkEditForm(service: service, request: request) }
         .sheet(isPresented: $importing) { BrowserImportPanel(store: store) }
-        .alert(tr("删除所选书签？"), isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } })) {
-            Button(tr("取消"), role: .cancel) { deleting = [] }
-            Button(tr("删除"), role: .destructive) {
+        .sheet(isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } })) {
+            SuyeDialog(title: tr("删除所选书签？"),
+                       message: tr("文件夹中的书签也会删除。已打开的网页和收藏不受影响。"),
+                       symbol: "bookmark", tone: .destructive, actionTitle: tr("删除"), cancel: { deleting = [] }) {
                 let ids = deleting.filter { id in !service.ancestors(of: id).dropLast().contains { deleting.contains($0.id) } }
-                deleting = []; service.batch(ids.map { ["op": "remove", "nodeId": $0] }); selected = []
+                deleting = []
+                service.batch(ids.map { ["op": "remove", "nodeId": $0] })
+                selected = []
             }
-        } message: { Text(tr("文件夹中的书签也会删除。已打开的网页和收藏不受影响。")) }
+        }
         .onChange(of: service.roots) { _, _ in if let folderID, service.node(folderID) == nil { self.folderID = nil }; selected = selected.filter { service.node($0) != nil } }
     }
     private func exportBookmarks() {

@@ -37,7 +37,9 @@ extension BrowserStore {
         guard !isQuitting else { completion(nil); return }
         guard incoming.isEmpty || bookmarkService.ready else {
             DiagnosticLog.shared.record(.warning, "import.bookmark_service_unavailable")
-            message = tr("书签服务尚未就绪，请稍后重试"); completion(nil); return
+            message = Notice(title: tr("书签服务尚未就绪"), explanation: tr("请稍后重试。"), symbol: "bookmark")
+            completion(nil)
+            return
         }
         let previousHistory = history
         let merged = BrowserImportMerge.merge(bookmarks: [], history: history, incomingBookmarks: [], incomingHistory: visits)

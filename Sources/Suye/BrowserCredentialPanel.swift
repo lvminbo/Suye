@@ -78,12 +78,19 @@ struct BrowserCredentialPanel: View {
         .fileImporter(isPresented: $openingFile, allowedContentTypes: [.commaSeparatedText]) { result in
             if case .success(let url) = result { readFile(url) }
         }
-        .confirmationDialog(tr("删除已保存的密码？"), isPresented: Binding(
+        .sheet(isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
-        ), presenting: removing) { login in
-            Button(tr("删除"), role: .destructive) { delete(login) }
-        } message: { login in
-            Text(login.origin + " · " + login.username)
+        )) {
+            if let login = removing {
+                SuyeDialog(title: tr("删除已保存的密码？"),
+                           message: tr("Suye 将从本机钥匙串移除此网站的登录密码。"),
+                           symbol: "key", tone: .destructive, detail: login.origin + "\n" + login.username,
+                           detailSymbol: "person.crop.circle", actionTitle: tr("删除密码"),
+                           cancel: { removing = nil }) {
+                    removing = nil
+                    delete(login)
+                }
+            }
         }
     }
 

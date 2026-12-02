@@ -32,6 +32,7 @@ struct SettingsBackup: Codable {
         self.preferences = preferences
         self.preferences.onboardingCompleted = nil
         self.preferences.browserOptions?.recentSearches = nil
+        self.preferences.browserOptions?.shortcuts = KeyboardAction.supportedOverrides(preferences.browserOptions?.shortcuts)
         self.preferences.extensionSettings = nil
         extensions = Dictionary(installedExtensions.map { ($0.id, ExtensionSettings($0)) }, uniquingKeysWith: { first, _ in first })
         self.softwareUpdates = softwareUpdates
@@ -57,7 +58,10 @@ struct SettingsBackup: Codable {
         let decoder = JSONDecoder()
         guard let header = try? decoder.decode(Header.self, from: data), header.format == format else { throw Failure.invalid }
         guard header.version == version else { throw Failure.unsupportedVersion }
-        guard let backup = try? decoder.decode(Self.self, from: data), backup.isValid else { throw Failure.invalid }
+        guard var backup = try? decoder.decode(Self.self, from: data) else { throw Failure.invalid }
+        let shortcuts = KeyboardAction.supportedOverrides(backup.preferences.browserOptions?.shortcuts)
+        backup.preferences.browserOptions?.shortcuts = shortcuts
+        guard backup.isValid else { throw Failure.invalid }
         return backup
     }
 

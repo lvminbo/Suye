@@ -164,16 +164,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
     }
 
     func page(_ page: PBWebView, allowsExternalApplication application: String, scheme: String, origin: String) -> Bool {
-        guard let store, !store.isPrivate else { return false }
+        guard page === web, let store, !store.isPrivate else { return false }
         return store.preferences.externalAppPermissions.contains(.init(origin: origin, scheme: scheme, application: application))
     }
 
     func page(_ page: PBWebView, rememberExternalApplication application: String, scheme: String, origin: String) {
-        guard let store, !store.isPrivate, store.owner(of: id) != nil || store.previewWindow(for: id) != nil else { return }
+        guard page === web, WebsiteOrigin.parse(url) == origin,
+              let store, !store.isPrivate, store.owner(of: id) != nil || store.previewWindow(for: id) != nil else { return }
         let rule = ExternalAppPermission(origin: origin, scheme: scheme, application: application)
         let permissions = store.preferences.externalAppPermissions
         if !permissions.contains(rule), !store.preferences.updateExternalAppPermissions(permissions + [rule]) {
-            (store.previewWindow(for: id) ?? store.owner(of: id))?.showTransientNotice(tr("无法记住打开飞书的选择"))
+            (store.previewWindow(for: id) ?? store.owner(of: id))?.showTransientNotice(tr("无法记住此网站的权限"))
         }
     }
 
@@ -213,7 +214,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
     var readerRequest: UUID?
     var pendingSuspend = false
     var pendingReset: String?
-    var pendingFavoriteRemoval = false
+    var pendingResidentClose = false
     var pendingArchive = false
     var lastUsedAt = Date()
     var lastSleepProbeAt = Date.distantPast
@@ -268,7 +269,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
         DispatchQueue.main.async { [weak self, weak page] in
             guard let self, let page, self.web === page, self.readerArticle == nil, page.window?.isKeyWindow == true,
                   let store = self.store, let window = store.previewWindow(for: self.id) ?? store.owner(of: self.id),
-                  !window.showCommand, window.snippetsPresentation == nil, !window.closing,
+                  !window.showCommand, !window.closing,
                   store.focusedTab(in: window) === self else { return }
             page.focusPage()
         }
@@ -312,7 +313,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
     var snapshot: SavedTab {
         SavedTab(id: id, url: url, title: title, customTitle: customTitle, pinned: pinned, pinnedURL: pinnedURL,
                  customIcon: customIcon, favoriteID: favoriteID, contentColorHex: contentColorHex, lastUsedAt: lastUsedAt,
-                 openedFromResidentDrag: openedFromResidentDrag ? true : nil)
+                 openedFromResidentDrag: openedFromResidentDrag ? true : nil, residentPageClosed: pinned && suspended ? true : nil)
     }
     func setZoom(_ percent: Int) {
         zoomOverride = min(300, max(50, percent)); web?.setPageZoom(Double(zoomOverride!) / 100)
@@ -377,6 +378,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
         if preview && store.preferences.values.peek { store.openPreview(url, from: id) }
         else { store.newTab(url: url, in: store.owner(of: id) ?? store.previewWindow(for: id)) }
     }
+    func page(_ page: PBWebView, openLinkAsTab url: String, background: Bool) -> Bool {
+        guard page === web, let store, !store.isQuitting, AddressCopyText.isWebLink(url),
+              let window = store.owner(of: id) ?? store.previewWindow(for: id), !window.closing else { return false }
+        store.newTab(url: url, in: window, activate: !background && store.preferences.values.browsing.enabled(.foregroundLinks))
+        return true
+    }
     private func detectLoginForm() {
         guard let store, !store.isPrivate, let web, let origin = WebsiteOrigin.parse(url), origin.hasPrefix("https://") else { return }
         let address = url
@@ -391,17 +398,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
     func page(_ page: PBWebView, openLinkInSplit url: String) {
         guard page === web else { return }
         store?.openLinkInSplit(url, beside: id)
-    }
-    func canSaveSnippet(from page: PBWebView) -> Bool {
-        guard page === web, let store, let window = store.previewWindow(for: id) ?? store.owner(of: id),
-              window.snippetsPresentation == nil else { return false }
-        return store.commandAvailable(.openSnippets, in: window)
-    }
-    func page(_ page: PBWebView, saveSnippet selection: String, source: String, asLink: Bool) {
-        guard canSaveSnippet(from: page), let store, let window = store.previewWindow(for: id) ?? store.owner(of: id),
-              !selection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !asLink || Snippet.webURL(selection) != nil else { return }
-        store.openSnippets(in: window, draft: SnippetDraft(selection: selection, source: source, asLink: asLink))
     }
     func page(_ page: PBWebView, routeResidentLink url: String, newContext: Bool, background: Bool) -> Bool {
         guard page === web else { return false }
@@ -423,23 +419,26 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
         if pendingSuspend {
             pendingSuspend = false; suspended = true; loading = false; back = false; forward = false
             if let reset = pendingReset { url = reset; title = "" }; pendingReset = nil
+            if pendingResidentClose {
+                pendingResidentClose = false
+                store?.finishResidentPageClose(id)
+            }
             store?.objectWillChange.send(); store?.scheduleSave()
         } else { store?.removeClosedTab(id) }
     }
     func pageCloseCancelled(_ page: PBWebView) {
         pendingArchive = false
-        pendingSuspend = false; pendingReset = nil; pendingFavoriteRemoval = false
+        pendingSuspend = false; pendingReset = nil; pendingResidentClose = false
         if let window = store?.owner(of: id) ?? store?.previewWindow(for: id) {
             window.closing = false
             window.closingTabs.removeAll()
             window.closingSnapshot = nil
         }
         store?.finishTabClearRequest(id)
-        if favoriteID != nil { store?.selectTab(id) }
     }
-    func suspend(reset: String? = nil) {
+    func suspend(reset: String? = nil, confirmationWindow: NSWindow? = nil) {
         guard !pendingSuspend else { return }
-        if let web { pendingReset = reset; pendingSuspend = true; web.closePage() }
+        if let web { pendingReset = reset; pendingSuspend = true; web.closePage(withConfirmationWindow: confirmationWindow) }
         else { suspended = true; if let reset { url = reset; title = "" }; store?.scheduleSave() }
     }
     func pageFocused(_ page: PBWebView) {
@@ -550,6 +549,7 @@ final class BrowserWindowState: ObservableObject, Identifiable {
     @Published var isQuickLink = false
     @Published var clearConfirmationBatchID: UUID?
     var clearConfirmationTask: DispatchWorkItem?
+    @Published var notice: BrowserStore.Notice?
     @Published var transientNotice: String?
     var transientNoticeTask: DispatchWorkItem?
     func showTransientNotice(_ text: String) {
@@ -583,7 +583,6 @@ final class BrowserWindowState: ObservableObject, Identifiable {
         DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? 0.18 : 0.40), execute: task)
     }
     @Published var showCommand = false
-    @Published var snippetsPresentation: SnippetsPresentation?
     @Published var commandText = ""
     @Published var commandEditsCurrent = false
     @Published var commandMode = false
@@ -605,7 +604,7 @@ final class BrowserWindowState: ObservableObject, Identifiable {
     var closingSnapshot: ClosedBrowserWindow?
     init(id: UUID = UUID(), groups: [PageLayout] = [], active: UUID? = nil) { self.id = id; self.groups = groups; self.active = active; recentIDs = active.map { [$0] } ?? [] }
     var ids: [UUID] { groups.flatMap(\.ids) }
-    var currentLayout: PageLayout? { groups.first { $0.ids.contains(active ?? UUID()) } ?? groups.first }
+    var currentLayout: PageLayout? { active.flatMap { id in groups.first { $0.ids.contains(id) } } }
     func canShowSitePermission(for tabID: UUID) -> Bool {
         guard !closing else { return false }
         if let preview { return preview.id == tabID }
@@ -627,8 +626,19 @@ final class BrowserWindowState: ObservableObject, Identifiable {
     }
 }
 final class BrowserStore: ObservableObject {
+    struct Notice: Identifiable {
+        let id = UUID()
+        let title: String
+        var explanation: String? = nil
+        var detail: String? = nil
+        var symbol = "exclamationmark.triangle"
+
+        static func saveFailure(_ detail: String) -> Self {
+            Self(title: tr("无法保存本地资料"), explanation: tr("最近的更改可能未写入磁盘。"), detail: detail)
+        }
+    }
+
     let preferences: Preferences
-    lazy var snippets = SnippetsLibrary()
     @Published var tabs: [UUID: BrowserTab] = [:]
     @Published var windows: [BrowserWindowState] = [] { didSet { windows.forEach(trackTabActivity) } }
     @Published var bookmarks: [Bookmark] = [] { didSet { searchRevision.bookmarks &+= 1; libraryRevision &+= 1 } }
@@ -662,7 +672,7 @@ final class BrowserStore: ObservableObject {
     @Published var draggingShortcutID: UUID?
     @Published var dragPreview: TabDragPreviewState?
     @Published var draggingID: UUID?
-    @Published var message: String?
+    @Published var message: Notice?
     var createWindow: ((BrowserWindowState) -> Void)?
     var closeWindow: ((UUID) -> Void)?
     var activateWindow: ((UUID) -> Void)?
@@ -703,7 +713,7 @@ final class BrowserStore: ObservableObject {
         do {
             try preferences.replaceSettings(with: next)
         } catch {
-            message = tr("无法保存本地资料") + ": " + error.localizedDescription
+            message = .saveFailure(error.localizedDescription)
             return
         }
         applyExtensionSettings()
@@ -795,6 +805,7 @@ final class BrowserStore: ObservableObject {
                     item.customTitle = tab.customTitle
                     item.customIcon = tab.customIcon
                     item.pinned = tab.pinned ?? false
+                    item.suspended = item.pinned && tab.residentPageClosed == true
                     item.favoriteID = tab.favoriteID
                     item.contentColorHex = tab.contentColorHex
                     item.lastUsedAt = tab.lastUsedAt ?? Date()
@@ -813,7 +824,8 @@ final class BrowserStore: ObservableObject {
                     }
                     let valid = pruned.filter { $0.ids.count <= 4 && Set($0.ids).count == $0.ids.count && $0.ids.allSatisfy { tabs[$0] != nil } }
                     if !valid.isEmpty || window.groups.isEmpty || window.groups.contains(where: { $0.ids.contains(where: placeholders.contains) }) {
-                        let active = window.active.flatMap { id in valid.contains(where: { $0.ids.contains(id) }) ? id : nil } ?? valid.first?.ids.first
+                        let active = window.active.flatMap { id in valid.contains(where: { $0.ids.contains(id) }) ? id : nil }
+                            ?? valid.lazy.flatMap(\.ids).first { tabs[$0]?.suspended == false }
                         let state = BrowserWindowState(id: window.id, groups: valid, active: active)
                         if valid.isEmpty { openAddress(in: state, newTab: true) }
                         state.savedFrame = window.frame; state.splitFractions = window.splitFractions ?? [:]
@@ -827,7 +839,12 @@ final class BrowserStore: ObservableObject {
         }
         if let first = windows.first { ensureFavoriteTabs(in: first) }
         restoreShortcutTabs()
-        if !LocalFiles.recoveryNotices.isEmpty { message = tr("部分本地资料读取失败，已保留原文件并尝试恢复备份") + "：" + LocalFiles.recoveryNotices.joined(separator: ", ") }
+        let recovery = LocalFiles.recoveryNotices
+        if !recovery.isEmpty {
+            message = Notice(title: tr("部分本地资料无法读取"),
+                             explanation: tr("Suye 已保留现有文件，并尝试读取备份。"),
+                             detail: recovery.joined(separator: "\n"), symbol: "externaldrive.badge.exclamationmark")
+        }
     }
     func owner(of id: UUID) -> BrowserWindowState? { windows.first { $0.ids.contains(id) } }
     func setSiteAppearance(_ appearance: SiteAppearance, origin: String) {
@@ -907,9 +924,6 @@ final class BrowserStore: ObservableObject {
             return !window.closing && !window.isQuickLink && window.preview == nil && pageCloseConfirmationWindow?(window.id)?.attachedSheet == nil
         case .readerMode:
             return !window.closing && window.preview == nil && tab.map { $0.readerArticle != nil || ($0.web != nil && !$0.loading && $0.failure == nil && $0.readerRequest == nil && AddressCopyText.isWebLink($0.url)) } == true
-        case .openSnippets:
-            return !isPrivate && !isQuitting && !window.isQuickLink && !window.closing &&
-                window.library == nil && pageCloseConfirmationWindow?(window.id)?.attachedSheet == nil
         case .promotePreview: return window.preview != nil && !window.closing
         case .copyURL: return tab?.url != nil && tab?.url != "about:blank"
         case .copyCleanURL: return tab.map { AddressCopyText.isWebLink($0.url) } ?? false
@@ -939,11 +953,6 @@ final class BrowserStore: ObservableObject {
     }
     func performCommand(_ command: BrowserCommand, in window: BrowserWindowState) {
         guard commandAvailable(command, in: window) else { return }
-        if command == .openSnippets {
-            if window.snippetsPresentation == nil { openSnippets(in: window) }
-            else { dismissSnippets(in: window) }
-            return
-        }
         if command == .copyURL || command == .copyCleanURL {
             if let url = focusedTab(in: window)?.url {
                 AddressCopy.copy(command == .copyCleanURL ? AddressCopyText.cleanLink(url) : url, windowID: window.id)
@@ -954,7 +963,7 @@ final class BrowserStore: ObservableObject {
         dismissAddress(in: window, refocusPage: !openingSplit)
         let tab = focusedTab(in: window)
         switch command {
-        case .copyURL, .copyCleanURL, .openSnippets: break
+        case .copyURL, .copyCleanURL: break
         case .savedSplits: window.shelf = .savedSplits
         case .readingList: window.shelf = .readingList
         case .feeds: window.shelf = .feeds
@@ -1060,21 +1069,8 @@ final class BrowserStore: ObservableObject {
             } else { window.showTransientNotice(tr("未找到可用于阅读模式的正文")) }
         }
     }
-    func openSnippets(in window: BrowserWindowState, draft: SnippetDraft? = nil) {
-        guard commandAvailable(.openSnippets, in: window) else { return }
-        finishTabCycle(activate: false)
-        dismissAddress(in: window, refocusPage: false)
-        cancelSiteElementPick(in: window)
-        window.snippetsPresentation = SnippetsPresentation(draft: draft)
-    }
-    func dismissSnippets(in window: BrowserWindowState, refocusPage: Bool = true) {
-        guard window.snippetsPresentation != nil else { return }
-        window.snippetsPresentation = nil
-        if refocusPage { focusedTab(in: window)?.requestPageFocus() }
-    }
     func selectTab(_ id: UUID, resetResidentOnOpen: Bool = true) {
         guard let window = owner(of: id), !window.closing else { return }
-        dismissSnippets(in: window, refocusPage: false)
         finishTabCycle(activate: false)
         window.selectedSidebarTabs = []
         window.selectionAnchor = id
@@ -1264,6 +1260,7 @@ final class BrowserStore: ObservableObject {
             tab.customTitle = item.customTitle
             tab.customIcon = item.customIcon
             tab.pinned = item.pinned == true
+            tab.suspended = tab.pinned && item.residentPageClosed == true
             tab.pinnedURL = item.pinnedURL
             tab.favoriteID = item.favoriteID
             tab.contentColorHex = item.contentColorHex
@@ -1398,7 +1395,6 @@ final class BrowserStore: ObservableObject {
         case .currentWindow:
             if let window = ordered.first {
                 window.library = nil
-                dismissSnippets(in: window, refocusPage: false)
                 newTab(url: address, in: window)
                 activateWindow?(window.id)
             } else { newWindow(url: address) }
@@ -1503,7 +1499,11 @@ final class BrowserStore: ObservableObject {
     }
     func close(_ id: UUID) {
         guard let tab = tabs[id] else { return }
-        tab.pendingSuspend = false; tab.pendingReset = nil
+        if tab.pinned, !isQuitting, let window = owner(of: id), !window.closing {
+            closeResidentPage(id, in: window)
+            return
+        }
+        tab.pendingSuspend = false; tab.pendingReset = nil; tab.pendingResidentClose = false
         if let web = tab.web {
             let host = (owner(of: id) ?? previewWindow(for: id)).flatMap { pageCloseConfirmationWindow?($0.id) }
             web.closePage(withConfirmationWindow: host)
@@ -1512,12 +1512,6 @@ final class BrowserStore: ObservableObject {
     func removeClosedTab(_ id: UUID) {
         let wasResident = isResidentTab(id)
         updateFavoriteMetadata(id)
-        // Commit removal only after Chromium approves closing the page. A
-        // cancelled beforeunload prompt must keep the favorite and its order.
-        if let tab = tabs[id], tab.pendingFavoriteRemoval {
-            removeFavoriteDefinition(for: id)
-            tab.pendingFavoriteRemoval = false; tab.pinned = false; tab.pinnedURL = nil
-        }
         let previewOwner = previewWindow(for: id)
         let closingWindow = owner(of: id) ?? previewOwner
         let operation = pendingTabClears.values.first { $0.current == id }
@@ -1714,7 +1708,10 @@ final class BrowserStore: ObservableObject {
         scheduleSave(); return true
     }
     func split(_ id: UUID, beside target: UUID, edge: SplitEdge) {
-        if !canDrop(id, action: .split(target: target, edge: edge)), id != target { message = tr("同一窗口的分屏最多四页"); return }
+        if !canDrop(id, action: .split(target: target, edge: edge)), id != target {
+            message = Notice(title: tr("同一窗口的分屏最多四页"), symbol: "rectangle.split.2x2")
+            return
+        }
         applyDrop(id, action: .split(target: target, edge: edge))
     }
     func unsplit(_ id: UUID, to destination: BrowserWindowState? = nil) {
@@ -1894,7 +1891,7 @@ final class BrowserStore: ObservableObject {
                 try LocalFiles.replaceRecoveryCopies(name: "Preferences.json")
             }
             return true
-        } catch { message = tr("无法保存本地资料") + ": " + error.localizedDescription; return false }
+        } catch { message = .saveFailure(error.localizedDescription); return false }
     }
     func importLibrary(bookmarks incomingBookmarks: [Bookmark], history incomingHistory: [HistoryEntry]) -> BrowserImportCounts? {
         // Runtime writes must use the asynchronous Chromium import path.
@@ -1944,7 +1941,7 @@ final class BrowserStore: ObservableObject {
         let failed: (String) -> Void = { [weak self] error in
             guard let self else { return }
             if self.savedLibraryRevision == revision { self.savedLibraryRevision = nil }
-            self.message = tr("无法保存本地资料") + ": " + error
+            self.message = .saveFailure(error)
         }
         if asynchronous {
             persistenceQueue.async {
@@ -2089,7 +2086,6 @@ extension BrowserStore {
     }
 
     func openAddress(in window: BrowserWindowState, newTab: Bool = false) {
-        dismissSnippets(in: window, refocusPage: false)
         window.pendingSplit = nil
         let remember = preferences.values.browsing.enabled(.rememberDraft)
         let enteringPreviewAddress = !newTab && !window.showCommand && window.preview != nil
@@ -2159,7 +2155,7 @@ extension BrowserStore {
         let options = preferences.values.browsing
         if middle && !options.enabled(.middleClickClose) { selectTab(id); return }
         guard let tab = tabs[id], !tab.pendingSuspend, let window = owner(of: id) else { return }
-        if tab.favoriteID != nil { tab.pendingFavoriteRemoval = true; close(id); return }
+        if tab.favoriteID != nil { close(id); return }
         guard tab.pinned else { close(id); return }
         let selectedMode = options.choice("pinnedClose", default: "close")
         let mode = ["close", "reset-unload-switch", "unload-switch", "reset-switch", "switch", "reset"].contains(selectedMode) ? selectedMode : "close"

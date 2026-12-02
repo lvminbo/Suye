@@ -110,6 +110,14 @@ enum ThemeTests {
             }
         }
         let gray = ThemeRGB(hex: "808080")!
+        for tint in [gray, ThemeRGB(hex: SidebarAppearance.defaultColorHex)!, ThemeRGB(hex: "0AE550")!] {
+            for dark in [false, true] {
+                let panel = floatingPanelBackground(style: .command, systemDark: dark, neutral: true)
+                let selection = tint.commandHighlight(against: panel)
+                precondition(selection.contrast(against: panel) >= 3)
+                checkText(ThemeTextPalette(background: selection), on: selection)
+            }
+        }
         let grayPanel = FloatingThemeSurface(color: gray, requestedOpacity: 0.4)
         precondition(grayPanel.opacity > 0.4 && !grayPanel.text.usesLightText)
         precondition(ThemeTextPalette(background: gray).primary.contrast(against: gray) > 5.3)

@@ -21,6 +21,7 @@ typedef NS_ENUM(NSInteger, PBSitePermissionDecision) {
 - (void)page:(PBWebView *)page addressChanged:(NSString *)address;
 - (void)page:(PBWebView *)page loading:(BOOL)loading back:(BOOL)back forward:(BOOL)forward;
 - (void)page:(PBWebView *)page openURL:(NSString *)url preview:(BOOL)preview;
+- (BOOL)page:(PBWebView *)page openLinkAsTab:(NSString *)url background:(BOOL)background;
 - (BOOL)page:(PBWebView *)page canOpenLinkInSplit:(NSString *)url;
 - (void)page:(PBWebView *)page openLinkInSplit:(NSString *)url;
 - (BOOL)page:(PBWebView *)page routeResidentLink:(NSString *)url newContext:(BOOL)newContext background:(BOOL)background;
@@ -39,8 +40,6 @@ typedef NS_ENUM(NSInteger, PBSitePermissionDecision) {
 - (void)pageDocumentStarted:(PBWebView *)page;
 - (nullable NSString *)translationMenuTitleForPage:(PBWebView *)page NS_SWIFT_NAME(translationMenuTitle(for:));
 - (void)toggleTranslationForPage:(PBWebView *)page NS_SWIFT_NAME(toggleTranslation(for:));
-- (BOOL)canSaveSnippetFromPage:(PBWebView *)page NS_SWIFT_NAME(canSaveSnippet(from:));
-- (void)page:(PBWebView *)page saveSnippet:(NSString *)selection source:(NSString *)url asLink:(BOOL)asLink;
 - (BOOL)page:(PBWebView *)page allowsExternalApplication:(NSString *)application scheme:(NSString *)scheme origin:(NSString *)origin;
 - (void)page:(PBWebView *)page rememberExternalApplication:(NSString *)application scheme:(NSString *)scheme origin:(NSString *)origin;
 - (BOOL)page:(PBWebView *)page presentSitePermission:(PBSitePermissionRequest *)request;

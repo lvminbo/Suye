@@ -101,22 +101,30 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshDefaultBrowser() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in refreshDefaultBrowser() }
         .sheet(isPresented: $importing) { BrowserImportPanel(store: store) }
-        .alert(tr("使用当前 Apple 账号？"), isPresented: $confirmBookmarkAccount) {
-            Button(tr("取消"), role: .cancel) {}
-            Button(tr("开始同步")) { bookmarkCloudSync.useCurrentAccount() }
-        } message: {
-            Text(tr("这台 Mac 上的 Suye 书签会和当前 Apple 账号中的 Suye 书签合并。"))
+        .sheet(isPresented: $confirmBookmarkAccount) {
+            SuyeDialog(title: tr("使用当前 Apple 账号？"),
+                       message: tr("这台 Mac 上的 Suye 书签会和当前 Apple 账号中的 Suye 书签合并。"),
+                       symbol: "arrow.triangle.2.circlepath", actionTitle: tr("开始同步"),
+                       cancel: { confirmBookmarkAccount = false }) {
+                confirmBookmarkAccount = false
+                bookmarkCloudSync.useCurrentAccount()
+            }
         }
         .sheet(isPresented: $clearing) { ClearDataPanel(store: store) }
         .sheet(isPresented: $managingPasswords) {
             BrowserCredentialPanel(store: .local(profile: LocalFiles.directory, bundleID: Bundle.main.bundleIdentifier))
         }
-        .alert(tr("导入设置？"), isPresented: Binding(get: { settingsBackup != nil }, set: { if !$0 { settingsBackup = nil } }),
-               presenting: settingsBackup) { backup in
-            Button(tr("取消"), role: .cancel) {}
-            Button(tr("替换设置"), role: .destructive) { restoreSettings(backup) }
-        } message: { _ in
-            Text(settingsBackupFilename + "\n\n" + tr("这将替换当前 Suye 设置，包括自定义搜索引擎和网站权限。"))
+        .sheet(isPresented: Binding(get: { settingsBackup != nil }, set: { if !$0 { settingsBackup = nil } })) {
+            if let backup = settingsBackup {
+                SuyeDialog(title: tr("导入设置？"),
+                           message: tr("这将替换当前 Suye 设置，包括自定义搜索引擎和网站权限。"),
+                           symbol: "gearshape", tone: .destructive,
+                           detail: settingsBackupFilename, actionTitle: tr("替换设置"),
+                           cancel: { settingsBackup = nil }) {
+                    settingsBackup = nil
+                    restoreSettings(backup)
+                }
+            }
         }
     }
 
@@ -195,7 +203,7 @@ struct SettingsView: View {
             }
             if updates.available {
                 SettingsSectionHeading(title: "软件更新", symbol: "arrow.clockwise")
-                row("自动检查更新", "Suye 打开时每天检查一次。") {
+                row("自动检查更新", "启动 Suye 时检查，运行期间每天再检查一次。") {
                     Toggle(tr("自动检查更新"), isOn: $updates.automaticallyChecks)
                         .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
@@ -632,30 +640,41 @@ struct ClearDataPanel: View {
     @State private var failure: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(tr("清除浏览数据")).font(.title2)
-            if done { Text(tr("已清除所选数据")) }
-            else {
+            SuyeDialogHeading(title: tr(done ? "已清除所选数据" : "清除浏览数据"),
+                              message: done ? nil : tr("此操作无法撤销，现有标签会保留。打开的网页可能重新写入网站数据。"),
+                              symbol: done ? "checkmark" : "trash", tone: done ? .standard : .destructive)
+            if !done {
                 Picker(tr("时间范围"), selection: $period) {
                     ForEach(BrowsingDataPeriod.allCases) { Text(tr($0.title)).tag($0) }
                 }
-                Text(tr("此操作无法撤销，现有标签会保留。打开的网页可能重新写入网站数据。"))
-                    .font(.system(size: 12)).settingsSecondaryText().fixedSize(horizontal: false, vertical: true)
-                Toggle(tr("访问历史记录"), isOn: $history)
-                Toggle("Cookie", isOn: $cookies)
-                Toggle(tr("网站存储与离线数据"), isOn: $storage)
-                Toggle(tr("缓存的图片和文件"), isOn: $cache)
-                if history { Text(tr("同时移除全部误关恢复记录、清理恢复批次与最近搜索。")) .font(.caption).settingsSecondaryText().fixedSize(horizontal: false, vertical: true) }
-                if storage { Text(tr("包含本地存储、IndexedDB、离线缓存、文件系统与 Service Worker；按浏览器记录的修改时间处理，可能清除此来源较早保存的数据。")) .font(.caption).settingsSecondaryText().fixedSize(horizontal: false, vertical: true) }
+                VStack(alignment: .leading, spacing: 9) {
+                    Toggle(tr("访问历史记录"), isOn: $history)
+                    if history { clearDetail("同时移除全部误关恢复记录、清理恢复批次与最近搜索。") }
+                    Toggle("Cookie", isOn: $cookies)
+                    Toggle(tr("网站存储与离线数据"), isOn: $storage)
+                    if storage { clearDetail("包含本地存储、IndexedDB、离线缓存、文件系统与 Service Worker；按浏览器记录的修改时间处理，可能清除此来源较早保存的数据。") }
+                    Toggle(tr("缓存的图片和文件"), isOn: $cache)
+                }
             }
             if let failure { Text(failure).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 if busy { ProgressView().controlSize(.small) }
-                Spacer()
-                Button(tr(done ? "完成" : "取消")) { dismiss() }.disabled(busy)
-                if !done { Button(tr("确认清除")) { clear() }.buttonStyle(.borderedProminent).disabled(busy || (!history && !cookies && !storage && !cache)) }
+                if done { SuyeDialogActions(title: tr("完成"), action: { dismiss() }) }
+                else {
+                    SuyeDialogActions(title: tr("确认清除"), destructive: true,
+                                      disabled: !history && !cookies && !storage && !cache,
+                                      cancel: { dismiss() }, action: clear)
+                }
             }
-        }.padding(26).frame(width: 480).disabled(busy)
+            .padding(.top, 2)
+        }.padding(20).frame(width: 480).disabled(busy)
             .interactiveDismissDisabled(busy)
+            .foregroundStyle(Color.primary)
+            .background(Color(nsColor: .windowBackgroundColor))
+    }
+    private func clearDetail(_ key: String) -> some View {
+        Text(tr(key)).font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true).padding(.leading, 20)
     }
     private func clear() {
         let since = period.since()

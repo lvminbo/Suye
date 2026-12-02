@@ -96,6 +96,6 @@ struct SettingsSearchEntry: Identifiable {
         .init(category: "标签", title: "关闭后切换到最近使用的标签", advancedTabSettings: true),
         .init(category: "标签", title: "关闭常驻标签时", advancedTabSettings: true),
         .init(category: "标签", title: "启动时恢复常驻标签的固定网址", advancedTabSettings: true),
-        .init(category: "标签", title: "再次选中常驻标签时回到固定网址", advancedTabSettings: true)
+        .init(category: "标签", title: "切换到常驻标签时重置网址", terms: "固定网址 常驻方块 pinned URL", advancedTabSettings: true)
     ]
 }

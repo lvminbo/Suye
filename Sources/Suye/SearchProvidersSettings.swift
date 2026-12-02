@@ -26,7 +26,7 @@ struct SearchProvidersSettings: View {
                 SettingsDivider()
             }
             if !preferences.values.browsing.engines.isEmpty {
-                Text(tr("在地址栏输入关键词、空格和查询，例如 gh Swift。"))
+                Text(tr("输入关键词后按 Tab 进入站内搜索，也可直接输入 gh Swift。"))
                     .font(.caption).settingsSecondaryText().padding(.top, 8)
             }
         }

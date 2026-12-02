@@ -26,7 +26,8 @@ extension BrowserStore {
             guard existingID == nil else { return }
             let fallback = URL(string: url)?.lastPathComponent ?? ""
             let name = [pathName, suggested, fallback].first { !$0.isEmpty } ?? tr("下载")
-            downloads.append(BrowserDownload(engineID: engineID, engineStartMilliseconds: engineStart, url: url, name: name))
+            let date = engineStart.map { Date(timeIntervalSince1970: Double($0) / 1000) } ?? Date()
+            downloads.append(BrowserDownload(engineID: engineID, engineStartMilliseconds: engineStart, url: url, name: name, date: date))
             index = downloads.count - 1
             isNew = true
         }
@@ -44,9 +45,10 @@ extension BrowserStore {
         item.status = status
         if let resumable = data["resumable"] as? Bool { item.resumable = resumable }
         item.failure = status == .failed ? (data["failure"] as? String ?? previous.failure) : nil
+        let completed = previous.status != .complete && status == .complete
+        if completed { item.opened = false }
         downloads[index] = item
         let started = previous.path.isEmpty && !item.path.isEmpty && (status == .running || status == .complete)
-        let completed = previous.status != .complete && status == .complete
         if started || completed {
             let id = (data["window"] as? String).flatMap(UUID.init(uuidString:))
             let keyID = NSApp?.keyWindow?.identifier.flatMap { UUID(uuidString: $0.rawValue) }
@@ -141,69 +143,148 @@ extension BrowserStore {
         let tab = focusedTab(in: window) ?? { newTab(url: "about:blank", in: window); return focusedTab(in: window)! }()
         tab.ensureWeb().downloadURL(item.url)
     }
-    func openCompletedDownload(_ item: BrowserDownload, in window: BrowserWindowState) {
-        guard item.status == .complete, item.path.hasPrefix("/") else { return }
+    func downloadOpenDestination(for item: BrowserDownload) -> DownloadOpenDestination {
+        let type = URL(fileURLWithPath: item.path).pathExtension.lowercased()
+        let destination = preferences.values.downloadOpenRules?[type] ?? .system
+        if destination == .browser && !DownloadOpenDestination.browserFormats.contains(type) { return .system }
+        return destination
+    }
+
+    func openCompletedDownload(_ id: UUID, in window: BrowserWindowState, revealInFinder: Bool = false) {
+        guard !isQuitting, !window.closing, let index = downloads.firstIndex(where: { $0.id == id }),
+              downloads[index].status == .complete, downloads[index].path.hasPrefix("/") else { return }
+        let item = downloads[index]
         let url = URL(fileURLWithPath: item.path)
         guard FileManager.default.fileExists(atPath: url.path) else {
             window.showTransientNotice(tr("下载文件已移动或删除"))
             return
         }
-        let type = url.pathExtension.lowercased()
-        switch preferences.values.downloadOpenRules?[type] ?? .system {
-        case .finder: NSWorkspace.shared.activateFileViewerSelecting([url])
-        case .browser where DownloadOpenDestination.browserFormats.contains(type): newTab(url: url.absoluteString, in: window)
-        case .system, .browser: NSWorkspace.shared.open(url)
+        switch revealInFinder ? .finder : downloadOpenDestination(for: item) {
+        case .finder:
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            return
+        case .browser:
+            newTab(url: url.absoluteString, in: window)
+        case .system:
+            guard NSWorkspace.shared.open(url) else {
+                window.showTransientNotice(tr("无法打开下载文件"))
+                return
+            }
+        }
+        if item.opened != true {
+            downloads[index].opened = true
+            scheduleSave()
         }
         window.showDownloads = false
     }
 }
 
 struct DownloadsPanel: View {
+    @EnvironmentObject private var preferences: Preferences
     @ObservedObject var store: BrowserStore
     @ObservedObject var window: BrowserWindowState
+    private var locale: Locale { Locale(identifier: preferences.values.language) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(tr("下载")).font(.headline)
-            if store.downloads.isEmpty { Text(tr("暂无下载记录")).foregroundStyle(.secondary) }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(store.downloads.reversed()) { item in
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack {
-                                Text(item.name).lineLimit(1)
-                                Spacer()
-                                if item.status == .complete {
-                                    Button(tr("打开文件")) { store.openCompletedDownload(item, in: window) }.disabled(item.path.isEmpty)
-                                    Button {
-                                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
-                                    } label: {
-                                        Image(systemName: "folder").frame(width: 24, height: 22)
-                                    }
-                                    .help(tr("在访达中显示"))
-                                    .accessibilityLabel(tr("在访达中显示"))
-                                    .disabled(item.path.isEmpty)
-                                } else if item.status == .running {
-                                    control(tr("暂停"), item: item, action: .pause).disabled(item.path.isEmpty)
-                                    control(tr("取消"), item: item, action: .cancel)
-                                } else if item.status == .paused {
-                                    control(tr("继续下载"), item: item, action: .resume)
-                                    control(tr("取消"), item: item, action: .cancel)
-                                } else if (item.resumable == true || item.restartResumeIdentity != nil) && item.status == .failed {
-                                    control(tr("继续下载"), item: item, action: .resume)
-                                } else {
-                                    Button(tr("重试")) { store.retryDownload(item.id, in: window) }
-                                }
-                            }
-                            if item.status == .running || item.status == .paused {
-                                if item.total > 0 { ProgressView(value: Double(item.received), total: Double(max(item.total, item.received))) }
-                                else if item.status == .running { ProgressView().controlSize(.small) }
-                            }
-                            Text(detail(item)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                        }
+            if store.downloads.isEmpty {
+                Text(tr("暂无下载记录")).foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(store.downloads.reversed()) { row($0) }
                     }
                 }
-            }.frame(maxHeight: 340)
-        }.padding(20).frame(width: 360)
+                .frame(maxHeight: 340)
+            }
+        }
+        .padding(16).frame(width: 360)
+        .environment(\.locale, locale)
+    }
+
+    private func row(_ item: BrowserDownload) -> some View {
+        let openStatus = item.opened.map { tr($0 ? "下载文件已打开" : "下载文件尚未打开") }
+        let opened = item.opened == true
+        return HStack(alignment: .top, spacing: 8) {
+            ZStack {
+                if item.isUnopened {
+                    Circle().fill(Color(nsColor: .systemBlue))
+                } else if opened {
+                    Circle().strokeBorder(.secondary, lineWidth: 1)
+                }
+            }
+            .frame(width: 6, height: 6)
+            .frame(height: 24)
+            .help(openStatus ?? "")
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 4) {
+                    Text(item.name)
+                        .fontWeight(item.isUnopened ? .semibold : .regular)
+                        .foregroundStyle(opened ? .secondary : .primary)
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(item.name)
+                        .accessibilityValue(openStatus ?? "")
+                    Spacer(minLength: 4)
+                    actions(item)
+                }.frame(minHeight: 24)
+                if item.status == .running || item.status == .paused {
+                    if item.total > 0 {
+                        ProgressView(value: Double(item.received), total: Double(max(item.total, item.received)))
+                    } else if item.status == .running {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(detail(item)).textSelection(.enabled)
+                    Text("·").accessibilityHidden(true)
+                    Text(item.date, format: .dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute())
+                        .fixedSize()
+                        .accessibilityLabel(tr("下载开始时间"))
+                        .accessibilityValue(Text(item.date, format: .dateTime.year().month().day().hour().minute()))
+                }.font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func actions(_ item: BrowserDownload) -> some View {
+        switch item.status {
+        case .complete:
+            let destination = store.downloadOpenDestination(for: item)
+            if destination != .finder {
+                downloadButton("arrow.up.right.square", title: tr(destination == .browser ? "在 Suye 中打开" : "打开文件")) {
+                    store.openCompletedDownload(item.id, in: window)
+                }.disabled(item.path.isEmpty)
+            }
+            downloadButton("folder", title: tr("在访达中显示")) {
+                store.openCompletedDownload(item.id, in: window, revealInFinder: true)
+            }.disabled(item.path.isEmpty)
+        case .running:
+            control(tr("暂停"), item: item, action: .pause).disabled(item.path.isEmpty)
+            control(tr("取消"), item: item, action: .cancel)
+        case .paused:
+            control(tr("继续下载"), item: item, action: .resume)
+            control(tr("取消"), item: item, action: .cancel)
+        case .failed where item.resumable == true || item.restartResumeIdentity != nil:
+            control(tr("继续下载"), item: item, action: .resume)
+        case .failed, .cancelled:
+            Button(tr("重试")) { store.retryDownload(item.id, in: window) }
+        }
+    }
+
+    private func downloadButton(_ symbol: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13))
+                .frame(width: 26, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(title)
+        .accessibilityLabel(title)
     }
     private func control(_ title: String, item: BrowserDownload, action: BrowserStore.DownloadAction) -> some View {
         Button(title) { store.controlDownload(item, action: action, in: window) }
@@ -211,11 +292,12 @@ struct DownloadsPanel: View {
     }
 
     private func detail(_ item: BrowserDownload) -> String {
-        let received = ByteCountFormatter.string(fromByteCount: item.received, countStyle: .file)
-        let progress = item.total > 0 ? received + " / " + ByteCountFormatter.string(fromByteCount: item.total, countStyle: .file) : received
+        let format = ByteCountFormatStyle(style: .file).locale(locale)
+        let received = item.received.formatted(format)
+        let progress = item.total > 0 ? received + " / " + item.total.formatted(format) : received
         switch item.status {
         case .complete:
-            let size = ByteCountFormatter.string(fromByteCount: item.received > 0 ? item.received : item.total, countStyle: .file)
+            let size = (item.received > 0 ? item.received : item.total).formatted(format)
             return tr("下载完成") + " · " + size
         case .cancelled: return tr("已取消")
         case .failed:

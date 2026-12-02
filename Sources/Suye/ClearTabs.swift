@@ -5,6 +5,30 @@ struct DuplicateTabMatch {
     let url: String
 }
 
+enum TabClearAge: CaseIterable {
+    case hour, day, week, month, all
+
+    var title: String {
+        switch self {
+        case .hour: return "1 小时以前"
+        case .day: return "24 小时以前"
+        case .week: return "7 天以前"
+        case .month: return "30 天以前"
+        case .all: return "所有普通标签"
+        }
+    }
+
+    func cutoff(from now: Date) -> Date? {
+        switch self {
+        case .hour: return now.addingTimeInterval(-3_600)
+        case .day: return now.addingTimeInterval(-86_400)
+        case .week: return now.addingTimeInterval(-7 * 86_400)
+        case .month: return now.addingTimeInterval(-30 * 86_400)
+        case .all: return nil
+        }
+    }
+}
+
 // Requests are serialized so each page gets its own Chromium beforeunload decision.
 final class PendingTabClear {
     let id = UUID()
@@ -103,8 +127,16 @@ extension BrowserStore {
         pendingTabClears[window.id] = PendingTabClear(window: window, ids: window.ids.filter { matches[$0] != nil }, duplicateMatches: matches)
         advanceTabClear(in: window.id)
     }
-    func clearOrdinaryTabs(in window: BrowserWindowState) {
-        clearTabs(in: window, matching: Set(ordinaryTabIDs(in: window)))
+    func ordinaryTabIDs(in window: BrowserWindowState, olderThan age: TabClearAge, now: Date = Date()) -> [UUID] {
+        let ids = ordinaryTabIDs(in: window)
+        guard let cutoff = age.cutoff(from: now) else { return ids }
+        let visible = Set(window.currentLayout?.ids ?? [])
+        return ids.filter { id in
+            !visible.contains(id) && tabs[id].map { $0.lastUsedAt <= cutoff } == true
+        }
+    }
+    func clearOrdinaryTabs(in window: BrowserWindowState, olderThan age: TabClearAge = .all) {
+        clearTabs(in: window, matching: Set(ordinaryTabIDs(in: window, olderThan: age)))
     }
     func clearTabs(in window: BrowserWindowState, matching selected: Set<UUID>) {
         guard !isQuitting, !window.closing, windows.contains(where: { $0 === window }),

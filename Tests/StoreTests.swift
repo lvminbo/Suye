@@ -27,6 +27,7 @@ enum StoreTests {
         prefs.selectedAppIcon = .dusk
         precondition(Preferences().selectedAppIcon == .dusk)
         precondition(store.windows.isEmpty)
+        testCommandRanking()
         testSplitCommands(preferences: prefs)
         store.newWindow()
         let first = store.windows[0]
@@ -255,7 +256,7 @@ enum StoreTests {
         residentStore.dropResident(.tab(residentTabID), in: residentWindow.id, before: defaults[0])
         precondition(residentWindow.active == otherID, "Reordering an existing resident item must not switch away from the page being read")
         residentTab.navigate("https://resident.example/detail")
-        residentStore.openResidentTab(residentTabID, reset: true)
+        residentStore.openResidentTab(residentTabID)
         precondition(residentWindow.active == residentTabID && residentTab.url == residentTab.pinnedURL)
         precondition(residentWindow.groups == residentLayout && residentStore.tabs[residentTabID] === residentTab)
         let stableResidentOrder = residentStore.residentOrder
@@ -308,16 +309,26 @@ enum StoreTests {
         let shortcutSubpage = "https://www.wikipedia.org/wiki/Suye"
         shortcutPage.navigate(shortcutSubpage)
         shortcutStore.openShortcut(shortcut, in: shortcutWindow)
-        precondition(shortcutStore.tabs.count == 1 && shortcutStore.tabs[shortcutID] === shortcutPage && shortcutPage.url == shortcutSubpage,
-                     "Selecting a shortcut reuses the existing tab and keeps the current subpage")
-        shortcutStore.openShortcut(shortcut, in: shortcutWindow, reset: true)
-        precondition(shortcutWindow.ids == [shortcutID] && shortcutStore.tabs[shortcutID] === shortcutPage && shortcutPage.url == shortcut.url)
+        precondition(shortcutWindow.ids == [shortcutID] && shortcutStore.tabs[shortcutID] === shortcutPage && shortcutPage.url == shortcut.url,
+                     "Clicking the shortcut returns to its saved address in the same browser tab")
         shortcutPage.navigate(shortcutSubpage)
-        precondition(!shortcutStore.openResidentLink("https://wikipedia.org/wiki/example", from: shortcutID, newContext: false),
-                     "Same-site links, including the www alias, stay in the existing page")
+        precondition(!shortcutStore.openResidentLink(shortcutSubpage + "#section", from: shortcutID, newContext: false),
+                     "Page anchors stay in the existing page")
+        let sameSiteLink = "https://wikipedia.org/wiki/example"
+        precondition(shortcutStore.openResidentLink(sameSiteLink, from: shortcutID, newContext: false))
+        let sameSiteID = shortcutWindow.active!
+        precondition(sameSiteID != shortcutID && shortcutStore.tabs[sameSiteID]?.url == sameSiteLink &&
+                     !shortcutStore.isResidentTab(sameSiteID) && shortcutPage.url == shortcutSubpage,
+                     "Same-site links open an ordinary tab and leave the shortcut on its current page")
+        shortcutStore.openShortcut(shortcut, in: shortcutWindow)
+        precondition(shortcutWindow.active == shortcutID && shortcutPage.url == shortcut.url &&
+                     shortcutStore.tabs[sameSiteID]?.url == sameSiteLink && !shortcutStore.isResidentTab(sameSiteID),
+                     "Clicking the shortcut restores the entry and keeps the opened page in the ordinary list")
+        shortcutStore.close(sameSiteID)
+        shortcutPage.navigate(shortcutSubpage)
         let externalLink = "https://elsewhere.example/page"
         shortcutStore.preferences.values.peek = true
-        precondition(BrowsingOptions().enabled(.previewPinnedLinks))
+        precondition(!BrowsingOptions().enabled(.previewPinnedLinks))
         shortcutStore.preferences.values.browsing.set(.previewPinnedLinks, true)
         precondition(shortcutStore.openResidentLink(externalLink, from: shortcutID, newContext: false))
         let peek = shortcutWindow.preview!
@@ -374,6 +385,12 @@ enum StoreTests {
         shortcutStore.close(popupID)
         shortcutStore.preferences.values.browsing.set(.popupsInTabs, true)
         shortcutStore.preferences.values.peek = true
+        let sameHostLink = "https://pinned.example/next"
+        precondition(shortcutStore.openResidentLink(sameHostLink, from: pinnedID, newContext: false))
+        let navigatedID = shortcutWindow.active!
+        precondition(navigatedID != pinnedID && shortcutStore.tabs[navigatedID]?.url == sameHostLink &&
+                     !shortcutStore.isResidentTab(navigatedID) && pinnedPage.url == pinnedAddress && pinnedPage.pinnedURL == pinnedAddress)
+        shortcutStore.close(navigatedID)
         shortcutStore.preferences.values.browsing.set(.previewPinnedLinks, true)
         precondition(shortcutStore.openResidentLink(externalLink, from: pinnedID, newContext: false))
         precondition(shortcutWindow.preview?.url == externalLink && shortcutWindow.active == pinnedID)
@@ -392,9 +409,8 @@ enum StoreTests {
         shortcutStore.close(editedAddressID)
         pinnedPage.navigate("https://pinned.example/subpage")
         shortcutStore.openResidentTab(pinnedID)
-        precondition(pinnedPage.url == "https://pinned.example/subpage" && shortcutStore.tabs[pinnedID] === pinnedPage)
-        shortcutStore.resetPinned(pinnedID)
-        precondition(pinnedPage.url == pinnedAddress)
+        precondition(pinnedPage.url == pinnedAddress && shortcutStore.tabs[pinnedID] === pinnedPage,
+                     "Clicking a pinned tile restores its saved address and preserves tab identity")
         shortcutStore.close(pinnedID)
         print("PASS: resident links isolate cross-site, new-window and address-bar destinations")
         shortcutStore.newWindow()
@@ -412,7 +428,8 @@ enum StoreTests {
         shortcutStore.close(shortcutID)
         precondition(shortcutStore.shortcutTab(shortcutStore.shortcuts[0]) == nil, "Closing a shortcut page clears its open state without deleting the tile")
         shortcutStore.openShortcut(shortcut, in: shortcutWindow)
-        precondition(shortcutWindow.active == independentShortcutID && shortcutStore.tabs.count == 1 && shortcutStore.isResidentTab(independentShortcutID),
+        precondition(shortcutWindow.active == independentShortcutID && Set(shortcutStore.tabs.keys) == [independentShortcutID, pinnedID] &&
+                     shortcutStore.isResidentTab(independentShortcutID) && pinnedPage.suspended,
                      "Opening a shortcut adopts an existing matching ordinary page instead of duplicating it")
         shortcutStore.shortcuts[0].openedTabID = nil
         shortcutStore.saveNow()
@@ -485,7 +502,10 @@ enum StoreTests {
             modes.selectTab(pin); identity.navigate("https://pinned.example/changed")
             modes.preferences.values.browsing.choices["pinnedClose"] = mode
             modes.closeFromInteraction(pin)
-            if mode == "close" || mode == "future-mode" { precondition(modes.tabs[pin] == nil && w.active == ordinary) }
+            if mode == "close" || mode == "future-mode" {
+                precondition(modes.tabs[pin] === identity && identity.suspended && w.active == ordinary)
+                precondition(modes.residentItems(in: w).contains(.tab(pin)))
+            }
             else {
                 precondition(modes.tabs[pin] === identity && identity.pinned)
                 precondition(identity.url == (mode.contains("reset") ? "https://pinned.example/original" : "https://pinned.example/changed"))
@@ -541,10 +561,10 @@ enum StoreTests {
         precondition(favoriteRestore.tabs[fa]?.pinnedURL == replacementAddress && favoriteRestore.favoriteDefinitions.last?.url == replacementAddress)
         // Closing a background favorite in a split must not steal focus.
         favorites.newTab(url: "https://ordinary.example/reading", in: fw); let reading = fw.active!
-        favorites.closeFavoritePage(fa)
+        favorites.close(fa)
         precondition(fw.active == reading && identity.suspended && favorites.tabs[fa] === identity)
         precondition(favorites.favoriteTabIDs.contains(fa) && fw.groups.first { $0.ids.contains(fa) }?.ids.count == 1)
-        favorites.selectTab(fb); favorites.closeFavoritePage(fb)
+        favorites.selectTab(fb); favorites.close(fb)
         precondition(fw.active != fb && favorites.tabs[fb]?.suspended == true)
         favorites.newWindow(url: "https://other-window.example")
         let fw2 = favorites.windows.last!
@@ -571,8 +591,6 @@ enum StoreTests {
         noSession.windows = []; noSession.newWindow()
         precondition(noSession.favoriteTabIDs.count == 1 && noSession.tabs[noSession.favoriteTabIDs[0]]?.web == nil)
         favorites.preferences.values.restoreSession = true
-        // The row's X removes the favorite, whereas the explicit context menu
-        // action above can still unload a page while retaining its entry.
         let closingFavorites = BrowserStore(preferences: Preferences())
         closingFavorites.windows = []; closingFavorites.tabs = [:]; closingFavorites.shortcuts = []; closingFavorites.residentOrder = []
         closingFavorites.bookmarks = []; closingFavorites.closedTabs = []
@@ -589,31 +607,32 @@ enum StoreTests {
         liveTab.web = closingView
         let retainedDefinition = liveTab.favoriteID, retainedOrder = closingFavorites.residentOrder, retainedLayout = closingWindow.groups
         closingFavorites.closeFromInteraction(liveID)
-        precondition(liveTab.pendingFavoriteRemoval && liveTab.favoriteID == retainedDefinition && closingFavorites.residentOrder == retainedOrder)
+        precondition(liveTab.pendingResidentClose && liveTab.favoriteID == retainedDefinition && closingFavorites.residentOrder == retainedOrder)
         precondition(closingWindow.groups == retainedLayout && closingFavorites.closedTabs.isEmpty, "A close request cannot remove a favorite before approval")
         liveTab.pageCloseCancelled(closingView)
-        precondition(!liveTab.pendingFavoriteRemoval && liveTab.favoriteID == retainedDefinition && closingFavorites.residentOrder == retainedOrder)
+        precondition(!liveTab.pendingResidentClose && liveTab.favoriteID == retainedDefinition && closingFavorites.residentOrder == retainedOrder)
         precondition(closingWindow.groups == retainedLayout && liveTab.web === closingView, "Cancelled close keeps the favorite, page and split")
         closingFavorites.closeFromInteraction(liveID)
         liveTab.pageClosed(closingView)
-        precondition(closingFavorites.tabs[liveID] == nil && closingFavorites.favoriteDefinitions.isEmpty && closingFavorites.favoriteTabIDs.isEmpty)
+        precondition(closingFavorites.tabs[liveID] === liveTab && liveTab.suspended && liveTab.web == nil)
+        precondition(liveTab.favoriteID == retainedDefinition && closingFavorites.residentOrder == retainedOrder)
         precondition(closingWindow.currentLayout == .page(siblingID) && closingFavorites.tabs[siblingID] === siblingTab)
-        precondition(closingFavorites.bookmarks.contains { $0.url == "https://close-favorite.example/live" }, "Removing the sidebar favorite does not delete an independent bookmark")
-        precondition(closingFavorites.closedTabs.last?.tab.favoriteID == nil && closingFavorites.closedTabs.last?.tab.pinned == false)
-        closingFavorites.saveNow()
-        precondition(BrowserStore(preferences: Preferences()).favoriteDefinitions.isEmpty, "Removed favorites cannot reappear after restart")
-        closingFavorites.restoreClosedTab(in: closingWindow)
-        let restoredFavoriteID = closingWindow.active!
-        precondition(closingFavorites.tabs[restoredFavoriteID]?.url == "https://close-favorite.example/live" && closingFavorites.tabs[restoredFavoriteID]?.favoriteID == nil)
-        closingFavorites.dropFavorite(restoredFavoriteID, in: closingWindow.id, before: nil)
-        closingFavorites.closeFavoritePage(restoredFavoriteID)
-        precondition(closingFavorites.tabs[restoredFavoriteID]?.suspended == true)
-        closingFavorites.closeFromInteraction(restoredFavoriteID)
-        precondition(closingFavorites.tabs[restoredFavoriteID] == nil && closingFavorites.favoriteDefinitions.isEmpty, "The X also removes an already unloaded favorite")
+        precondition(closingFavorites.bookmarks.contains { $0.url == "https://close-favorite.example/live" })
+        precondition(closingFavorites.closedTabs.isEmpty)
         closingFavorites.dropFavorite(siblingID, in: closingWindow.id, before: nil)
         closingFavorites.closeFromInteraction(siblingID)
-        precondition(closingWindow.ids.isEmpty && closingWindow.active == nil && closingFavorites.favoriteDefinitions.isEmpty, "Closing the last favorite leaves no replacement entry or blank tab")
-        print("PASS: favorite X removes live/unloaded/last entries after approval, preserves cancelled-close layout and sibling identity, persists removal and supports reopen")
+        precondition(closingWindow.active == nil && closingWindow.currentLayout == nil)
+        precondition(closingFavorites.favoriteTabIDs.count == 2 && siblingTab.suspended)
+        closingFavorites.saveNow()
+        let restartedFavorites = BrowserStore(preferences: Preferences())
+        let restartedWindow = restartedFavorites.windows.first { $0.id == closingWindow.id }!
+        precondition(restartedWindow.active == nil && restartedWindow.currentLayout == nil)
+        precondition(restartedFavorites.tabs[liveID]?.suspended == true && restartedFavorites.favoriteTabIDs.count == 2)
+        closingFavorites.openResidentTab(liveID)
+        precondition(closingWindow.active == liveID && closingWindow.currentLayout == .page(liveID))
+        closingFavorites.removeFromFixedArea(liveID, in: closingWindow)
+        precondition(closingFavorites.favoriteTabIDs == [siblingID] && !liveTab.pinned)
+        print("PASS: closing favorites preserves their order and definitions, even across cancellation and restart")
         let inputStore = BrowserStore(preferences: Preferences())
         inputStore.windows = []; inputStore.tabs = [:]; inputStore.shortcuts = []
         inputStore.newWindow(url: "https://input.example/current")
@@ -856,6 +875,28 @@ enum StoreTests {
         testClearTabs()
         testDeduplicateTabs()
         testBrowsingShelf()
+    }
+
+    private static func testCommandRanking() {
+        let active = UUID(), other = UUID()
+        let settings = CommandResult(id: "settings", title: "Settings", source: .command, target: .command(.settings))
+        let current = CommandResult(id: "current", title: "Example Domain", source: .tab,
+                                    address: "https://example.org/", target: .tab(active))
+        let background = CommandResult(id: "background", title: "Example Domain", source: .tab,
+                                       address: "https://example.com/", target: .tab(other))
+        let history = CommandResult(id: "history", title: "Example Domains", source: .history,
+                                    address: "https://www.iana.org/help/example-domains", target: .url("https://www.iana.org/help/example-domains"))
+        let candidates = [current, history, background, settings]
+        func preferred(_ query: String, from rows: [CommandResult] = candidates) -> String? {
+            CommandResult.preferred(among: rows, for: query, activeTab: active, activeURL: current.address)?.id
+        }
+        precondition(preferred("example") == background.id && preferred("domain") == background.id)
+        precondition(preferred("example domain") == nil && preferred("exam") == nil)
+        precondition(preferred("example.com") == nil && preferred("https://example.com/") == nil)
+        precondition(preferred("settings") == settings.id && preferred("设置") == settings.id)
+        precondition(preferred("iana") == history.id && preferred("example", from: [current]) == nil)
+        precondition(settings.symbol == "gearshape" && background.displaySite == "example.com")
+        print("PASS: command-bar ranking prioritizes clear tab, site and command matches while preserving explicit navigation and searches")
     }
 
     private static func testSplitCommands(preferences: Preferences) {
