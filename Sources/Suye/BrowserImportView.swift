@@ -79,7 +79,7 @@ struct BrowserImportPanel: View {
                             if let warning = item.warning { Text(tr(warning)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                         }
                         if let error = preview?.sidebarItem?.error ?? preview?.sidebarItem?.warning {
-                            Text(tr("Arc 侧栏书签") + " · " + tr(error)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(tr("Arc 侧栏") + " · " + tr(error)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         }
                         if !error.isEmpty {
                             Text(tr("部分资料未导入，请重试。") + " " + error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
@@ -102,7 +102,7 @@ struct BrowserImportPanel: View {
                             Divider()
                             if let item = preview.sidebarItem {
                                 let summary = item.error ?? String(item.count)
-                                Text(tr("Arc 侧栏书签") + " · " + tr(summary))
+                                Text(tr("Arc 侧栏") + " · " + tr(summary))
                                     .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                                 if let warning = item.warning {
                                     Text(tr(warning)).font(.caption).foregroundStyle(.secondary)
@@ -114,7 +114,7 @@ struct BrowserImportPanel: View {
                             }
                             ForEach(preview.items.filter { $0.error != nil }) { item in
                                 if let error = item.error {
-                                    Text(tr(item.kind.title) + " · " + tr(error)).font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                                    Text(importTitle(item.kind) + " · " + tr(error)).font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                             ForEach(preview.items.filter { $0.warning != nil }) { item in
@@ -163,7 +163,7 @@ struct BrowserImportPanel: View {
             }
 
             HStack(spacing: 24) {
-                ForEach(BrowserImportKind.allCases, id: \.self) { kind in
+                ForEach(selected.isArcSidebar ? [.bookmarks] : BrowserImportKind.allCases, id: \.self) { kind in
                     Toggle(kindTitle(kind), isOn: Binding(get: { kinds.contains(kind) }, set: { value in
                         if value { kinds.insert(kind) } else { kinds.remove(kind) }
                         resetPreview()
@@ -221,9 +221,12 @@ struct BrowserImportPanel: View {
             }
         }
     }
+    private func importTitle(_ kind: BrowserImportKind) -> String {
+        tr(kind == .bookmarks && selected?.isArcSidebar == true ? "Arc 侧栏" : kind.title)
+    }
     private func kindTitle(_ kind: BrowserImportKind) -> String {
-        guard let item = preview?.items.first(where: { $0.kind == kind }) else { return tr(kind.title) }
-        return tr(kind.title) + " · " + (item.error == nil ? String(item.count) : tr("无法读取"))
+        guard let item = preview?.items.first(where: { $0.kind == kind }) else { return importTitle(kind) }
+        return importTitle(kind) + " · " + (item.error == nil ? String(item.count) : tr("无法读取"))
     }
     private func summary(_ title: String, value: String, symbol: String) -> some View {
         HStack(spacing: 10) { Image(systemName: symbol).foregroundStyle(accent).frame(width: 20); Text(title); Spacer(); Text(value).monospacedDigit().fontWeight(.medium) }.font(.system(size: 13))

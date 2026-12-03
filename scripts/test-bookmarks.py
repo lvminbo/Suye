@@ -27,7 +27,7 @@ for phase in ('seed', 'verify'):
     report = json.loads((profile / ('BookmarkQA-' + phase + '.json')).read_text())
     if report.get('passed') is not True:
         raise SystemExit(f'FAIL {phase}: {report}; artifacts: {profile}')
-    assert report['serviceWindow'] == {'hostCount': 1, 'visible': False, 'everVisible': False, 'everActive': False, 'chromeStyle': True}, report
+    assert report['serviceWindow'] == {'hostCount': 1, 'visible': False, 'everVisible': False, 'everActive': False, 'chromeStyle': False}, report
     assert report['unexpectedVisibleWindows'] == [], report
     print(f'PASS {phase}: {report}', flush=True)
 library = json.loads((profile / 'Library.json').read_text())
@@ -36,5 +36,8 @@ stored = json.loads((profile / 'Chromium-Suye/Default/Bookmarks').read_text())
 def links(node):
     return int(node.get('type') == 'url') + sum(links(child) for child in node.get('children', []))
 assert sum(links(node) for node in stored['roots'].values()) == 7
+sessions = profile / 'Chromium-Suye/Default/Sessions'
+service_url = b'chrome-extension://oganbhgoofhefgfffdaafdgipghonoke/bridge.html'
+assert not any(service_url in session.read_bytes() for session in sessions.glob('*') if session.is_file()), 'The internal service page must stay out of Chromium session restore'
 print('PASS: real Chromium file contains seven bookmarks, including Chrome local/account entries and a blank title; SUYE library contains no live copies')
 print(f'Test artifacts: {profile}')

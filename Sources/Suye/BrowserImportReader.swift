@@ -219,12 +219,16 @@ enum BrowserImportReader {
             do {
                 let result = kind == .bookmarks ? try profileBookmarks(profile) : (rows: try records(at: profile.file(for: kind), kind: kind), warning: nil as String?)
                 let rows = result.rows
+                let count: Int
                 if kind == .bookmarks {
                     if profile.isArcSidebar { preview.arcSidebar = arcSidebarLinks(rows) }
-                    preview.bookmarks = bookmarks(rows.filter { $0["arcRole"] as? String != ArcSidebarRole.open.rawValue })
+                    preview.bookmarks = bookmarks(rows)
+                    count = profile.isArcSidebar ? preview.arcSidebar.count : preview.bookmarks.filter { !$0.url.isEmpty }.count
+                } else {
+                    preview.history = history(rows)
+                    count = preview.history.count
                 }
-                else { preview.history = history(rows) }
-                preview.items.append(BrowserImportItemResult(kind: kind, count: kind == .bookmarks ? preview.bookmarks.filter { !$0.url.isEmpty }.count : preview.history.count, warning: result.warning))
+                preview.items.append(BrowserImportItemResult(kind: kind, count: count, warning: result.warning))
             } catch {
                 DiagnosticLog.shared.record(.warning, "import.preview_failed",
                     ["source": profile.source.rawValue, "kind": profile.isArcSidebar ? "arc_sidebar" : kind.rawValue],
@@ -246,6 +250,8 @@ enum BrowserImportReader {
     }
     static func bookmarks(_ rows: [[String: Any]]) -> [Bookmark] {
         rows.compactMap { row in
+            let role = (row["arcRole"] as? String).flatMap(ArcSidebarRole.init(rawValue:))
+            guard role != .favorite, role != .open else { return nil }
             if row["url"] as? String == "", let path = row["path"] as? [String], !path.isEmpty {
                 return Bookmark(title: row["title"] as? String ?? "", url: "", folder: row["folder"] as? String ?? "", folderPath: path)
             }

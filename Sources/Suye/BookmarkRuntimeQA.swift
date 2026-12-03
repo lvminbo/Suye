@@ -72,6 +72,19 @@ enum BookmarkRuntimeQA {
                         store.importLibraryToChromium(bookmarks: preview.bookmarks, history: []) { continuation.resume(returning: $0) }
                     }
                     try check(repeated?.bookmarks == 0, "Retrying Chrome import does not duplicate stored bookmarks")
+                    let arcExport = LocalFiles.directory.appendingPathComponent("Arc Data Export.md")
+                    let arcURL = "https://arc.example/qa-favorite"
+                    try Data("# Arc Data Export\n## Favorites\n- [QA Tile](\(arcURL))\n".utf8).write(to: arcExport)
+                    let rows = try BrowserImportReader.records(at: arcExport, kind: .bookmarks)
+                    let arc: (BrowserImportCounts?, [ArcSidebarRole: Int], String) = await withCheckedContinuation { continuation in
+                        store.importBrowserData(bookmarks: BrowserImportReader.bookmarks(rows), history: [],
+                                                sidebar: BrowserImportReader.arcSidebarLinks(rows)) { counts, sidebar, error in
+                            continuation.resume(returning: (counts, sidebar, error))
+                        }
+                    }
+                    try check(arc.0?.bookmarks == 0 && arc.1 == [.favorite: 1] && arc.2.isEmpty &&
+                              store.shortcuts.contains { $0.url == arcURL && $0.importedFromArc == true } &&
+                              !service.bookmarkNodes.contains { $0.url == arcURL }, "Arc Favorites import only as resident tiles")
                     let before = store.bookmarks.count
                     store.newWindow(url: "https://example.org/suye-bookmark-qa")
                     let window = store.windows.last!, tab = store.tabs[window.active!]!
@@ -87,6 +100,8 @@ enum BookmarkRuntimeQA {
                     try check(service.node(fixture["folder"]!)?.title == "QA Folder / 中文", "Chromium folder identity survives restart")
                     try check(store.bookmarks.count == Int(fixture["bookmarkCount"]!), "Restart does not repeat migration or imports")
                     try check(store.favoriteDefinitions.contains { $0.url == fixture["favorite"]! }, "Favorite survives restart with restoreSession disabled")
+                    try check(store.shortcuts.contains { $0.url == "https://arc.example/qa-favorite" && $0.importedFromArc == true },
+                              "An imported Arc tile survives restart with session restore disabled")
                     let pending = LocalFiles.read(BrowserLibrary.self, name: "Library.json")
                     try check(pending?.bookmarks.isEmpty == true, "Chromium is the sole live bookmark store")
                     // The completed migration must not reimport a legacy backup.
@@ -98,7 +113,7 @@ enum BookmarkRuntimeQA {
                 try check(windows.exposed.isEmpty, "Headless bookmark startup must not expose any native window: " + windows.exposed.joined(separator: ", "))
                 try check(presentation["hostCount"] as? Int == 1, "Only one internal bookmark host is created")
                 try check(presentation["visible"] as? Bool == false && presentation["everVisible"] as? Bool == false && presentation["everActive"] as? Bool == false, "Bookmark service host stays hidden and never activates")
-                try check(presentation["chromeStyle"] as? Bool == true, "Hidden host retains Chrome-style bookmark APIs")
+                try check(presentation["chromeStyle"] as? Bool == false, "Hidden host is outside the Chrome window session")
                 report["serviceWindow"] = presentation
                 report["unexpectedVisibleWindows"] = windows.exposed
                 report["passed"] = true; report["bookmarkCount"] = store.bookmarks.count

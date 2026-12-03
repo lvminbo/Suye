@@ -896,6 +896,30 @@ enum StoreTests {
         precondition(preferred("settings") == settings.id && preferred("设置") == settings.id)
         precondition(preferred("iana") == history.id && preferred("example", from: [current]) == nil)
         precondition(settings.symbol == "gearshape" && background.displaySite == "example.com")
+        precondition(history.symbol == "clock" && !history.source.showsWebsiteIcon && history.displaySite == "iana.org")
+        precondition(CommandResult.Source.bookmark.showsWebsiteIcon)
+        var options = BrowsingOptions()
+        precondition(BrowserCommand.find.keyboardShortcut(in: options)?.label == "⌘F")
+        let custom = BrowserShortcutKey(key: "k", modifiers: 3)
+        options.shortcuts = [BrowserCommand.find.titleKey: custom, KeyboardAction.toggleFavorite.id: .unassigned]
+        precondition(BrowserCommand.find.keyboardShortcut(in: options) == custom)
+        precondition(BrowserCommand.toggleFavorite.keyboardShortcut(in: options) == nil)
+        precondition(BrowserCommand.settings.keyboardShortcut(in: options)?.label == "⌘,")
+        precondition(BrowserCommand.copyURL.keyboardShortcut(in: options) == nil)
+        let github = CommandResult(id: "github", title: "GitHub", source: .residentSite,
+                                   address: "https://github.com/", target: .url("https://github.com/"))
+        let completedSite = github.inlineCompletion(for: "git")
+        precondition(completedSite?.text == "github.com" && completedSite?.resultID == github.id)
+        precondition(completedSite?.suffixRange == NSRange(location: 3, length: 7))
+        precondition(github.inlineCompletion(for: "Git")?.text == "Github.com")
+        precondition(github.inlineCompletion(for: "github.com") == nil && github.inlineCompletion(for: "hub") == nil)
+        let search = CommandResult(id: "suggestion", title: "天气预报", source: .webSearch, target: .search("天气预报"))
+        precondition(search.inlineCompletion(for: "天气")?.suffixRange == NSRange(location: 2, length: 2))
+        precondition(AddressCompletion(resultID: "unicode", input: "🙌", candidate: "🙌天气")?.suffixRange == NSRange(location: 2, length: 2))
+        precondition(search.inlineCompletion(for: " 天气") == nil && settings.inlineCompletion(for: "set") == nil)
+        let quotedURL = "https://name:password@github.com/"
+        let authenticated = CommandResult(id: "auth", title: "GitHub", source: .history, address: quotedURL, target: .url(quotedURL))
+        precondition(authenticated.inlineCompletion(for: "git") == nil)
         print("PASS: command-bar ranking prioritizes clear tab, site and command matches while preserving explicit navigation and searches")
     }
 

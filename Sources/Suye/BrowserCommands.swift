@@ -123,6 +123,13 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         return names.contains { LibrarySearchQuery.normalize($0.trimmingCharacters(in: CharacterSet(charactersIn: "…"))) == query }
     }
 
+    func keyboardShortcut(in options: BrowsingOptions) -> BrowserShortcutKey? {
+        if self == .settings { return BrowserShortcutKey(key: ",", modifiers: 1) }
+        guard let action = KeyboardAction.all.first(where: { $0.title == titleKey }) else { return nil }
+        let shortcut = options.shortcuts?[action.id] ?? action.defaultKey
+        return shortcut.key.isEmpty ? nil : shortcut
+    }
+
     var symbol: String {
         switch self {
         case .settings: return "gearshape"
@@ -165,12 +172,33 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         }
     }
 }
+
+struct AddressCompletion: Equatable {
+    let resultID: String
+    let input: String
+    let text: String
+    let suffixRange: NSRange
+
+    init?(resultID: String, input: String, candidate: String) {
+        guard !input.isEmpty, input == input.trimmingCharacters(in: .whitespacesAndNewlines),
+              !candidate.contains(where: \.isNewline),
+              let prefix = candidate.range(of: input, options: [.anchored, .caseInsensitive]),
+              prefix.upperBound < candidate.endIndex else { return nil }
+        let suffix = candidate[prefix.upperBound...]
+        self.resultID = resultID
+        self.input = input
+        text = input + suffix
+        suffixRange = NSRange(location: input.utf16.count, length: suffix.utf16.count)
+    }
+}
+
 struct CommandResult: Identifiable {
     enum Target { case navigate(String), tab(UUID), url(String), search(String), siteSearch(SearchProvider, String), folder(UUID), command(BrowserCommand) }
     enum Source: String {
         case tab = "标签页"
         case favorite = "固定标签"
         case folder = "固定目录"
+        case residentSite = "常驻方块"
         case bookmark = "书签"
         case history = "历史"
         case clipboard = "剪贴板网址"
@@ -181,7 +209,8 @@ struct CommandResult: Identifiable {
 
         var symbol: String {
             switch self {
-            case .tab, .favorite, .bookmark, .history, .address: return "globe"
+            case .tab, .favorite, .residentSite, .bookmark, .address: return "globe"
+            case .history: return "clock"
             case .clipboard: return "clipboard"
             case .recentSearch: return "clock.arrow.circlepath"
             case .webSearch: return "magnifyingglass"
@@ -192,7 +221,7 @@ struct CommandResult: Identifiable {
 
         var showsWebsiteIcon: Bool {
             switch self {
-            case .tab, .favorite, .bookmark, .history: return true
+            case .tab, .favorite, .residentSite, .bookmark: return true
             default: return false
             }
         }
@@ -221,9 +250,29 @@ struct CommandResult: Identifiable {
     }
 
     var displaySite: String? {
-        guard source.showsWebsiteIcon, let address, let site = SiteSuggestions.site(for: address),
+        guard source.showsWebsiteIcon || source == .history, let address, let site = SiteSuggestions.site(for: address),
               site.caseInsensitiveCompare(displayTitle) != .orderedSame else { return nil }
         return site
+    }
+
+    func inlineCompletion(for input: String) -> AddressCompletion? {
+        switch target {
+        case .tab, .url:
+            guard source != .clipboard, let address, var parts = URLComponents(string: address),
+                  parts.user == nil, parts.password == nil, SiteSuggestions.site(for: address) != nil else { return nil }
+            if parts.percentEncodedPath == "/", parts.percentEncodedQuery == nil, parts.percentEncodedFragment == nil {
+                parts.percentEncodedPath = ""
+            }
+            guard let full = parts.string, let display = SiteSuggestions.displayAddress(full) else { return nil }
+            let withoutWWW = display.hasPrefix("www.") ? String(display.dropFirst(4)) : display
+            for candidate in [withoutWWW, display, full] {
+                if let completion = AddressCompletion(resultID: id, input: input, candidate: candidate) { return completion }
+            }
+            return nil
+        case .search(let suggestion):
+            return AddressCompletion(resultID: id, input: input, candidate: suggestion)
+        default: return nil
+        }
     }
 
     static func preferred(among candidates: [CommandResult], for input: String, activeTab: UUID?, activeURL: String?) -> CommandResult? {

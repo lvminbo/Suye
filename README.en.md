@@ -16,7 +16,7 @@ Official builds check for updates at launch and once a day while running. You ca
 
 Choose Arc during setup, or click Import… under Settings → General → Browser data. Preview available bookmarks, browsing history, and sidebar items before importing. You can also restore sidebar items from an Arc export file.
 
-Arc Favorites appear as tiles in Suye, pinned tabs keep their folder structure, and you can choose whether to bring over regular tabs. You can also import bookmarks and history from other supported browsers.
+Arc Favorites are imported only as sidebar tiles in Suye. Pinned tabs keep their folder structure, and you can choose whether to bring over regular tabs. You can also import bookmarks and history from other supported browsers.
 
 ## Familiar ways to browse
 
@@ -24,7 +24,7 @@ Arc Favorites appear as tiles in Suye, pinned tabs keep their folder structure, 
 
 - **Drag to split** · View up to four pages in one window. Name, save, and reopen layouts you use often.
 - **Sidebar tabs** · Click a pinned tile to open its saved address. Pinned entries stay after you close their pages. Links from pinned pages open in the regular tab list by default. Use the trash icon to clear regular tabs by how long they’ve been unused.
-- **Command bar and Peek** · Press ⌘T to open a URL or search open tabs, bookmarks, and history. Press Return to switch to a clearly matching tab or run a matching command. Preview links with Peek and hide the sidebar when you want more room to read.
+- **Command bar and Peek** · Press ⌘T to open a URL or search open tabs, bookmarks, and history. Prefix matches complete inline with the added text selected. Results also show tab-switching actions and available command shortcuts. Press Return for a clear match. Preview links with Peek and hide the sidebar when you want more room to read.
 - **Site permissions** · Allow camera, microphone, and local connections once, or remember your choice for the site.
 - **Download history** · Files save directly to the downloads folder by default. The list shows when each download started and marks unopened files with a blue dot. Use the icons to open a file or reveal it in Finder.
 

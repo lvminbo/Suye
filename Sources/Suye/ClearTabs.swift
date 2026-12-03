@@ -6,12 +6,14 @@ struct DuplicateTabMatch {
 }
 
 enum TabClearAge: CaseIterable {
-    case hour, day, week, month, all
+    case hour, threeHours, sixHours, day, week, month, all
 
     var title: String {
         switch self {
         case .hour: return "1 小时以前"
-        case .day: return "24 小时以前"
+        case .threeHours: return "3 小时以前"
+        case .sixHours: return "6 小时以前"
+        case .day: return "1 天以前"
         case .week: return "7 天以前"
         case .month: return "30 天以前"
         case .all: return "所有普通标签"
@@ -21,6 +23,8 @@ enum TabClearAge: CaseIterable {
     func cutoff(from now: Date) -> Date? {
         switch self {
         case .hour: return now.addingTimeInterval(-3_600)
+        case .threeHours: return now.addingTimeInterval(-3 * 3_600)
+        case .sixHours: return now.addingTimeInterval(-6 * 3_600)
         case .day: return now.addingTimeInterval(-86_400)
         case .week: return now.addingTimeInterval(-7 * 86_400)
         case .month: return now.addingTimeInterval(-30 * 86_400)

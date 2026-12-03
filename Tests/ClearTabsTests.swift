@@ -263,6 +263,16 @@ extension StoreTests {
             byAge.setPinned(pinned, true)
             byAge.selectTab(visible)
             let now = Date()
+            precondition(TabClearAge.allCases == [.hour, .threeHours, .sixHours, .day, .week, .month, .all])
+            for (age, hours) in [(TabClearAge.threeHours, 3), (.sixHours, 6), (.day, 24)] {
+                let boundary = now.addingTimeInterval(-Double(hours) * 3_600)
+                byAge.tabs[old]?.lastUsedAt = boundary
+                byAge.tabs[recent]?.lastUsedAt = boundary.addingTimeInterval(1)
+                byAge.tabs[visible]?.lastUsedAt = boundary
+                byAge.tabs[pinned]?.lastUsedAt = boundary
+                precondition(byAge.ordinaryTabIDs(in: ageWindow, olderThan: age, now: now) == [old])
+            }
+            byAge.tabs[recent]?.lastUsedAt = now
             for id in [old, visible, pinned] { byAge.tabs[id]?.lastUsedAt = now.addingTimeInterval(-3_600) }
             precondition(byAge.ordinaryTabIDs(in: ageWindow, olderThan: .hour, now: now) == [old])
             precondition(byAge.ordinaryTabIDs(in: ageWindow, olderThan: .day, now: now).isEmpty)

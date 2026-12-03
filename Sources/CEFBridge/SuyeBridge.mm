@@ -94,6 +94,9 @@ static void CancelPendingQuit() {
 static std::string extensionPaths;
 static CefRefPtr<CefBrowser> extensionBrowser;
 static CefRefPtr<CefBrowser> bookmarkBrowser;
+static bool IsBookmarkServiceURL(const CefString& url) {
+  return url.ToString().starts_with(SUYE_BOOKMARK_ORIGIN);
+}
 static CefRefPtr<CefWindow> bookmarkWindow;
 static bool bookmarkCreating = false;
 static unsigned int bookmarkHostCount = 0;
@@ -194,7 +197,8 @@ class BookmarkClient final : public CefClient, public CefLifeSpanHandler, public
 };
 class BookmarkViewDelegate final : public CefBrowserViewDelegate {
  public:
-  cef_runtime_style_t GetBrowserRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
+  // Chrome-style popups enter Chromium's session history even when hidden.
+  cef_runtime_style_t GetBrowserRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
  private: IMPLEMENT_REFCOUNTING(BookmarkViewDelegate);
 };
 class BookmarkWindowDelegate final : public CefWindowDelegate {
@@ -208,8 +212,7 @@ class BookmarkWindowDelegate final : public CefWindowDelegate {
     view_->SetFocusable(false);
     window->Layout();
     CheckBookmarkHost(window);
-    // Adding the view creates the Chrome-style browser even while the host
-    // is hidden. Never Show/Activate it: this is a service, not a user window.
+    // Adding the view starts the service while the host is hidden.
   }
   void OnWindowActivationChanged(CefRefPtr<CefWindow> window,bool active) override {
     bookmarkHostWasActive |= active; CheckBookmarkHost(window);
@@ -229,7 +232,7 @@ class BookmarkWindowDelegate final : public CefWindowDelegate {
   bool CanResize(CefRefPtr<CefWindow>) override { return false; }
   bool CanMaximize(CefRefPtr<CefWindow>) override { return false; }
   bool CanMinimize(CefRefPtr<CefWindow>) override { return false; }
-  cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
+  cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
  private:
   CefRefPtr<CefBrowserView> view_;
   IMPLEMENT_REFCOUNTING(BookmarkWindowDelegate);
@@ -262,6 +265,7 @@ static NSURL *GoogleTranslationURL(const CefString& address, NSString *language)
 class EngineApp final : public CefApp, public CefBrowserProcessHandler {
  public:
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
+  CefRefPtr<CefClient> GetDefaultClient() override;
   void OnContextInitialized() override { ready=true; [[NSNotificationCenter defaultCenter] postNotificationName:@"SuyeEngineReady" object:nil]; }
   bool OnAlreadyRunningAppRelaunch(CefRefPtr<CefCommandLine> command, const CefString&) override {
     CefCommandLine::ArgumentList arguments;
@@ -354,9 +358,20 @@ class FaviconCompletion final : public CefDownloadImageCallback {
   }
  private: __weak PBWebView* view_; CefRefPtr<CefBrowser> browser_; CefString pageURL_; IMPLEMENT_REFCOUNTING(FaviconCompletion);
 };
-class ExtensionClient final : public CefClient, public CefLifeSpanHandler {
+class ExtensionClient final : public CefClient, public CefLifeSpanHandler, public CefRequestHandler {
  public:
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+  bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,CefRefPtr<CefRequest> request,bool,bool) override {
+    if(!IsBookmarkServiceURL(request->GetURL())) return false;
+    if(frame->IsMain()) {
+      const auto current=frame->GetURL();
+      // Older releases recorded the service page in Chromium's window session.
+      // Close its restored tab, but keep an existing user page if it tried to navigate here.
+      if(current.empty() || current=="about:blank" || IsBookmarkServiceURL(current)) browser->GetHost()->CloseBrowser(true);
+    }
+    return true;
+  }
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
     browsers[browser->GetIdentifier()]=browser;
     browser->GetHost()->SetAccessibilityState(STATE_ENABLED);
@@ -368,6 +383,7 @@ class ExtensionClient final : public CefClient, public CefLifeSpanHandler {
   }
  private: IMPLEMENT_REFCOUNTING(ExtensionClient);
 };
+CefRefPtr<CefClient> EngineApp::GetDefaultClient() { return new ExtensionClient; }
 @implementation PBEngine
 + (void)setDiagnosticHandler:(void (^)(NSString *, NSString *, NSInteger))handler {
   diagnosticHandler=[handler copy];
@@ -409,7 +425,7 @@ class ExtensionClient final : public CefClient, public CefLifeSpanHandler {
   return NO;
 }
 + (BOOL)openExtensionBrowserWithURL:(NSString *)url title:(NSString *)title {
-  if(!ready) return NO;
+  if(!ready || IsBookmarkServiceURL(url.UTF8String)) return NO;
   if(extensionBrowser) {
     if(extensionBrowser->GetMainFrame()->GetURL().ToString()!=std::string(url.UTF8String)) extensionBrowser->GetMainFrame()->LoadURL(url.UTF8String);
     NSView* view=(__bridge NSView*)extensionBrowser->GetHost()->GetWindowHandle(); view.window.title=title; [view.window makeKeyAndOrderFront:nil];
@@ -806,6 +822,7 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
   bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,CefRefPtr<CefRequest> request,bool gesture,bool redirect) override {
     PBWebView *view=view_;
     const auto address=request->GetURL();
+    if(IsBookmarkServiceURL(address)) return true;
     if(handleStandardExternal(frame,address,gesture && !redirect)) return true;
     if(isCodeScheme(String(address))) return handleCodeLink(browser,address,externalSource(browser,frame,request->GetReferrerURL()),gesture);
     if(isFeishuScheme(String(address))) {

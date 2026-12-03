@@ -545,13 +545,18 @@ struct ImportPanel: View {
     @State private var includeArcOpenTabs = false
     private var arcLinks: [ArcSidebarLink] { BrowserImportReader.arcSidebarLinks(records) }
     private var selectedArcLinks: [ArcSidebarLink] { restoreArcSidebar ? arcLinks.filter { $0.role != .open || includeArcOpenTabs } : [] }
+    private var bookmarks: [Bookmark] { kind == "bookmarks" ? BrowserImportReader.bookmarks(records) : [] }
+    private var history: [HistoryEntry] { kind == "history" ? BrowserImportReader.history(records) : [] }
+    private var canCommit: Bool { !busy && (!bookmarks.isEmpty || !history.isEmpty || !selectedArcLinks.isEmpty) }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(tr(result != nil ? "导入完成" : arcOnly ? "从 Arc 导出文件导入…" : "导入浏览器资料")).font(.title2)
             if let result {
                 let historyImport = kind == "history"
-                let available = historyImport ? BrowserImportReader.history(records).count : BrowserImportReader.bookmarks(records).count
-                LabeledContent(tr(historyImport ? "访问历史记录" : "书签"), value: importCount(historyImport ? result.history : result.bookmarks, available: available))
+                let available = historyImport ? history.count : bookmarks.count
+                if available > 0 {
+                    LabeledContent(tr(historyImport ? "访问历史记录" : "书签"), value: importCount(historyImport ? result.history : result.bookmarks, available: available))
+                }
                 let selectedCounts = Dictionary(grouping: selectedArcLinks, by: \.role).mapValues(\.count)
                 ForEach(ArcSidebarRole.allCases, id: \.self) { role in
                     if let available = selectedCounts[role] {
@@ -567,7 +572,7 @@ struct ImportPanel: View {
                     Text(tr(kind == "bookmarks" ? "支持书签 HTML、Chromium JSON、Safari Bookmarks.plist 和 Firefox／Zen places.sqlite。" : "支持 Chromium History、Firefox／Zen places.sqlite 和 Safari History.db。")) .font(.system(size: 12)).settingsSecondaryText()
                 }
                 if kind == "bookmarks" {
-                    Text(tr("支持 Arc Data Export.md 和 StorableSidebar.json。Arc 目录会保存到书签。"))
+                    Text(tr("支持 Arc Data Export.md 和 StorableSidebar.json。Arc 常用网站会导入侧栏的常驻方块。"))
                         .font(.system(size: 12)).settingsSecondaryText()
                 }
                 HStack { Button(tr("选择文件…")) { chooseFile() }.disabled(busy); Text(path.isEmpty ? tr("尚未选择文件") : URL(fileURLWithPath: path).lastPathComponent).font(.system(size: 12)).lineLimit(1) }
@@ -579,7 +584,7 @@ struct ImportPanel: View {
                 }
                 if !error.isEmpty { Text(error).font(.system(size: 12)).foregroundStyle(.red).textSelection(.enabled) }
             }
-            HStack { Spacer(); Button(tr(result == nil ? "取消" : "完成")) { dismiss() }; if result == nil { Button(tr("确认导入")) { commit() }.buttonStyle(.borderedProminent).disabled(records.isEmpty || busy) } }
+            HStack { Spacer(); Button(tr(result == nil ? "取消" : "完成")) { dismiss() }; if result == nil { Button(tr("确认导入")) { commit() }.buttonStyle(.borderedProminent).disabled(!canCommit) } }
         }.padding(26).frame(width: 490).onDisappear { request.invalidate() }
     }
     private func importCount(_ added: Int, available: Int) -> String {
@@ -614,9 +619,7 @@ struct ImportPanel: View {
         }
     }
     private func commit() {
-        guard !busy, previewKind == kind, request.token != nil else { return }
-        let bookmarks = kind == "bookmarks" ? BrowserImportReader.bookmarks(records) : []
-        let history = kind == "history" ? BrowserImportReader.history(records) : []
+        guard canCommit, previewKind == kind, request.token != nil else { return }
         let sidebar = selectedArcLinks
         busy = true
         store.importBrowserData(bookmarks: bookmarks, history: history, sidebar: sidebar) { added, restored, failure in

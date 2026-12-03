@@ -28,7 +28,7 @@ APP_NAME = 'SUYE'
 APP_DISPLAY_NAME = 'Suye'
 APP_BUNDLE_NAME = f'{APP_DISPLAY_NAME}.app'
 HELPER_NAME = f'{APP_NAME} Helper'
-RELEASE_VERSION = '1.0.3'
+RELEASE_VERSION = '1.0.4'
 VERSION_PATTERN = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -536,6 +536,10 @@ if options.check:
 def plist(path, values):
     with open(path, 'wb') as file: plistlib.dump(values, file)
 
+bluetooth_usage = {
+    'zh-Hans': 'Suye 使用蓝牙识别已配对的设备，例如蓝牙耳机。',
+    'en': 'Suye uses Bluetooth to identify paired devices, such as Bluetooth headsets.',
+}
 plist(contents / 'Info.plist', {
     'CFBundleName': app_display_name, 'CFBundleDisplayName': app_display_name, 'CFBundleExecutable': APP_NAME,
     'CFBundleIdentifier': bundle_id, 'CFBundlePackageType': 'APPL',
@@ -549,6 +553,7 @@ plist(contents / 'Info.plist', {
     'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True,
     'NSPrincipalClass': 'SuyeApplication', 'NSSupportsAutomaticGraphicsSwitching': True,
     'CFBundleURLTypes': [{'CFBundleURLName': 'Web URLs', 'CFBundleURLSchemes': ['http', 'https'], 'CFBundleTypeRole': 'Viewer'}],
+    'NSBluetoothAlwaysUsageDescription': bluetooth_usage['en'],
     'NSCameraUsageDescription': 'Websites can request camera access after your permission.',
     'NSMicrophoneUsageDescription': 'Websites can request microphone access after your permission.',
     'NSLocationWhenInUseUsageDescription': 'Websites can request your location after your permission.'
@@ -560,7 +565,10 @@ localized_name = json.dumps(app_display_name)
 for language in ('zh-Hans', 'en'):
     directory = contents / 'Resources' / (language + '.lproj')
     directory.mkdir(exist_ok=True)
-    (directory / 'InfoPlist.strings').write_text(f'CFBundleName = {localized_name};\nCFBundleDisplayName = {localized_name};\n', encoding='utf-8')
+    localized_bluetooth = json.dumps(bluetooth_usage[language], ensure_ascii=False)
+    (directory / 'InfoPlist.strings').write_text(
+        f'CFBundleName = {localized_name};\nCFBundleDisplayName = {localized_name};\n'
+        f'NSBluetoothAlwaysUsageDescription = {localized_bluetooth};\n', encoding='utf-8')
     if catalog is not None:
         lines = []
         for key, entry in catalog['strings'].items():

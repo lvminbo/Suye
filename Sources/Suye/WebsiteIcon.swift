@@ -133,9 +133,11 @@ import CryptoKit
     var cacheOnly = false
     var liveImage: NSImage? = nil
     var fallbackColor: Color = .secondary
+    var artworkBackground: Color? = nil
 
     var body: some View {
-        WebsiteIconImage(entry: WebsiteIconCache.shared.entry(for: url), size: size, liveImage: liveImage, fallbackColor: fallbackColor)
+        WebsiteIconImage(entry: WebsiteIconCache.shared.entry(for: url), size: size, liveImage: liveImage,
+                         fallbackColor: fallbackColor, artworkBackground: artworkBackground)
             .task(id: url) {
                 if cacheOnly { await WebsiteIconCache.shared.loadCached(url) }
                 else { WebsiteIconCache.shared.load(url) }
@@ -148,9 +150,17 @@ private struct WebsiteIconImage: View {
     let size: CGFloat
     let liveImage: NSImage?
     let fallbackColor: Color
+    let artworkBackground: Color?
     var body: some View {
         Group {
-            if let image = liveImage ?? entry.image { Image(nsImage: image).renderingMode(.original).resizable().scaledToFit() }
+            if let image = liveImage ?? entry.image {
+                Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
+                    .background {
+                        if let artworkBackground {
+                            RoundedRectangle(cornerRadius: 4).fill(artworkBackground).padding(-3)
+                        }
+                    }
+            }
             else { Image(systemName: "globe").resizable().scaledToFit().foregroundStyle(fallbackColor) }
         }.frame(width: size, height: size)
     }

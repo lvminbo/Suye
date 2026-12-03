@@ -7,7 +7,9 @@
     "下载正式版…": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Download the Official Release…"}}}},
     "启动 Suye 时检查，运行期间每天再检查一次。": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Check at launch and once a day while Suye is running."}}}},
     "1 小时以前": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Older Than 1 Hour"}}}},
-    "24 小时以前": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Older Than 24 Hours"}}}},
+    "3 小时以前": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Older Than 3 Hours"}}}},
+    "6 小时以前": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Older Than 6 Hours"}}}},
+    "1 天以前": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Older Than 1 Day"}}}},
     "7 天以前": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Older Than 7 Days"}}}},
     "30 天以前": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Older Than 30 Days"}}}},
     "所有普通标签": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "All Regular Tabs"}}}},
@@ -423,9 +425,6 @@
     },
     "导入 Arc 侧栏": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Import Arc Sidebar" } } }
-    },
-    "Arc 侧栏书签": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Arc Sidebar Bookmarks" } } }
     },
     "访问历史需从 Arc 个人资料导入。": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Import browsing history from an Arc profile." } } }
@@ -9693,12 +9692,12 @@
         }
       }
     },
-    "支持 Arc Data Export.md 和 StorableSidebar.json。Arc 目录会保存到书签。": {
+    "支持 Arc Data Export.md 和 StorableSidebar.json。Arc 常用网站会导入侧栏的常驻方块。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supports Arc Data Export.md and StorableSidebar.json. Arc folders are saved in Bookmarks."
+            "value": "Supports Arc Data Export.md and StorableSidebar.json. Arc Favorites appear as tiles in the sidebar."
           }
         }
       }

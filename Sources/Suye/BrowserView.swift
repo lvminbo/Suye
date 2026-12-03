@@ -1020,6 +1020,7 @@ struct CommandPanel: View {
     @State private var webSuggestions: (request: SearchSuggestionRequest, values: [String])?
     @State private var initialSuggestionsReady = false
     @State private var siteSearch: SearchProvider?
+    @State private var suppressedCompletionInput: String?
     private let initialResultLimit = 5
     private var query: String { window.commandText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var commandsOnly: Bool { window.commandMode || query.hasPrefix(">") }
@@ -1030,6 +1031,23 @@ struct CommandPanel: View {
     }
 
     private var results: [CommandResult] {
+        let rows = suggestedResults
+        guard rows.first?.id == "navigate", rows.first?.source == .webSearch,
+              let index = rows.firstIndex(where: { completion(for: $0) != nil }) else { return rows }
+        var ranked = rows
+        let completed = ranked.remove(at: index)
+        ranked.insert(completed, at: 0)
+        return ranked
+    }
+
+    private func completion(for result: CommandResult) -> AddressCompletion? {
+        guard !commandsOnly, siteSearch == nil, siteShortcut == nil, window.pendingSplit == nil,
+              suppressedCompletionInput != window.commandText,
+              textSelection == NSRange(location: window.commandText.utf16.count, length: 0) else { return nil }
+        return result.inlineCompletion(for: window.commandText)
+    }
+
+    private var suggestedResults: [CommandResult] {
         let local = localResults
         guard let request = lookup.web, webSuggestions?.request == request,
               local.count < initialResultLimit, let values = webSuggestions?.values else { return local }
@@ -1079,6 +1097,13 @@ struct CommandPanel: View {
         }
 
         for tab in openTabs where matcher.matches(tab.displayTitle + "\n" + tab.url) { appendTab(tab) }
+        if !store.isPrivate && !selectingSplit && !query.isEmpty {
+            for shortcut in store.shortcuts where shortcut.favoriteRow != true {
+                let row = CommandResult(id: "resident:" + shortcut.id.uuidString, title: shortcut.title, source: .residentSite,
+                                        address: shortcut.url, target: .url(shortcut.url))
+                if row.inlineCompletion(for: window.commandText) != nil, seenURLs.insert(shortcut.url).inserted { rows.append(row) }
+            }
+        }
         for item in suggestions.rows(for: lookup.query) {
             if let tab = tabByURL[item.url] {
                 appendTab(tab)
@@ -1163,6 +1188,7 @@ struct CommandPanel: View {
         GeometryReader { geometry in
             let rows = results
             let selected = rows.indices.contains(selectedIndex) ? rows[selectedIndex] : rows.first
+            let inlineCompletion = selected.flatMap { completion(for: $0) }
             let headerHeight: CGFloat = 62
             let rowHeight: CGFloat = 42
             let showsEmptyMessage = siteSearch == nil && commandsOnly && !commandQuery.isEmpty && rows.isEmpty
@@ -1174,8 +1200,15 @@ struct CommandPanel: View {
                     .padding(.leading, sidebarInset).padding(.top, topInset).accessibilityHidden(true)
                 VStack(spacing: 0) {
                     HStack(spacing: 8) {
-                        Image(systemName: headerSymbol(selected)).font(.system(size: 18, weight: .medium))
-                            .frame(width: 24).foregroundStyle(palette.surface.text.secondary.color).accessibilityHidden(true)
+                        Group {
+                            if !store.isPrivate, inlineCompletion != nil, let address = selected?.address {
+                                WebsiteIcon(url: address, size: 17, cacheOnly: true, fallbackColor: palette.surface.text.secondary.color,
+                                            artworkBackground: palette.dark ? Color(white: 0.55) : nil)
+                            } else {
+                                Image(systemName: headerSymbol(selected)).font(.system(size: 18, weight: .medium))
+                                    .foregroundStyle(palette.surface.text.secondary.color)
+                            }
+                        }.frame(width: 24).accessibilityHidden(true)
                         if let mode = siteSearch?.name ?? (commandsOnly ? tr("命令") : nil) {
                             Text(mode).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                                 .frame(maxWidth: 100, alignment: .leading)
@@ -1184,6 +1217,7 @@ struct CommandPanel: View {
                         }
                         AddressField(text: $window.commandText, selection: $textSelection, submit: submit, cancel: dismiss,
                                      moveSelection: moveSelection, handleTab: enterSearchMode, handleBackspace: leaveSearchMode,
+                                     completion: inlineCompletion, dismissCompletion: suppressCompletion, submitCompletion: submitCompletion,
                                      placeholder: addressPlaceholder,
                                      fontSize: 21, fontWeight: .medium, themeText: palette.surface.text)
                             .id(window.commandFocusRequest)
@@ -1193,12 +1227,11 @@ struct CommandPanel: View {
                             modeHint(String(format: tr("搜索 %@"), shortcut.name), key: "Tab", palette: palette)
                         } else if query.isEmpty && (siteSearch != nil || window.commandMode) {
                             modeHint(tr("返回搜索"), key: "⌫", palette: palette)
-                        } else if query.isEmpty && !commandsOnly && siteSearch == nil && window.pendingSplit == nil {
-                            modeHint(tr("命令"), key: "Tab", palette: palette)
                         }
                         if !window.commandText.isEmpty {
                             iconButton(copied ? "checkmark" : "link", "选中复制", size: 14, width: 28, height: 30, weight: .bold) {
-                                copied = AddressCopy.copy(window.commandText, selection: textSelection, windowID: window.id)
+                                copied = AddressCopy.copy(inlineCompletion?.text ?? window.commandText,
+                                                          selection: inlineCompletion?.suffixRange ?? textSelection, windowID: window.id)
                             }
                         }
                         iconButton("xmark", "关闭搜索框", size: 12, width: 28, height: 30, weight: .semibold, action: dismiss)
@@ -1247,6 +1280,9 @@ struct CommandPanel: View {
                let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil { clipboardURL = url.absoluteString }
             searchLibrary()
         }.onChange(of: window.showCopyConfirmation) { _, visible in if !visible { copied = false } }.onExitCommand(perform: dismiss)
+        .onChange(of: window.commandText) { _, text in
+            if suppressedCompletionInput != text { suppressedCompletionInput = nil }
+        }
         .onChange(of: lookup) { previous, next in
             if previous.query.text != next.query.text || previous.commandsOnly != next.commandsOnly || previous.siteSearch != next.siteSearch {
                 initialSuggestionsReady = true
@@ -1254,7 +1290,7 @@ struct CommandPanel: View {
             }
             searchLibrary()
         }
-        .onChange(of: window.commandFocusRequest) { _, _ in siteSearch = nil }
+        .onChange(of: window.commandFocusRequest) { _, _ in siteSearch = nil; suppressedCompletionInput = nil }
         .onDisappear { suggestions.invalidate(); libraryTask?.cancel(); webTask?.cancel() }
     }
     private var addressPlaceholder: String {
@@ -1306,9 +1342,11 @@ struct CommandPanel: View {
         case .tab: return "切换到已有标签"
         case .folder: return "定位固定目录"
         case .command: return "执行命令"
-        case .siteSearch(let provider, let query): url = provider.resolve(query)
+        case .siteSearch: return "网页搜索"
         case .url(let address): url = address
-        case .navigate(let query), .search(let query): url = AddressResolver.resolve(query, preferences: preferences.values)
+        case .navigate(let query), .search(let query):
+            guard AddressResolver.isAddress(query) else { return "网页搜索" }
+            url = AddressResolver.resolve(query, preferences: preferences.values)
         }
         guard let url else { return "打开网址" }
         return store.addressDestination(for: url, in: window) == .currentTab ? "在当前页打开" : "在新标签页打开"
@@ -1325,19 +1363,25 @@ struct CommandPanel: View {
     }
     private func resultRow(_ row: CommandResult, selected: Bool, compact: Bool, height: CGFloat, palette: FloatingPanelPalette) -> some View {
         let text = selected ? palette.selectionText : palette.surface.text
+        // A neutral backing keeps both dark and light favicon artwork legible on dark rows.
+        let iconBackground = text.usesLightText ? Color(white: 0.55) : nil
         let source = tr(row.source.rawValue)
         let action = tr(actionTitle(row))
         let title = row.displayTitle
         let detail = [source, row.location, row.address].compactMap { $0 }.joined(separator: " · ")
-        let subtitle = [row.displaySite, row.location].compactMap { $0 }.joined(separator: " · ")
-        let switchesTab = row.source == .tab || row.source == .favorite
+        let subtitle = [row.source == .bookmark ? source : nil, row.displaySite, row.location].compactMap { $0 }.joined(separator: " · ")
+        let switchesTab = window.pendingSplit == nil && (row.source == .tab || row.source == .favorite)
+        let shortcut: String?
+        if case .command(let command) = row.target {
+            shortcut = command.keyboardShortcut(in: preferences.values.browsing)?.label
+        } else { shortcut = nil }
         return Button { execute(row) } label: {
             HStack(spacing: 10) {
                 Group {
                     if case .tab(let id) = row.target, let tab = store.tabs[id] {
-                        CommandTabIcon(tab: tab, fallbackColor: text.secondary.color, isPrivate: store.isPrivate)
+                        CommandTabIcon(tab: tab, fallbackColor: text.secondary.color, artworkBackground: iconBackground, isPrivate: store.isPrivate)
                     } else if row.source.showsWebsiteIcon {
-                        WebsiteIcon(url: row.address, size: 18, cacheOnly: true, fallbackColor: text.secondary.color)
+                        WebsiteIcon(url: row.address, size: 18, cacheOnly: true, fallbackColor: text.secondary.color, artworkBackground: iconBackground)
                     } else {
                         Image(systemName: row.symbol).font(.system(size: 15, weight: .medium))
                             .foregroundStyle(text.secondary.color)
@@ -1351,23 +1395,30 @@ struct CommandPanel: View {
                             .lineLimit(1).frame(maxWidth: compact ? 96 : 148).fixedSize(horizontal: true, vertical: false)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                if selected {
+                if let shortcut {
+                    Text(shortcut).font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(text.secondary.color)
+                        .padding(.horizontal, 5).padding(.vertical, 3)
+                        .background(text.primary.color.opacity(selected ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 4))
+                        .fixedSize().accessibilityHidden(true)
+                } else if selected || switchesTab {
                     HStack(spacing: 6) {
-                        if !compact && (switchesTab || window.pendingSplit != nil) {
-                            Text(action).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                        if row.source != .command {
+                            Text(switchesTab && compact ? tr("切换标签") : action)
+                                .font(.system(size: 11, weight: .medium)).lineLimit(1)
                         }
-                        Image(systemName: switchesTab && window.pendingSplit == nil ? "arrow.right" : "return")
-                            .font(.system(size: 12, weight: .semibold)).padding(5)
-                            .background(text.primary.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                        Image(systemName: switchesTab ? "arrow.right" : "return")
+                            .font(.system(size: 11, weight: .semibold)).padding(4)
+                            .background(text.primary.color.opacity(selected ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 4))
                             .fixedSize()
-                    }.foregroundStyle(text.primary.color).accessibilityHidden(true)
+                    }.foregroundStyle(text.secondary.color).accessibilityHidden(true)
                 }
             }.padding(.horizontal, 10).frame(height: height).contentShape(Rectangle())
                 .foregroundStyle(text.primary.color)
                 .background(selected ? palette.selection.color : .clear, in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.plain).help(detail)
             .accessibilityLabel(title + ", " + source)
-            .accessibilityHint([action, row.location, row.address].compactMap { $0 }.joined(separator: " · "))
+            .accessibilityHint([action, shortcut, row.location, row.address].compactMap { $0 }.joined(separator: " · "))
             .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
     private func enterSearchMode() -> Bool {
@@ -1425,7 +1476,10 @@ struct CommandPanel: View {
             guard !Task.isCancelled else { return }
             let values = await request.fetch()
             guard !Task.isCancelled, window.showCommand, lookup.web == request else { return }
+            let rows = results
+            let selectedID = rows.indices.contains(selectedIndex) ? rows[selectedIndex].id : nil
             webSuggestions = (request, values)
+            selectedIndex = selectionWasMoved ? (selectedID.flatMap { id in results.firstIndex { $0.id == id } } ?? 0) : 0
         }
     }
     private func moveSelection(_ offset: Int) {
@@ -1441,9 +1495,23 @@ struct CommandPanel: View {
         store.dismissAddress(in: window)
     }
     private func submit() {
-        let rows = results
+        // Only the native field can confirm that an automatic completion was visible at Return.
+        let rows = selectionWasMoved ? results : suggestedResults
         guard !rows.isEmpty else { return }
-        execute(rows[min(selectedIndex, rows.count - 1)])
+        execute(rows[selectionWasMoved ? min(selectedIndex, rows.count - 1) : 0])
+    }
+    private func suppressCompletion(_ input: String) {
+        suppressedCompletionInput = input
+        selectedIndex = 0
+        selectionWasMoved = false
+    }
+    private func submitCompletion(_ shown: AddressCompletion) {
+        let rows = results
+        if let row = rows.first(where: { $0.id == shown.resultID && completion(for: $0) == shown }) {
+            execute(row)
+        } else if let literal = rows.first(where: { $0.id == "navigate" }) {
+            execute(literal)
+        }
     }
     private func execute(_ row: CommandResult) {
         switch row.target {
@@ -1475,11 +1543,12 @@ struct CommandPanel: View {
 private struct CommandTabIcon: View {
     @ObservedObject var tab: BrowserTab
     let fallbackColor: Color
+    let artworkBackground: Color?
     let isPrivate: Bool
 
     var body: some View {
         WebsiteIcon(url: isPrivate ? nil : tab.url, size: 18, cacheOnly: true,
-                    liveImage: tab.currentSiteIcon, fallbackColor: fallbackColor)
+                    liveImage: tab.currentSiteIcon, fallbackColor: fallbackColor, artworkBackground: artworkBackground)
     }
 }
 struct LibraryList: View {
