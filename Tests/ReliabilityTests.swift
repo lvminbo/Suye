@@ -81,7 +81,7 @@ import AppKit
         precondition(persisted.tabs.contains { $0.customTitle == "Pinned" && $0.pinnedURL == migration[2].url })
         precondition(persisted.tabs.contains { $0.url == migration[4].url && $0.pinned != true })
         let favoritePins = store.favoriteDefinitions.filter { $0.url == migration[2].url }
-        precondition(favoritePins.count == 2 && store.residentItems(in: window).allSatisfy { item in
+        precondition(favoritePins.count == 2 && store.residentItems.allSatisfy { item in
             if case .tab(let id) = item { return store.tabs[id]?.url != migration[2].url }
             return true
         })

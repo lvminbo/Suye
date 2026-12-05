@@ -23,8 +23,8 @@ Arc Favorites are imported only as sidebar tiles in Suye. Pinned tabs keep their
 ![Suye in action: dragging a sidebar tab into split view and hiding the sidebar](.github/media/suye-demo.gif)
 
 - **Drag to split** · View up to four pages in one window. Name, save, and reopen layouts you use often.
-- **Sidebar tabs** · Click a pinned tile to open its saved address. Pinned entries stay after you close their pages. Links from pinned pages open in the regular tab list by default. Use the trash icon to clear regular tabs by how long they’ve been unused.
-- **Command bar and Peek** · Press ⌘T to open a URL or search open tabs, bookmarks, and history. Prefix matches complete inline with the added text selected. Results also show tab-switching actions and available command shortcuts. Press Return for a clear match. Preview links with Peek and hide the sidebar when you want more room to read.
+- **Sidebar tabs** · Pinned tiles are shared across regular windows and can reopen their saved addresses after you close the page or window. Drag the divider below the pinned list to resize it. Links from pinned pages open in the regular tab list by default. Use the trash icon to clear regular tabs by how long they’ve been unused.
+- **Command bar and Peek** · Press ⌘T to open a URL or search open tabs, bookmarks, and history. Prefix matches complete inline with the added text selected. Results also show tab-switching actions and available command shortcuts. Press Return for a clear match. Press ⌘F and type to find text on the current page. Preview links with Peek and hide the sidebar when you want more room to read.
 - **Site permissions** · Allow camera, microphone, and local connections once, or remember your choice for the site.
 - **Download history** · Files save directly to the downloads folder by default. The list shows when each download started and marks unopened files with a blue dot. Use the icons to open a file or reveal it in Finder.
 

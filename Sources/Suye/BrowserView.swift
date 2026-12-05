@@ -13,7 +13,20 @@ struct BrowserView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var liveSidebarWidth: Double?
     @State private var sidebarHeight: Double = 550
+    @State private var residentSectionHeight: Double = 0
+    @State private var favoriteHeight: Double = 0
+    @State private var favoriteResizeStart: Double?
+    @GestureState private var favoriteResizeOffset: Double?
     private var sectionBudget: SidebarSectionBudget { SidebarSectionBudget.resolve(height: sidebarHeight) }
+    private var maximumFavoriteHeight: Double { max(sectionBudget.favorites, sidebarHeight - residentSectionHeight - 300) }
+    private var favoriteHeightLimit: Double {
+        if let start = favoriteResizeStart, let offset = favoriteResizeOffset { return clampedFavoriteHeight(start + offset) }
+        guard let height = preferences.values.sidebarFavoriteHeight, height.isFinite else { return sectionBudget.favorites }
+        return clampedFavoriteHeight(height)
+    }
+    private func clampedFavoriteHeight(_ height: Double) -> Double {
+        min(maximumFavoriteHeight, max(preferences.values.resolvedTabRowHeight, height))
+    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var renameTarget: BrowserTab?
@@ -313,25 +326,28 @@ struct BrowserView: View {
                 if let tab = store.focusedTab(in: window) { NavigationButtons(tab: tab) }
                 else { NavigationButtons.placeholder }
             }.frame(height: 32).padding(.top, 6)
-            let hasResidents = !store.residentItems(in: window).isEmpty
+            let hasResidents = !store.residentItems.isEmpty
             addressBar(palette)
-            if hasResidents {
-                ResidentGrid(store: store, window: window, width: max(1, sidebarWidth - 16),
-                             maximumHeight: sectionBudget.residents, importData: { importing = true })
-                    .padding(.top, 4).padding(.bottom, 6)
-            } else {
-                let canPin = store.dragPreview?.action == .resident(window: window.id, before: nil)
-                Label(tr(canPin ? "松开以常驻" : "拖动标签到这里"), systemImage: "pin")
-                    .font(.system(size: 11, weight: .medium)).lineLimit(1)
-                    .foregroundStyle(palette.text.secondary.color)
-                    .frame(maxWidth: .infinity).frame(height: 32)
-                    .overlay(RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(palette.text.secondary.color.opacity(canPin ? 0.65 : 0.32), style: StrokeStyle(dash: [4, 3])))
-                    .background { TabDropAnchor(kind: .residentArea, windowID: window.id) }
-                    .allowsHitTesting(false)
-                    .padding(.top, 4).padding(.bottom, 6)
+            Group {
+                if hasResidents {
+                    ResidentGrid(store: store, window: window, width: max(1, sidebarWidth - 16),
+                                 maximumHeight: sectionBudget.residents, importData: { importing = true })
+                } else {
+                    let canPin = store.dragPreview?.action == .resident(window: window.id, before: nil)
+                    Label(tr(canPin ? "松开以常驻" : "拖动标签到这里"), systemImage: "pin")
+                        .font(.system(size: 11, weight: .medium)).lineLimit(1)
+                        .foregroundStyle(palette.text.secondary.color)
+                        .frame(maxWidth: .infinity).frame(height: 32)
+                        .overlay(RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(palette.text.secondary.color.opacity(canPin ? 0.65 : 0.32), style: StrokeStyle(dash: [4, 3])))
+                        .background { TabDropAnchor(kind: .residentArea, windowID: window.id) }
+                        .allowsHitTesting(false)
+                }
             }
-            FavoriteTabRows(store: store, window: window, maximumHeight: sectionBudget.favorites, rename: { renameTarget = $0 })
+            .padding(.top, 4).padding(.bottom, 6)
+            .onGeometryChange(for: Double.self, of: { $0.size.height }) { residentSectionHeight = $0 }
+            FavoriteTabRows(store: store, window: window, maximumHeight: favoriteHeightLimit, rename: { renameTarget = $0 })
+                .onGeometryChange(for: Double.self, of: { $0.size.height }) { favoriteHeight = $0 }
             if !store.isPrivate && (!store.savedSplits.isEmpty || !store.feeds.isEmpty) {
                 Menu {
                     ForEach(store.savedSplits.prefix(15)) { item in
@@ -344,9 +360,7 @@ struct BrowserView: View {
                         .font(.system(size: 12))
                 }.menuStyle(.borderlessButton).fixedSize()
             }
-            Rectangle().fill(.primary.opacity(0.08)).frame(height: 1).frame(height: 6)
-                .padding(.horizontal, 2)
-                .background { TabDropAnchor(kind: .favoriteDivider, windowID: window.id) }
+            favoriteDivider
             let enteringNewTab = window.showCommand && !window.commandEditsCurrent
             HStack(spacing: 2) {
                 Button { store.openAddress(in: window, newTab: true) } label: {
@@ -448,6 +462,37 @@ struct BrowserView: View {
                 Button(tr("恢复上次去重关闭的标签")) { store.restoreClearedTabs(in: window, deduplicated: true) }.disabled(!store.canRestoreClearedTabs(in: window, deduplicated: true))
                 Button(tr("恢复上次清理的标签")) { store.restoreClearedTabs(in: window) }.disabled(!store.canRestoreClearedTabs(in: window))
                 Button(tr("设置标签栏…")) { store.showTabSettings?() }
+            }
+    }
+    private var favoriteDivider: some View {
+        Rectangle().fill(.primary.opacity(favoriteResizeOffset == nil ? 0.08 : 0.24)).frame(height: 1).frame(height: 10)
+            .padding(.horizontal, 2)
+            .background { TabDropAnchor(kind: .favoriteDivider, windowID: window.id) }
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside, favoriteHeight > 0 { NSCursor.resizeUpDown.set() }
+                else { NSCursor.arrow.set() }
+            }
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .updating($favoriteResizeOffset) { gesture, offset, _ in offset = gesture.translation.height }
+                .onChanged { _ in
+                    if favoriteResizeStart == nil, favoriteHeight > 0 { favoriteResizeStart = favoriteHeight }
+                }
+                .onEnded { gesture in
+                    if let start = favoriteResizeStart {
+                        preferences.values.sidebarFavoriteHeight = clampedFavoriteHeight(start + gesture.translation.height)
+                    }
+                    favoriteResizeStart = nil
+                })
+            .onChange(of: favoriteResizeOffset == nil) { _, ended in
+                if ended { favoriteResizeStart = nil }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityHidden(favoriteHeight == 0)
+            .accessibilityLabel(tr("调整固定区高度"))
+            .accessibilityAdjustableAction { direction in
+                guard favoriteHeight > 0 else { return }
+                preferences.values.sidebarFavoriteHeight = clampedFavoriteHeight(favoriteHeight + (direction == .increment ? 12 : -12))
             }
     }
     private var clearTabsMenu: some View {
@@ -885,7 +930,12 @@ struct BrowserPane: View {
         }.anchorPreference(key: PageLoadingAnchors.self, value: .bounds) { bounds in
             [tab.id: .init(bounds: bounds, isLoading: tab.loading && tab.failure == nil)]
         }
-        .overlay(alignment: .topTrailing) { if tab.showFind { PageFindBar(tab: tab).id(tab.findFocusRequest).padding(10) } }
+        .overlay(alignment: .topTrailing) {
+            if tab.showFind {
+                PageFindBar(tab: tab, startsFocused: window.active == tab.id && !window.showCommand && window.preview == nil)
+                    .id(tab.findFocusRequest).padding(10)
+            }
+        }
         .background { TabDropAnchor(kind: .pane(tab.id), windowID: window.id) }
             .onHover { hovered = $0 }
     }

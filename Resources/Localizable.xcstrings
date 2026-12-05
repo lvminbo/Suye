@@ -3669,6 +3669,16 @@
         }
       }
     },
+    "调整固定区高度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resize Pinned Section"
+          }
+        }
+      }
+    },
     "调整侧栏宽度": {
       "localizations": {
         "en": {

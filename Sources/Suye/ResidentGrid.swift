@@ -14,7 +14,7 @@ struct ResidentGrid: View {
     @State private var pressedItem: ResidentReference?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var items: [ResidentReference] {
-        var result = store.residentItems(in: window)
+        var result = store.residentItems
         if let preview = store.dragPreview, case .resident(let windowID, let before) = preview.action, windowID == window.id {
             result.removeAll { $0 == preview.item }
             let index = before.flatMap { result.firstIndex(of: $0) } ?? result.count
@@ -74,7 +74,7 @@ struct ResidentGrid: View {
             menu.addItem(.separator())
         }
         menu.addItem(ActionMenuItem(tr("编辑名称与图标…")) { editing = item })
-        let items = store.residentItems(in: window), index = items.firstIndex(of: item)
+        let items = store.residentItems, index = items.firstIndex(of: item)
         let earlier = ActionMenuItem(tr("向前移动")) { store.moveResident(item, by: -1, in: window) }
         earlier.isEnabled = index.map { $0 > 0 } ?? false; menu.addItem(earlier)
         let later = ActionMenuItem(tr("向后移动")) { store.moveResident(item, by: 1, in: window) }
@@ -83,7 +83,9 @@ struct ResidentGrid: View {
         if case .tab(let id) = item, let tab = store.tabs[id] {
             TabActions.appendPinnedAddressItems(to: menu, tab: tab, store: store)
             TabActions.appendFavoriteFolderItems(to: menu, tab: tab, store: store, window: window)
-            menu.addItem(ActionMenuItem(tr(tab.muted ? "取消静音" : "静音标签")) { tab.toggleMute() })
+            if store.owner(of: id) != nil {
+                menu.addItem(ActionMenuItem(tr(tab.muted ? "取消静音" : "静音标签")) { tab.toggleMute() })
+            }
             if !tab.suspended { menu.addItem(ActionMenuItem(tr("关闭网页")) { store.close(id) }) }
             menu.addItem(ActionMenuItem(tr("移出常驻区")) { store.removeResident(item) })
         } else {
@@ -153,9 +155,9 @@ private struct ResidentTabTile: View {
             .overlay {
                 NativeTabDrag(id: tab.id, title: tab.displayTitle, store: store, opensResidentCopy: true,
                               allowsHoverPreview: true, hoverPreviewActive: hovered, preview: visual,
-                              middleClick: { store.closeFromInteraction(tab.id, middle: true) },
+                              middleClick: { if !tab.suspended { store.closeFromInteraction(tab.id, middle: true) } },
                               menuProvider: menu, hoverChanged: { hovered = $0 }, pressChanged: { pressed = $0 },
-                              onSelect: { store.openResidentTab(tab.id) }).frame(maxWidth: .infinity, maxHeight: .infinity)
+                              onSelect: { store.openResidentTab(tab.id, in: window) }).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background { if store.draggingID == tab.id { DragPlaceholder(radius: 8) } }
             .background { TabDropAnchor(kind: .resident(.tab(tab.id)), windowID: window.id) }

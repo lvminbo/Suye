@@ -253,6 +253,7 @@ struct BrowserSession: Codable {
     var closedTabs: [ClosedTab]? = nil
     var clearedTabBatches: [ClearedTabsBatch]? = nil
     var residentOrder: [ResidentReference]? = nil
+    var residentTabs: [SavedTab]? = nil
     var downloads: [BrowserDownload]? = nil
     var libraryStoredSeparately: Bool? = nil
     var favoriteFolders: [FavoriteFolder]? = nil
@@ -624,6 +625,7 @@ struct PreferencesData: Codable {
     var restoreSession = true
     var zoom = 100
     var sidebarWidth = 252.0
+    var sidebarFavoriteHeight: Double?
     var sidebarAppearance: SidebarAppearance?
     var windowBorderAppearance: WindowBorderAppearance?
     var windowBorder: WindowBorderAppearance {

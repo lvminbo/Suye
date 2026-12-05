@@ -19,15 +19,18 @@ struct AddressField: NSViewRepresentable {
     var fontSize: CGFloat = 16
     var fontWeight: NSFont.Weight = .regular
     var themeText: ThemeTextPalette? = nil
+    var startsFocused = true
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField(string: text)
+        let field = FocusField(frame: .zero)
+        field.stringValue = text
         field.isBezeled = false; field.drawsBackground = false; field.focusRingType = .none
         field.font = .systemFont(ofSize: fontSize, weight: fontWeight); field.placeholderString = tr(placeholder)
         field.usesSingleLineMode = true; field.lineBreakMode = .byTruncatingTail
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         applyAppearance(to: field)
         field.delegate = context.coordinator; context.coordinator.field = field
+        field.attachedToWindow = { [weak coordinator = context.coordinator] in coordinator?.requestInitialFocus() }
         field.setAccessibilityLabel(tr(placeholder))
         context.coordinator.requestInitialFocus()
         return field
@@ -41,6 +44,13 @@ struct AddressField: NSViewRepresentable {
         context.coordinator.requestInitialFocus()
     }
     static func dismantleNSView(_ field: NSTextField, coordinator: Coordinator) { coordinator.field = nil }
+    private final class FocusField: NSTextField {
+        var attachedToWindow: (() -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { attachedToWindow?() }
+        }
+    }
     private func applyAppearance(to field: NSTextField) {
         let name: NSAppearance.Name = scheme == .dark ? .darkAqua : .aqua
         if field.appearance?.name != name { field.appearance = NSAppearance(named: name) }
@@ -78,12 +88,14 @@ struct AddressField: NSViewRepresentable {
             if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
         }
         func requestInitialFocus() {
-            guard !didFocus, !focusQueued else { return }; focusQueued = true
+            guard parent.startsFocused, !didFocus, !focusQueued else { return }; focusQueued = true
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }; self.focusQueued = false
-                guard !self.didFocus, let field = self.field, let window = field.window, window.isKeyWindow else { return }
+                guard self.parent.startsFocused, !self.didFocus, let field = self.field,
+                      let window = field.window, window.isKeyWindow else { return }
                 guard window.makeFirstResponder(field) else { return }
-                self.didFocus = true; field.selectText(nil)
+                field.selectText(nil)
+                self.didFocus = field.currentEditor() != nil
             }
         }
         func controlTextDidBeginEditing(_ notification: Notification) {

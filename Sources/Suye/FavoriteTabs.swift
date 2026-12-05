@@ -55,7 +55,7 @@ struct FavoriteTabRows: View {
         let height = CGFloat(entries.count) * (preferences.values.resolvedTabRowHeight + spacing) - spacing
         VStack(spacing: 6) {
             ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: height > maximumHeight) {
+                ScrollView(.vertical, showsIndicators: height + 6 > maximumHeight) {
                     VStack(spacing: spacing) {
                         ForEach(entries) { entry in
                             row(entry.id).padding(.leading, CGFloat(entry.depth) * 12).id(entry.id)
@@ -70,7 +70,7 @@ struct FavoriteTabRows: View {
                         proxy.scrollTo(row, anchor: .center)
                     }
                 }
-            }.frame(height: min(maximumHeight, height))
+            }.frame(height: min(max(0, maximumHeight - 6), height))
         }.padding(.vertical, 3)
             .frame(maxWidth: .infinity)
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.87), value: entries.map(\.id))

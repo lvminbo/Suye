@@ -44,13 +44,15 @@ struct ArchivedTabsPanel: View {
 
 struct PageFindBar: View {
     @ObservedObject var tab: BrowserTab
+    var startsFocused: Bool
     @State private var selection = NSRange(location: 0, length: 0)
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             AddressField(text: $tab.findText, selection: $selection,
                          submit: { tab.find(next: true) }, cancel: close,
-                         submitBackwards: { tab.find(forward: false, next: true) }, placeholder: "在网页中查找")
+                         submitBackwards: { tab.find(forward: false, next: true) }, placeholder: "在网页中查找",
+                         startsFocused: startsFocused)
                 .frame(minWidth: 55, idealWidth: 150, maxWidth: .infinity).frame(height: 26)
             Text(tab.findText.isEmpty ? "" : "\(tab.findOrdinal)/\(tab.findCount)")
                 .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
@@ -65,7 +67,7 @@ struct PageFindBar: View {
             .onChange(of: tab.findText) { _, _ in tab.find() }
             .onAppear { tab.find() }
     }
-    private func close() { tab.stopFind(); tab.web?.focusPage() }
+    private func close() { tab.stopFind(); tab.requestPageFocus() }
 }
 
 struct BrowserLibraryPanel: View {

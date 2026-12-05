@@ -249,9 +249,9 @@ enum StoreTests {
         let defaults = residentStore.shortcuts.map { ResidentReference.shortcut($0.id) }
         precondition(residentStore.applyDrop(residentTabID, action: .resident(window: residentWindow.id, before: defaults[1])))
         precondition(residentWindow.groups == residentLayout && residentStore.tabs[residentTabID] === residentTab, "Pinning in the current window must preserve the split and live browser object")
-        precondition(residentStore.residentItems(in: residentWindow) == [defaults[0], .tab(residentTabID)] + Array(defaults.dropFirst()))
+        precondition(residentStore.residentItems == [defaults[0], .tab(residentTabID)] + Array(defaults.dropFirst()))
         residentStore.dropResident(defaults[3], in: residentWindow.id, before: defaults[0])
-        precondition(residentStore.residentItems(in: residentWindow).first == defaults[3], "Default shortcuts and real tabs can be reordered together")
+        precondition(residentStore.residentItems.first == defaults[3], "Default shortcuts and real tabs can be reordered together")
         residentStore.selectTab(otherID)
         residentStore.dropResident(.tab(residentTabID), in: residentWindow.id, before: defaults[0])
         precondition(residentWindow.active == otherID, "Reordering an existing resident item must not switch away from the page being read")
@@ -278,7 +278,7 @@ enum StoreTests {
         precondition(residentTab.pinnedURL == "https://resident.example/original", "Moving a resident tab must preserve the original pinned URL even after navigation")
         residentStore.saveNow()
         let residentRestored = BrowserStore(preferences: Preferences())
-        precondition(residentRestored.residentItems(in: residentRestored.windows.first { $0.id == targetWindow.id }!) == residentStore.residentItems(in: targetWindow))
+        precondition(residentRestored.residentItems == residentStore.residentItems)
         precondition(residentRestored.tabs[residentTabID]?.customIcon == .symbol("star.fill") && residentRestored.tabs[residentTabID]?.displayTitle == "常驻资料")
         precondition(residentRestored.shortcuts[1].customIcon == .image(picture), "Local icon images must survive restarting")
         let previousOrder = residentStore.residentOrder
@@ -295,8 +295,35 @@ enum StoreTests {
                      "Restoring a shortcut drag must keep its new page separate from the resident shortcut")
         precondition(residentStore.openResidentDrop(defaults[0], action: .tab(window: UUID(), before: nil)) == nil)
         precondition(residentStore.applyDrop(residentTabID, action: .tab(window: targetWindow.id, before: nil)))
-        precondition(!residentTab.pinned && residentStore.tabs[residentTabID] === residentTab && !residentStore.residentItems(in: targetWindow).contains(.tab(residentTabID)), "Dragging back to the normal sidebar unpins without closing or duplicating the page")
+        precondition(!residentTab.pinned && residentStore.tabs[residentTabID] === residentTab && !residentStore.residentItems.contains(.tab(residentTabID)), "Dragging back to the normal sidebar unpins without closing or duplicating the page")
         residentStore.removeResident(defaults[0]); precondition(!residentStore.shortcuts.contains { $0.id == defaults[0].value })
+        residentStore.setPinned(residentTabID, true)
+        let sharedItem = ResidentReference.tab(residentTabID)
+        let sharedOrder = residentStore.residentItems
+        precondition(sharedOrder.contains(sharedItem) && !residentWindow.ids.contains(residentTabID))
+        residentStore.openResidentTab(residentTabID, in: residentWindow)
+        precondition(residentStore.owner(of: residentTabID) === targetWindow && residentStore.tabs[residentTabID] === residentTab,
+                     "Opening a shared tile reuses the live page in its owning window")
+        residentStore.beginClosingWindow(targetWindow)
+        precondition(residentStore.owner(of: residentTabID) == nil && residentStore.residentItems == sharedOrder)
+        precondition(residentStore.tabs[residentTabID]?.suspended == true)
+        precondition(residentStore.saveNow())
+        do {
+            let withoutSession = Preferences()
+            withoutSession.values.restoreSession = false
+            defer { withoutSession.values.restoreSession = true }
+            let reopened = BrowserStore(preferences: withoutSession)
+            precondition(reopened.windows.isEmpty && reopened.residentItems == sharedOrder)
+            precondition(reopened.residentTitle(sharedItem) == "常驻资料" && reopened.residentIcon(sharedItem) == .symbol("star.fill"))
+            reopened.removeResident(sharedItem)
+            precondition(reopened.tabs[residentTabID] == nil && !reopened.residentItems.contains(sharedItem))
+        }
+        residentStore.openResidentTab(residentTabID, in: residentWindow)
+        precondition(residentStore.owner(of: residentTabID) === residentWindow && residentWindow.active == residentTabID)
+        residentStore.restoreClosedWindow()
+        precondition(residentStore.windows.flatMap(\.ids).filter { $0 == residentTabID }.count == 1)
+        print("PASS: pinned tiles survive closing the owner and restarting without session restoration")
+
         let shortcutStore = BrowserStore(preferences: Preferences())
         shortcutStore.windows = []; shortcutStore.tabs = [:]; shortcutStore.shortcuts = BrowserShortcut.defaults; shortcutStore.residentOrder = []
         shortcutStore.newWindow()
@@ -304,7 +331,7 @@ enum StoreTests {
         shortcutStore.openShortcut(shortcut, in: shortcutWindow)
         let shortcutID = shortcutWindow.active!, shortcutPage = shortcutStore.tabs[shortcutID]!
         precondition(shortcutStore.shortcutTab(shortcutStore.shortcuts[0]) === shortcutPage && shortcutStore.isResidentTab(shortcutID))
-        precondition(shortcutStore.residentItems(in: shortcutWindow).count == 4 && shortcutWindow.ids.count == 1,
+        precondition(shortcutStore.residentItems.count == 4 && shortcutWindow.ids.count == 1,
                      "Opening a shortcut has one tile and no ordinary tab row")
         let shortcutSubpage = "https://www.wikipedia.org/wiki/Suye"
         shortcutPage.navigate(shortcutSubpage)
@@ -438,7 +465,7 @@ enum StoreTests {
                      "Legacy sessions migrate matching pages, accepting the root URL's trailing slash")
         shortcutStore.openShortcut(shortcut, in: shortcutWindow)
         shortcutStore.setPinned(independentShortcutID, true)
-        precondition(!shortcutStore.residentItems(in: shortcutWindow).contains(.tab(independentShortcutID)), "A linked pinned page must not add a second tile")
+        precondition(!shortcutStore.residentItems.contains(.tab(independentShortcutID)), "A linked pinned page must not add a second tile")
         shortcutStore.setPinned(independentShortcutID, false)
         shortcutStore.removeResident(.shortcut(shortcut.id))
         precondition(!shortcutStore.isResidentTab(independentShortcutID) && shortcutStore.tabs[independentShortcutID] != nil,
@@ -504,7 +531,7 @@ enum StoreTests {
             modes.closeFromInteraction(pin)
             if mode == "close" || mode == "future-mode" {
                 precondition(modes.tabs[pin] === identity && identity.suspended && w.active == ordinary)
-                precondition(modes.residentItems(in: w).contains(.tab(pin)))
+                precondition(modes.residentItems.contains(.tab(pin)))
             }
             else {
                 precondition(modes.tabs[pin] === identity && identity.pinned)
@@ -524,7 +551,7 @@ enum StoreTests {
         let splitBeforeFavorite = fw.groups
         precondition(favorites.applyDrop(fa, action: .favorite(window: fw.id, before: nil)))
         precondition(fw.groups == splitBeforeFavorite && favorites.tabs[fa] === identity && identity.pinned)
-        precondition(favorites.favoriteTabIDs == [fa] && !favorites.residentItems(in: fw).contains(.tab(fa)))
+        precondition(favorites.favoriteTabIDs == [fa] && !favorites.residentItems.contains(.tab(fa)))
         precondition(favorites.bookmarks.isEmpty, "Dragging above the divider must not create a bookmark")
         let bookmarkCount = favorites.bookmarks.count
         precondition(favorites.dropFavorite(fa, in: fw.id, before: nil) && favorites.bookmarks.count == bookmarkCount)
@@ -573,7 +600,7 @@ enum StoreTests {
         favorites.unsplit(fa)
         precondition(identity.favoriteID != nil, "Leaving a split using the menu preserves a favorite")
         precondition(favorites.dropResident(.tab(fa), in: fw2.id, before: nil))
-        precondition(identity.favoriteID == nil && identity.pinned && favorites.residentItems(in: fw2).contains(.tab(fa)))
+        precondition(identity.favoriteID == nil && identity.pinned && favorites.residentItems.contains(.tab(fa)))
         favorites.dropFavorite(fa, in: fw2.id, before: nil)
         precondition(favorites.applyDrop(fa, action: .tab(window: fw2.id, before: nil)))
         precondition(identity.favoriteID == nil && !identity.pinned && favorites.bookmarks.count == bookmarkCount)

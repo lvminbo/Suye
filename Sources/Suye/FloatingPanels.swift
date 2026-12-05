@@ -77,7 +77,7 @@ struct LinkPreviewPanel: View {
                             .allowsHitTesting(false)
                     }
                     .overlay(alignment: .topTrailing) {
-                        if tab.showFind { PageFindBar(tab: tab).id(tab.findFocusRequest).padding(10) }
+                        if tab.showFind { PageFindBar(tab: tab, startsFocused: !window.showCommand).id(tab.findFocusRequest).padding(10) }
                     }
                     .frame(width: rect.width, height: rect.height)
                     .background { palette.background }

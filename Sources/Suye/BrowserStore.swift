@@ -224,6 +224,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
     private var siteAppearanceApplied = false
     weak var store: BrowserStore?
     init(id: UUID = UUID(), url: String = "about:blank", title: String = "") { self.id = id; self.url = url; self.title = title }
+    convenience init(resident saved: SavedTab) {
+        let address = saved.pinnedURL ?? saved.url
+        self.init(id: saved.id, url: address, title: saved.title)
+        pinned = true; pinnedURL = address; suspended = true
+        customTitle = saved.customTitle; customIcon = saved.customIcon
+        lastUsedAt = saved.lastUsedAt ?? Date()
+    }
     var displayTitle: String { if let customTitle, !customTitle.isEmpty { return customTitle }; return url == "about:blank" ? tr("新标签页") : title.isEmpty ? (URL(string: url)?.host ?? url) : title }
     var domain: String { url == "about:blank" ? tr("搜索或输入网址") : URL(string: url)?.host ?? url }
     var currentSiteIcon: NSImage? { iconAddress == url ? icon : nil }
@@ -269,7 +276,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
         DispatchQueue.main.async { [weak self, weak page] in
             guard let self, let page, self.web === page, self.readerArticle == nil, page.window?.isKeyWindow == true,
                   let store = self.store, let window = store.previewWindow(for: self.id) ?? store.owner(of: self.id),
-                  !window.showCommand, !window.closing,
+                  !window.showCommand, !window.closing, !self.showFind,
                   store.focusedTab(in: window) === self else { return }
             page.focusPage()
         }
@@ -833,6 +840,13 @@ final class BrowserStore: ObservableObject {
                     }
                 }
             }
+            // Older sessions stored user-pinned tiles only among their open pages.
+            let residents = saved.residentTabs ?? saved.tabs.filter { $0.pinned == true && $0.favoriteID == nil }
+            let linkedShortcutIDs = Set(shortcuts.compactMap(\.openedTabID))
+            for item in residents where !linkedShortcutIDs.contains(item.id) && owner(of: item.id) == nil {
+                let tab = BrowserTab(resident: item)
+                tab.store = self; tabs[tab.id] = tab
+            }
         }
         if session == nil, let library = LocalFiles.read(BrowserLibrary.self, name: "Library.json") {
             bookmarks = library.bookmarks; history = library.history; savedLibraryRevision = libraryRevision
@@ -960,7 +974,7 @@ final class BrowserStore: ObservableObject {
             return
         }
         let openingSplit = command == .splitRight || command == .splitBottom
-        dismissAddress(in: window, refocusPage: !openingSplit)
+        dismissAddress(in: window, refocusPage: !openingSplit && command != .find)
         let tab = focusedTab(in: window)
         switch command {
         case .copyURL, .copyCleanURL: break
@@ -1146,12 +1160,12 @@ final class BrowserStore: ObservableObject {
         if pinned && !tab.pinned { tab.pinnedURL = tab.url }
         if !pinned { removeFavoriteDefinition(for: id); tab.pinnedURL = nil }
         tab.pinned = pinned; tab.applyPreferences()
-        if pinned, !residentOrder.contains(.tab(id)) {
-            let existing = shortcuts.map { ResidentReference.shortcut($0.id) } + windows.flatMap(\.ids).filter { $0 != id && tabs[$0]?.pinned == true && tabs[$0]?.favoriteID == nil }.map { .tab($0) }
-            for item in existing where !residentOrder.contains(item) { residentOrder.append(item) }
+        if pinned, isStandaloneResident(tab), !residentOrder.contains(.tab(id)) {
+            for item in residentItems where item != .tab(id) && !residentOrder.contains(item) { residentOrder.append(item) }
             residentOrder.append(.tab(id))
         }
         if !pinned { residentOrder.removeAll { $0 == .tab(id) } }
+        if !pinned, owner(of: id) == nil { tabs.removeValue(forKey: id) }
         objectWillChange.send(); scheduleSave()
     }
     func resetPinned(_ id: UUID) {
@@ -1251,18 +1265,26 @@ final class BrowserStore: ObservableObject {
     func restoreClosedWindow() {
         guard !isPrivate, !isQuitting, let entry = closedWindows.popLast() else { return }
         let saved = entry.window
-        let window = BrowserWindowState(id: saved.id, groups: saved.groups, active: saved.active)
+        let occupied = entry.tabs.filter { item in
+            owner(of: item.id) != nil || item.favoriteID.map { favoriteID in
+                tabs.values.contains { $0.favoriteID == favoriteID && owner(of: $0.id) != nil }
+            } == true
+        }.map(\.id)
+        let groups = saved.groups.compactMap { group in occupied.reduce(Optional(group)) { $0?.removing($1) } }
+        let active = saved.active.flatMap { occupied.contains($0) ? nil : $0 } ?? groups.first?.ids.first
+        let window = BrowserWindowState(id: saved.id, groups: groups, active: active)
         window.savedFrame = saved.frame
         window.splitFractions = saved.splitFractions ?? [:]
-        for item in entry.tabs {
+        for item in entry.tabs where !occupied.contains(item.id) {
+            if let resident = tabs[item.id], resident.pinned { continue }
             let tab = BrowserTab(id: item.id, url: item.url, title: item.title)
             tab.store = self
             tab.customTitle = item.customTitle
             tab.customIcon = item.customIcon
-            tab.pinned = item.pinned == true
+            tab.pinned = item.favoriteID.map { id in favoriteDefinitions.contains { $0.id == id } } == true
             tab.suspended = tab.pinned && item.residentPageClosed == true
             tab.pinnedURL = item.pinnedURL
-            tab.favoriteID = item.favoriteID
+            tab.favoriteID = tab.pinned ? item.favoriteID : nil
             tab.contentColorHex = item.contentColorHex
             tab.lastUsedAt = item.lastUsedAt ?? Date()
             tab.openedFromResidentDrag = item.openedFromResidentDrag == true
@@ -1272,6 +1294,7 @@ final class BrowserStore: ObservableObject {
         closedTabs.removeAll { $0.windowID == saved.id && restoredIDs.contains($0.tab.id) }
         windows.append(window)
         ensureFavoriteTabs(in: window)
+        if window.active == nil { openAddress(in: window, newTab: true) }
         createWindow?(window)
         scheduleSave()
     }
@@ -1428,7 +1451,7 @@ final class BrowserStore: ObservableObject {
         var added: [ArcSidebarRole: Int] = [:]
 
         let ordered = Set(residentOrder)
-        let existingItems = residentItems(in: window) + favoriteDefinitions.map { ResidentReference.shortcut($0.id) }
+        let existingItems = residentItems + favoriteDefinitions.map { ResidentReference.shortcut($0.id) }
         residentOrder.append(contentsOf: existingItems.filter { !ordered.contains($0) })
         for link in links {
             let title = String(link.title.prefix(160))
@@ -1514,6 +1537,7 @@ final class BrowserStore: ObservableObject {
         updateFavoriteMetadata(id)
         let previewOwner = previewWindow(for: id)
         let closingWindow = owner(of: id) ?? previewOwner
+        let keepResident = !isQuitting && closingWindow?.closing == true && tabs[id].map(isStandaloneResident) == true
         let operation = pendingTabClears.values.first { $0.current == id }
         let keepRecovery = operation?.keepRecovery ?? true
         if !isQuitting, !isPrivate, let window = previewOwner, !window.closing,
@@ -1522,7 +1546,7 @@ final class BrowserStore: ObservableObject {
             closedTabs.append(entry)
             window.undoPreviewCloseID = entry.id
             closedTabs = Array(closedTabs.suffix(30))
-        } else if !isQuitting, !isPrivate, keepRecovery, let tab = tabs[id], tab.favoriteID == nil, tab.url != "about:blank", let window = owner(of: id),
+        } else if !isQuitting, !isPrivate, !keepResident, keepRecovery, let tab = tabs[id], tab.favoriteID == nil, tab.url != "about:blank", let window = owner(of: id),
            let index = window.groups.firstIndex(where: { $0.ids.contains(id) }) {
             let entry = recordClearedTab(tab) ?? ClosedTab(tab: tab.snapshot, windowID: window.id, layout: window.groups[index], index: index)
             closedTabs.append(entry)
@@ -1544,9 +1568,15 @@ final class BrowserStore: ObservableObject {
                 if !window.showCommand && !window.closing { focusedTab(in: window)?.requestPageFocus() }
             }
         }
-        tabs.removeValue(forKey: id)
+        if keepResident, let closed = tabs[id] {
+            let resident = BrowserTab(resident: closed.snapshot)
+            resident.store = self
+            tabs[id] = resident
+        } else {
+            tabs.removeValue(forKey: id)
+            residentOrder.removeAll { $0 == .tab(id) }
+        }
         finishTabClearRequest(id)
-        residentOrder.removeAll { $0 == .tab(id) }
         if let window = closingWindow, window.closing, window.closingTabs.first == id {
             window.closingTabs.removeFirst()
             if let next = window.closingTabs.first {
@@ -1586,9 +1616,7 @@ final class BrowserStore: ObservableObject {
         guard tabs[id] != nil, let source = owner(of: id), !source.closing else { return false }
         switch action {
         case .favorite(let windowID, let before, let folder): return canDropFavorite(id, in: windowID, before: before, folder: folder)
-        case .resident(let windowID, let before):
-            guard let destination = windows.first(where: { $0.id == windowID && !$0.closing }), tabs[id]?.url != "about:blank", before != .tab(id) else { return false }
-            return before == nil || residentItems(in: destination).contains(before!)
+        case .resident(let windowID, let before): return canDropResident(.tab(id), in: windowID, before: before)
         case .split(let target, _):
             guard target != id, let destination = owner(of: target), !destination.closing,
                   let group = destination.groups.first(where: { $0.ids.contains(target) }) else { return false }
@@ -1638,7 +1666,7 @@ final class BrowserStore: ObservableObject {
         case .shortcut(let id):
             return shortcuts.first { $0.id == id && $0.favoriteRow != true }?.url
         case .tab(let id):
-            guard let tab = tabs[id], tab.pinned, owner(of: id)?.closing == false else { return nil }
+            guard let tab = tabs[id], tab.pinned, owner(of: id)?.closing != true else { return nil }
             return tab.residentAddress
         }
     }
@@ -1923,6 +1951,7 @@ final class BrowserStore: ObservableObject {
         let ids = Set(savedWindows.flatMap { $0.groups.flatMap(\.ids) })
         let session = BrowserSession(tabs: tabs.values.filter { ids.contains($0.id) }.map(\.snapshot), windows: savedWindows,
             shortcuts: shortcuts, extensions: extensions, closedTabs: closedTabs, clearedTabBatches: clearedTabBatches, residentOrder: residentOrder,
+            residentTabs: standaloneResidents.map(\.snapshot),
             downloads: downloads, libraryStoredSeparately: true, favoriteFolders: favoriteFolders.isEmpty ? nil : favoriteFolders,
             archivedTabs: archivedTabs.isEmpty ? nil : archivedTabs,
             savedSplits: savedSplits.isEmpty ? nil : savedSplits,

@@ -29,8 +29,9 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           expected_tag="$(python3 scripts/build.py --print-release-tag)"
-          if [ "$RELEASE_TAG" != "$expected_tag" ]; then
-            echo "Expected $expected_tag for the tagged source, got $RELEASE_TAG."
+          tag_version="${RELEASE_TAG%%+*}"
+          if [[ "$tag_version" != "$expected_tag" || ( "$RELEASE_TAG" != "$tag_version" && ! "${RELEASE_TAG#*+}" =~ ^[1-9][0-9]*$ ) ]]; then
+            echo "Expected $expected_tag or $expected_tag+BUILD for the tagged source, got $RELEASE_TAG."
             exit 1
           fi
           python3 scripts/update-cef.py --release-check

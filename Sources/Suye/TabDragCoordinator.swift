@@ -170,7 +170,8 @@ final class TabDragCoordinator {
         }
         if let action = final.action {
             if case .resident(let window, let before) = action {
-                committed = store.dropResident(draggingShortcut ? .shortcut(id) : .tab(id), in: window, before: before)
+                committed = store.dropResident(draggingShortcut ? .shortcut(id) : .tab(id), in: window, before: before,
+                                               movePage: !opensResidentCopy)
             } else if opensResidentCopy {
                 openedID = store.openResidentDrop(draggingShortcut ? .shortcut(id) : .tab(id), action: action)
                 committed = openedID != nil
@@ -182,7 +183,9 @@ final class TabDragCoordinator {
             }
         }
         let finishedID = openedID ?? id
-        if committed, let owner = store.owner(of: finishedID),
+        if committed, case .resident = final.action, opensResidentCopy {
+            final.window?.makeKeyAndOrderFront(nil)
+        } else if committed, let owner = store.owner(of: finishedID),
            let window = NSApp.windows.first(where: { $0.identifier?.rawValue == owner.id.uuidString }) {
             if final.action == .detach { place(window, at: point) }
             window.makeKeyAndOrderFront(nil)

@@ -50,8 +50,15 @@ extension BrowserStore {
             return false
         }
     }
-    func residentItems(in window: BrowserWindowState) -> [ResidentReference] {
-        let available = shortcuts.filter { $0.favoriteRow != true }.map { ResidentReference.shortcut($0.id) } + window.ids.filter { tabs[$0]?.pinned == true && tabs[$0]?.favoriteID == nil && residentShortcut(for: $0) == nil }.map { .tab($0) }
+    func isStandaloneResident(_ tab: BrowserTab) -> Bool {
+        tab.pinned && tab.favoriteID == nil && !shortcuts.contains { $0.favoriteRow != true && $0.openedTabID == tab.id }
+    }
+    var standaloneResidents: [BrowserTab] {
+        tabs.values.filter(isStandaloneResident).sorted { $0.id.uuidString < $1.id.uuidString }
+    }
+    var residentItems: [ResidentReference] {
+        let available = shortcuts.filter { $0.favoriteRow != true }.map { ResidentReference.shortcut($0.id) }
+            + standaloneResidents.map { .tab($0.id) }
         let valid = Set(available)
         var seen = Set<ResidentReference>()
         return (residentOrder + available).filter { valid.contains($0) && seen.insert($0).inserted }
@@ -97,24 +104,27 @@ extension BrowserStore {
         }
     }
     func canDropResident(_ item: ResidentReference, in windowID: UUID, before: ResidentReference?) -> Bool {
-        guard let window = windows.first(where: { $0.id == windowID && !$0.closing }), before != item,
-              before == nil || residentItems(in: window).contains(before!) else { return false }
+        guard windows.contains(where: { $0.id == windowID && !$0.closing }), before != item,
+              before.map({ residentItems.contains($0) }) ?? true else { return false }
         switch item {
         case .shortcut(let id): return shortcuts.contains { $0.id == id }
-        case .tab(let id): return tabs[id]?.url != "about:blank" && owner(of: id).map { !$0.closing } == true
+        case .tab(let id):
+            guard let tab = tabs[id], tab.url != "about:blank" else { return false }
+            return owner(of: id).map { !$0.closing } ?? isStandaloneResident(tab)
         }
     }
     @discardableResult
-    func dropResident(_ item: ResidentReference, in windowID: UUID, before: ResidentReference?) -> Bool {
+    func dropResident(_ item: ResidentReference, in windowID: UUID, before: ResidentReference?, movePage: Bool = true) -> Bool {
         guard canDropResident(item, in: windowID, before: before), let window = windows.first(where: { $0.id == windowID }) else { return false }
-        let addsResident = !residentItems(in: window).contains(item)
+        let addsResident = !residentItems.contains(item)
         var changed = false
         if case .tab(let id) = item {
-            guard let tab = tabs[id], let source = owner(of: id) else { return false }
+            guard let tab = tabs[id] else { return false }
             let originalURL = tab.pinnedURL
-            let selectsTab = !tab.pinned || source !== window
-            if source !== window {
-                guard applyDrop(id, action: .tab(window: windowID, before: nil)) else { return false }
+            let source = owner(of: id)
+            let selectsTab = !tab.pinned || (movePage && source != nil && source !== window)
+            if movePage, let source, source !== window {
+                guard applyDrop(id, action: .tab(window: windowID, before: nil), preserveFavorite: true) else { return false }
                 changed = true
             }
             if tab.favoriteID != nil { removeFavoriteDefinition(for: id); changed = true }
@@ -125,7 +135,7 @@ extension BrowserStore {
         // Materialize the old visible order before editing, so legacy profiles
         // and default shortcuts can be interleaved with new pinned tabs.
         var order = residentOrder
-        let visible = residentItems(in: window)
+        let visible = residentItems
         for reference in visible where !order.contains(reference) { order.append(reference) }
         let previous = order
         order.removeAll { $0 == item }
@@ -138,12 +148,12 @@ extension BrowserStore {
         scheduleSave(); return changed
     }
     func moveResident(_ item: ResidentReference, by offset: Int, in window: BrowserWindowState) {
-        let items = residentItems(in: window)
+        let items = residentItems
         guard let current = items.firstIndex(of: item) else { return }
         let target = current + offset
         guard items.indices.contains(target) else { return }
         let before = offset < 0 ? items[target] : (target + 1 < items.count ? items[target + 1] : nil)
-        dropResident(item, in: window.id, before: before)
+        dropResident(item, in: window.id, before: before, movePage: false)
     }
     func shortcutTab(_ shortcut: BrowserShortcut) -> BrowserTab? {
         guard let id = shortcut.openedTabID, let tab = tabs[id], tab.favoriteID == nil,
@@ -186,9 +196,17 @@ extension BrowserStore {
         shortcuts[index].openedTabID = tab.id
         openResidentTab(tab.id)
     }
-    func openResidentTab(_ id: UUID) {
-        guard tabs[id]?.residentAddress != nil, let window = owner(of: id), !window.closing else { return }
+    func openResidentTab(_ id: UUID, in destination: BrowserWindowState? = nil) {
+        guard let tab = tabs[id], tab.residentAddress != nil else { return }
+        if let owner = owner(of: id) {
+            guard !owner.closing else { return }
+        } else {
+            guard isStandaloneResident(tab), let destination, !destination.closing,
+                  windows.contains(where: { $0 === destination }) else { return }
+            destination.groups.append(.page(id))
+        }
         resetPinned(id)
+        tab.suspended = false
         selectTab(id, resetResidentOnOpen: false)
     }
     func replacePinnedAddress(_ id: UUID) {

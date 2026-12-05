@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
 from sparkle import (RELEASE_FEED, RELEASE_KEY_ACCOUNT, RELEASE_PUBLIC_KEY, RELEASES_URL,
@@ -25,6 +26,8 @@ def prepare_release(options):
     build = (sys.executable, 'scripts/build.py')
     tag = subprocess.check_output((*build, '--print-release-tag'), cwd=ROOT, text=True).strip()
     version = tag.removeprefix('v')
+    if options.build_tag:
+        tag = f'{tag}+{options.build_number}'
     destination = ROOT / 'dist' / tag
     if destination.exists():
         raise ValueError(f'Release artifacts already exist in {destination}.')
@@ -49,7 +52,7 @@ def prepare_release(options):
         os.link(archive, feed_input / archive.name)
         if notes is not None:
             (feed_input / archive.with_suffix('.txt').name).write_text(notes, encoding='utf-8')
-        download_prefix = f'{RELEASES_URL}/download/{tag}/'
+        download_prefix = f'{RELEASES_URL}/download/{quote(tag, safe="")}/'
         appcast = feed_input / 'appcast.xml'
         run(sparkle / 'generate_appcast', *key_arguments, '--download-url-prefix', download_prefix,
             '--maximum-deltas', '0', '--embed-release-notes', '-o', appcast, feed_input)
@@ -65,6 +68,7 @@ def prepare_release(options):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build-number', type=int, required=True)
+    parser.add_argument('--build-tag', action='store_true', help='Append +BUILD to the Git tag for a new build of the same version')
     parser.add_argument('--icloud-profile', type=Path, default=os.environ.get('SUYE_ICLOUD_PROFILE'))
     parser.add_argument('--notary-profile', default='suye-notary')
     parser.add_argument('--notes', type=Path, help='UTF-8 release notes to embed in the signed appcast')
