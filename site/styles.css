@@ -258,7 +258,7 @@ kbd {
 }
 
 .release-list li:first-child { border-top: 1px solid var(--line); }
-.release-list li > :is(a, span) {
+.release-list li > a {
   display: block;
   padding: 0.12rem 0.6rem;
   border-radius: 0.375rem;
