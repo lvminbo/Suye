@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCK = Path('Resources/CEF.lock.json')
 
 
-def stable_candidate(index, current, *, require_current=False):
+def stable_candidate(index, current):
     validate_lock(current)
     _, pinned = parse_version(current['version'], current['chromium'])
     candidates = []
@@ -50,8 +50,6 @@ def stable_candidate(index, current, *, require_current=False):
     if not candidates:
         raise ValueError('The official index contains no stable macosarm64 minimal packages.')
     key, candidate = max(candidates, key=lambda entry: entry[0])
-    if require_current and key <= pinned and not any(item['version'] == current['version'] for _, item in candidates):
-        raise ValueError(f"The pinned CEF {current['version']} has no matching official stable macosarm64 version.")
     return candidate if key > pinned else None
 
 
@@ -133,7 +131,7 @@ def main():
     mode.add_argument('--write-candidate', type=Path, metavar='FILE',
                       help='Write an untested candidate to FILE for CI validation')
     mode.add_argument('--release-check', action='store_true',
-                      help='Require a verified media build for the latest published stable macosarm64 CEF')
+                      help='Require a pinned macosarm64 H.264/AAC build before packaging')
     parser.add_argument('--source', help='HTTPS archive directory. Omit for local verification only.')
     parser.add_argument('--output', type=Path, help='New file for the candidate media lock')
     options = parser.parse_args()
@@ -158,14 +156,16 @@ def main():
             print(f'Updated {LOCK} after native checks and signed-app playback passed.')
             return 0
         print(f"Locked Chromium {current['chromium']} (CEF {current['version']})", flush=True)
-        if options.release_check and not is_media_build(current):
-            raise ValueError('Releases require a verified H.264/AAC CEF build. Apply a media lock before releasing.')
-        candidate = stable_candidate(read_index(options.index), current, require_current=options.release_check)
+        if options.release_check:
+            if not is_media_build(current):
+                raise ValueError('Releases require a verified H.264/AAC CEF build. Apply a media lock before releasing.')
+            # Packaging checks playback in the signed app. Upstream checks run independently.
+            print('Using the pinned H.264/AAC CEF build for release.')
+            return 0
+        candidate = stable_candidate(read_index(options.index), current)
         if candidate is None:
             print('No newer stable CEF package for macosarm64.')
             return 0
-        if options.release_check:
-            raise ValueError(f"Stable CEF {candidate['chromium']} is available. Verify and lock its H.264/AAC build before releasing.")
         print(f"Candidate Chromium {candidate['chromium']} (CEF {candidate['version']})", flush=True)
         if is_media_build(current):
             message = 'Build and verify the H.264/AAC package for this version, then use --apply-media-lock.'

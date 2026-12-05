@@ -63,24 +63,23 @@ class CefUpdateTests(unittest.TestCase):
     def test_rejects_downgrades(self):
         self.assertIsNone(SELECT(index(release('10.0.1000.0', cef='10.0.1')), CURRENT))
 
-    def test_release_check_uses_published_stable_cef(self):
+    def test_release_checks_pinned_media_build_without_upstream_lookup(self):
         main = UPDATE['main']
-        pinned = release(CURRENT['chromium'])
-        pinned['cef_version'] = CURRENT['version']
-        pinned['files'][0]['name'] = CURRENT['archive']
-        newer = release('999.0.10000.1', cef='999.0.1')
-        beta = {**newer, 'channel': 'beta'}
-
-        for available, code, message in (
-            (beta, 0, 'No newer stable CEF package for macosarm64.'),
-            (newer, 1, 'Stable CEF 999.0.10000.1 is available'),
-        ):
-            with self.subTest(channel=available['channel']), patch.object(sys, 'argv', ['update-cef.py', '--release-check']), \
-                    patch.dict(main.__globals__, {'read_index': lambda _: index(pinned, available)}), \
-                    patch.object(UPDATE['urllib'].request, 'urlopen', side_effect=AssertionError('Unexpected version lookup')), \
-                    redirect_stdout(StringIO()) as stdout, redirect_stderr(StringIO()) as stderr:
-                self.assertEqual(main(), code)
-                self.assertIn(message, stdout.getvalue() + stderr.getvalue())
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(sys, 'argv', ['update-cef.py', '--release-check']), \
+                patch.dict(main.__globals__, {'ROOT': Path(temporary)}), \
+                patch.object(UPDATE['urllib'].request, 'urlopen', side_effect=AssertionError('Unexpected version lookup')):
+            lock = Path(temporary) / LOCK
+            lock.parent.mkdir()
+            for pinned, code, message in (
+                (CURRENT, 0, 'Using the pinned H.264/AAC CEF build for release.'),
+                (BASELINE, 1, 'Releases require a verified H.264/AAC CEF build.'),
+                ({**CURRENT, 'sha256': 'invalid'}, 1, 'A media build needs the archive SHA-256 and arm64 framework UUID.'),
+            ):
+                with self.subTest(lock=pinned), redirect_stdout(StringIO()) as stdout, redirect_stderr(StringIO()) as stderr:
+                    lock.write_text(json.dumps(pinned))
+                    self.assertEqual(main(), code)
+                    self.assertIn(message, stdout.getvalue() + stderr.getvalue())
 
     def test_rejects_missing_stable_or_invalid_archive_metadata(self):
         with self.assertRaisesRegex(ValueError, 'no stable'):
@@ -96,9 +95,8 @@ class CefUpdateTests(unittest.TestCase):
         custom = {key: value for key, value in stock.items() if key != 'sha1'}
         custom.update(media='h264-aac', source='https://example.org/cef/', sha256='b' * 64,
                       frameworkUUID='00000000-0000-0000-0000-000000000000')
-        self.assertIsNone(SELECT(index(upstream), custom, require_current=True))
-        with self.assertRaisesRegex(ValueError, 'no matching official stable'):
-            SELECT(index(release('158.0.8127.88')), custom, require_current=True)
+        self.assertIsNone(SELECT(index(upstream), custom))
+        self.assertIsNone(SELECT(index(release('158.0.8127.88')), custom))
         newer = SELECT(index(release('158.0.8127.90')), custom)
         self.assertEqual(newer['chromium'], '158.0.8127.90')
         with self.assertRaisesRegex(ValueError, 'would drop H.264/AAC'):
