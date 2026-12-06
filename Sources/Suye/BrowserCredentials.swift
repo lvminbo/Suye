@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import Darwin
 
 struct BrowserLogin: Codable, Hashable, Identifiable {
     let origin: String
@@ -49,6 +50,30 @@ struct PasswordImport {
     static func acceptsPassword(_ password: String) -> Bool {
         let length = password.utf8.count
         return length > 0 && length <= 16 * 1024 && !password.contains("\0")
+    }
+
+    static func exportData(_ items: [Item]) throws -> Data {
+        var data = Data("url,username,password\r\n".utf8)
+        for item in items {
+            let fields = [item.login.origin, item.login.username, item.password].map {
+                "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+            }
+            data.append(contentsOf: (fields.joined(separator: ",") + "\r\n").utf8)
+            guard data.count <= maximumBytes else { throw InvalidFile.tooLarge }
+        }
+        return data
+    }
+
+    static func writeExport(_ data: Data, to destination: URL) throws {
+        let manager = FileManager.default
+        let temporary = destination.deletingLastPathComponent().appendingPathComponent(".suye-" + UUID().uuidString)
+        try manager.createDirectory(at: temporary, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? manager.removeItem(at: temporary) }
+        let file = temporary.appendingPathComponent("passwords.csv")
+        guard manager.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        guard rename(file.path, destination.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 
     static func parse(_ data: Data) throws -> Self {
@@ -122,6 +147,23 @@ struct PasswordImport {
 }
 
 struct BrowserPasswordStore: Sendable {
+    struct Risk: OptionSet, Sendable {
+        let rawValue: UInt8
+        static let short = Self(rawValue: 1)
+        static let reused = Self(rawValue: 2)
+    }
+
+    static func checkPasswords(_ items: [PasswordImport.Item]) -> [BrowserLogin: Risk] {
+        let unique = Dictionary(items.map { ($0.login, $0.password) }, uniquingKeysWith: { first, _ in first })
+        let counts = Dictionary(grouping: unique.values, by: { $0 }).mapValues(\.count)
+        return Dictionary(uniqueKeysWithValues: unique.compactMap { login, password in
+            var risk: Risk = []
+            if password.count < 12 || Set(password).count < 5 { risk.insert(.short) }
+            if counts[password, default: 0] > 1 { risk.insert(.reused) }
+            return risk.isEmpty ? nil : (login, risk)
+        })
+    }
+
     static func generatePassword() -> String {
         let groups = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnopqrstuvwxyz", "23456789", "!@#$%+-_"]
         let alphabet = Array(groups.joined())
@@ -146,7 +188,7 @@ struct BrowserPasswordStore: Sendable {
 
     static func local(profile: URL, bundleID: String?) -> Self {
         let identity = bundleID ?? "app.suye.browser.local"
-        if identity == "app.pace.browser" { return Self(service: "Suye Website Passwords") }
+        if identity == "app.pace.browser", LocalFiles.namedProfileID == nil { return Self(service: "Suye Website Passwords") }
         return Self(service: "Suye Website Passwords (" + identity + " " + profile.path + ")")
     }
 
@@ -217,5 +259,18 @@ struct BrowserPasswordStore: Sendable {
     func delete(_ login: BrowserLogin) throws {
         let status = SecItemDelete(attributes(for: login) as CFDictionary)
         if status != errSecItemNotFound { try requireSuccess(status) }
+    }
+
+    func exportPasswords(to url: URL) throws {
+        let items = try logins().map { login in
+            try PasswordImport.Item(login: login, password: password(for: login))
+        }
+        try PasswordImport.writeExport(PasswordImport.exportData(items), to: url)
+    }
+
+    func checkPasswords() throws -> [BrowserLogin: Risk] {
+        try Self.checkPasswords(logins().map { login in
+            try PasswordImport.Item(login: login, password: password(for: login))
+        })
     }
 }

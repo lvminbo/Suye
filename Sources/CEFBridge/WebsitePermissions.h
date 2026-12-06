@@ -62,6 +62,35 @@ static NSString *PrivateWebsiteLanguages(NSArray<NSString *> *languages) {
   if(separator.location==NSNotFound) return primary;
   return [NSString stringWithFormat:@"%@,%@",primary,[primary substringToIndex:separator.location]];
 }
+static bool SetConnectionPreference(CefRefPtr<CefPreferenceManager> manager, const char *key,
+                                    CefRefPtr<CefValue> value) {
+  CefString error;
+  return manager && manager->HasPreference(key) && manager->CanSetPreference(key) &&
+      manager->SetPreference(key,value,error);
+}
+
+static bool SetSecureDNS(NSString *choice) {
+  auto manager=CefPreferenceManager::GetGlobalPreferenceManager();
+  constexpr auto modeKey="dns_over_https.mode", templatesKey="dns_over_https.templates";
+  if(!manager || !manager->CanSetPreference(modeKey) || !manager->CanSetPreference(templatesKey)) return false;
+  if(choice==nil) {
+    const auto templateReset=SetConnectionPreference(manager,templatesKey,nullptr);
+    return SetConnectionPreference(manager,modeKey,nullptr) && templateReset;
+  }
+  auto mode=CefValue::Create(), address=CefValue::Create();
+  if([choice isEqual:@"system"]) { mode->SetString("off"); address->SetString(""); }
+  else if([choice isEqual:@"automatic"]) { mode->SetString("automatic"); address->SetString(""); }
+  else if([choice isEqual:@"cloudflare"]) {
+    mode->SetString("secure"); address->SetString("https://cloudflare-dns.com/dns-query");
+  } else if([choice isEqual:@"google"]) {
+    mode->SetString("secure"); address->SetString("https://dns.google/dns-query");
+  } else return false;
+  const auto previous=manager->GetPreference(templatesKey);
+  if(!SetConnectionPreference(manager,templatesKey,address)) return false;
+  if(SetConnectionPreference(manager,modeKey,mode)) return true;
+  SetConnectionPreference(manager,templatesKey,previous);
+  return false;
+}
 static NSArray *ConfigureWebsites(NSDictionary *preferences) {
   if(!ready) return @[];
   @synchronized(ContentBlockerLock()) {
@@ -85,6 +114,21 @@ static NSArray *ConfigureWebsites(NSDictionary *preferences) {
     ApplySitePolicy(@"",kind,policy);
   }
   auto context=CefRequestContext::GetGlobalContext();
+  if(preferences[@"requireHTTPS"] || websitePolicies[@"requireHTTPS"]) {
+    CefRefPtr<CefValue> enabled;
+    if([preferences[@"requireHTTPS"] isKindOfClass:NSNumber.class]) {
+      enabled=CefValue::Create();
+      enabled->SetBool([preferences[@"requireHTTPS"] boolValue]);
+    }
+    const bool regular=SetConnectionPreference(context,"https_only_mode_enabled",enabled);
+    const bool incognito=SetConnectionPreference(context,"https_first_mode_incognito_enabled",enabled);
+    if(!regular || (!incognito && context->HasPreference("https_first_mode_incognito_enabled")))
+      [failures addObject:@"HTTPS"];
+  }
+  if(preferences[@"secureDNS"] || websitePolicies[@"secureDNS"]) {
+    NSString *choice=[preferences[@"secureDNS"] isKindOfClass:NSString.class] ? preferences[@"secureDNS"] : nil;
+    if(!SetSecureDNS(choice)) [failures addObject:@"DNS"];
+  }
   if([preferences[@"sessionOnlyCookies"] isKindOfClass:NSNumber.class] || [websitePolicies[@"sessionOnlyCookies"] isKindOfClass:NSNumber.class]) {
     auto value=[preferences[@"sessionOnlyCookies"] isEqual:@YES] ? CEF_CONTENT_SETTING_VALUE_SESSION_ONLY : CEF_CONTENT_SETTING_VALUE_DEFAULT;
     context->SetContentSetting("","",CEF_CONTENT_SETTING_TYPE_COOKIES,value);

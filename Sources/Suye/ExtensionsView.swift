@@ -11,6 +11,9 @@ struct ExtensionsSettings: View {
                 SettingsIconButton("arrow.up.right.square", title: "打开扩展管理") {
                     openExtensions(store, url: "chrome://extensions/")
                 }
+                SettingsIconButton("building.2", title: "查看 Chromium 管理策略") {
+                    openExtensions(store, url: "chrome://policy/")
+                }
             }
             if store.extensionRestartNeeded {
                 HStack {
@@ -34,6 +37,12 @@ struct ExtensionsSettings: View {
                     if let permissions = item.permissions, !permissions.isEmpty {
                         DisclosureGroup(tr("权限")) {
                             Text(permissions.joined(separator: ", ")).font(.caption).settingsSecondaryText()
+                                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }.font(.system(size: 12))
+                    }
+                    if let matches = item.siteMatches, !matches.isEmpty {
+                        DisclosureGroup(tr("可运行内容脚本的网站")) {
+                            Text(matches.joined(separator: "\n")).font(.caption).settingsSecondaryText()
                                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         }.font(.system(size: 12))
                     }
@@ -72,6 +81,10 @@ struct ExtensionImportPanel: View {
                                         Text(item.name + " · " + version).font(.system(size: 13, weight: .medium))
                                     }.disabled(!item.supported || busy)
                                     Text(item.supported ? (tr("权限") + ": " + (item.permissions.isEmpty ? tr("无额外权限") : item.permissions.joined(separator: ", "))) : tr("当前仅支持 Manifest V3 扩展。")) .font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.leading, 21)
+                                    if !item.siteMatches.isEmpty {
+                                        LabeledContent(tr("可运行内容脚本的网站"), value: item.siteMatches.joined(separator: ", "))
+                                            .font(.caption).textSelection(.enabled).padding(.leading, 21)
+                                    }
                                     Divider()
                                 }
                             }

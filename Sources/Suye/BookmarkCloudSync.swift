@@ -73,7 +73,7 @@ final class BookmarkCloudSync: ObservableObject {
 
     init(bookmarks: ChromiumBookmarks) {
         self.bookmarks = bookmarks
-        let identifier = Bundle.main.object(forInfoDictionaryKey: "SuyeBookmarkSyncContainer") as? String
+        let identifier = LocalFiles.namedProfileID == nil ? Bundle.main.object(forInfoDictionaryKey: "SuyeBookmarkSyncContainer") as? String : nil
         container = identifier.map { CKContainer(identifier: $0) }
         journal = LocalFiles.read(Journal.self, name: Self.journalName) ?? Journal()
         let startsEnabled = journal.enabled && container != nil

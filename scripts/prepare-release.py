@@ -43,9 +43,10 @@ def prepare_release(options):
     with tempfile.TemporaryDirectory(prefix='.suye-staged-', dir=destination.parent) as staging:
         staging = Path(staging)
         release = staging / tag
+        tab_sync = ('--enable-icloud-tab-sync',) if options.enable_icloud_tab_sync else ()
         run(*build, '--notarize', options.notary_profile, '--build-number', str(options.build_number),
             '--icloud-profile', profile, '--update-feed-url', RELEASE_FEED, '--update-public-key', public_key,
-            '--release-output', release)
+            '--release-output', release, *tab_sync)
         archive = release / f'SUYE-{version}-{options.build_number}-arm64-notarized.zip'
         feed_input = staging / 'appcast-input'
         feed_input.mkdir()
@@ -71,6 +72,7 @@ def main():
     parser.add_argument('--build-tag', action='store_true', help='Append +BUILD to the Git tag for a new build of the same version')
     parser.add_argument('--icloud-profile', type=Path, default=os.environ.get('SUYE_ICLOUD_PROFILE'))
     parser.add_argument('--notary-profile', default='suye-notary')
+    parser.add_argument('--enable-icloud-tab-sync', action='store_true', help='Enable tab sync after the CloudKit tab schema is deployed')
     parser.add_argument('--notes', type=Path, help='UTF-8 release notes to embed in the signed appcast')
     options = parser.parse_args()
     if options.build_number < 1:

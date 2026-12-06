@@ -63,6 +63,15 @@ class CefUpdateTests(unittest.TestCase):
     def test_rejects_downgrades(self):
         self.assertIsNone(SELECT(index(release('10.0.1000.0', cef='10.0.1')), CURRENT))
 
+    def test_accepts_official_xz_archive(self):
+        compressed = release('158.0.8127.200')
+        artifact = compressed['files'][0]
+        artifact['name'] = artifact['name'].removesuffix('.tar.bz2') + '.tar.xz'
+        candidate = SELECT(index(compressed), CURRENT)
+        self.assertEqual(candidate['archive'], artifact['name'])
+        self.assertEqual(UPDATE['archive_distribution'](artifact['name']) + '.tar.xz', artifact['name'])
+        UPDATE['validate_lock'](candidate)
+
     def test_release_checks_pinned_media_build_without_upstream_lookup(self):
         main = UPDATE['main']
         with tempfile.TemporaryDirectory() as temporary, \

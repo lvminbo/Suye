@@ -7,6 +7,7 @@ struct TabSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsSectionHeading(title: "侧栏", symbol: "sidebar.left")
+            option(.horizontalTabs, "在网页上方显示标签条")
             option(.tabHoverPreview, "悬停预览标签页")
             option(.iconSidebar, "折叠时显示图标侧栏", "收起侧栏后保留网站图标，悬停时展开完整侧栏。")
             row("侧栏密度") {
@@ -34,6 +35,7 @@ struct TabSettings: View {
             }
             option(.foregroundLinks, "切换到链接打开的新标签")
             option(.recentTabCycle, "按最近使用顺序切换标签", "关闭后，⌃ Tab 按列表顺序切换。")
+            option(.automaticPictureInPicture, "切换标签时自动画中画", "离开正在播放视频的网页时尝试开启画中画。")
             row("自动归档", "归档长时间未使用且未加载的普通标签。") {
                 Picker(tr("自动归档"), selection: $preferences.values.browsing.archiveInterval) {
                     ForEach(AutoArchiveInterval.allCases) { Text(tr($0.label)).tag($0) }
@@ -47,6 +49,7 @@ struct TabSettings: View {
                     }
                 }.labelsHidden().frame(width: 190)
             }
+            option(.followSystemLowPowerMode, "跟随 macOS 低电量模式", "低电量模式开启时，空闲五分钟的后台标签可提前休眠。")
 
             SettingsSectionHeading(title: "外部链接", symbol: "link")
             ExternalLinkSettings(preferences: preferences)

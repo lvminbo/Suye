@@ -172,6 +172,51 @@ struct SavedWindow: Codable, Equatable {
     var id: UUID; var groups: [PageLayout]; var active: UUID?
     var frame: SavedWindowFrame? = nil
     var splitFractions: [String: Double]? = nil
+    var spaceID: UUID? = nil
+    var tabCollections: [TabCollection]? = nil
+}
+struct TabCollection: Codable, Identifiable, Equatable {
+    enum Tint: String, Codable, CaseIterable, Identifiable {
+        case blue, green, violet, orange, red, gray
+        var id: Self { self }
+        var label: String {
+            switch self {
+            case .blue: return "蓝色"
+            case .green: return "绿色"
+            case .violet: return "紫色"
+            case .orange: return "橙色"
+            case .red: return "红色"
+            case .gray: return "灰色"
+            }
+        }
+    }
+    struct Appearance: Codable, Equatable {
+        var title: String
+        var tint: Tint = .blue
+    }
+    var id = UUID()
+    var appearance: Appearance
+    var members: [UUID]
+    var collapsed = false
+
+    static func repaired(_ items: [Self], eligible: Set<UUID>) -> [Self] {
+        var seen = Set<UUID>(), identifiers = Set<UUID>()
+        return items.filter { identifiers.insert($0.id).inserted }.compactMap { item in
+            var result = item
+            result.members = item.members.filter { eligible.contains($0) && seen.insert($0).inserted }
+            return result.members.isEmpty ? nil : result
+        }
+    }
+}
+struct SavedTabCollection: Codable, Equatable, Identifiable {
+    let id: UUID
+    var appearance: TabCollection.Appearance
+    var urls: [String]
+}
+struct BrowserSpace: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var title: String
+    var appearance: SidebarAppearance
 }
 struct SavedSplit: Codable, Identifiable {
     var id = UUID()
@@ -261,6 +306,8 @@ struct BrowserSession: Codable {
     var savedSplits: [SavedSplit]? = nil
     var readingList: [ReadingItem]? = nil
     var feeds: [FeedSubscription]? = nil
+    var spaces: [BrowserSpace]? = nil
+    var tabCollections: [SavedTabCollection]? = nil
 }
 struct FavoriteFolder: Codable, Identifiable, Equatable {
     static let maximumDepth = 3
@@ -269,6 +316,8 @@ struct FavoriteFolder: Codable, Identifiable, Equatable {
     var parentID: UUID? = nil
     var collapsed = false
     var githubRepository: String? = nil
+    var githubSearch: GitHubPullSearch? = nil
+    var isLive: Bool { githubRepository != nil || githubSearch != nil }
 
     static func repaired(_ folders: [Self]) -> [Self] {
         var ids = Set<UUID>()
@@ -325,11 +374,91 @@ struct GitHubRepository: Equatable {
     }
     func pullURL(_ number: Int) -> String { "https://github.com/\(path)/pull/\(number)" }
 }
+struct GitHubPullSearch: Codable, Equatable, Hashable {
+    enum Mode: String, Codable, CaseIterable {
+        case authored, reviewRequested, teamReview
+
+        var title: String {
+            switch self {
+            case .authored: return "我创建的拉取请求"
+            case .reviewRequested: return "等待我审查"
+            case .teamReview: return "等待团队审查"
+            }
+        }
+    }
+
+    let mode: Mode
+    let repository: String?
+    let team: String?
+
+    init?(mode: Mode, repository: String, team: String) {
+        let repository = repository.trimmingCharacters(in: .whitespacesAndNewlines)
+        let team = team.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let parsed = GitHubRepository(repository)
+        guard repository.isEmpty || parsed != nil else { return nil }
+        let parts = team.split(separator: "/", omittingEmptySubsequences: false)
+        if mode == .teamReview {
+            guard parts.count == 2, parts.allSatisfy(Self.validName) else { return nil }
+        }
+        self.mode = mode
+        self.repository = parsed?.path
+        self.team = mode == .teamReview ? team : nil
+    }
+
+    private static func validName(_ value: Substring) -> Bool {
+        !value.isEmpty && value.utf8.count <= 100 && value.utf8.allSatisfy {
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+        }
+    }
+
+    static func apiRequest(path: String, token: String, query: [URLQueryItem] = []) -> URLRequest {
+        var url = URLComponents()
+        url.scheme = "https"
+        url.host = "api.github.com"
+        url.path = path
+        if !query.isEmpty { url.queryItems = query }
+        var request = URLRequest(url: url.url!, timeoutInterval: 15)
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        request.setValue("Suye", forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    func request(login: String, token: String) -> URLRequest? {
+        guard let validated = Self(mode: mode, repository: repository ?? "", team: team ?? ""),
+              validated == self, Self.validName(login[...]) else { return nil }
+        let qualifier: String
+        switch mode {
+        case .authored: qualifier = "author:" + login
+        case .reviewRequested: qualifier = "review-requested:" + login
+        case .teamReview: qualifier = "team-review-requested:" + (team ?? "")
+        }
+        let terms = ["is:pr", "is:open", qualifier] + (repository.map { ["repo:" + $0] } ?? [])
+        return Self.apiRequest(path: "/search/issues", token: token, query: [
+            URLQueryItem(name: "q", value: terms.joined(separator: " ")),
+            URLQueryItem(name: "sort", value: "updated"),
+            URLQueryItem(name: "per_page", value: "20")
+        ])
+    }
+}
 struct LivePullRequest: Decodable, Identifiable {
     let number: Int
     let title: String
-    var id: Int { number }
+    let html_url: String?
+    var id: String { html_url ?? String(number) }
+
+    var address: String? {
+        guard let html_url, let url = URLComponents(string: html_url), url.scheme == "https",
+              url.host == "github.com", url.port == nil, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil else { return nil }
+        let pieces = url.percentEncodedPath.split(separator: "/")
+        guard pieces.count == 4, pieces[2] == "pull", Int(pieces[3]) == number,
+              let repository = GitHubRepository(pieces[0] + "/" + pieces[1]) else { return nil }
+        return repository.pullURL(number)
+    }
 }
+private struct GitHubSearchResponse: Decodable { let items: [LivePullRequest] }
 struct LiveFolderContent {
     var pulls: [LivePullRequest] = []
     var lastAttempt: Date?
@@ -337,7 +466,7 @@ struct LiveFolderContent {
     var loading = false
     var status = "正在等待刷新"
 
-    mutating func accept(_ data: Data, response: URLResponse, now: Date = Date()) {
+    mutating func accept(_ data: Data, response: URLResponse, now: Date = Date(), search: Bool = false) {
         guard let http = response as? HTTPURLResponse, http.url?.host == "api.github.com" else {
             status = "暂时无法获取拉取请求"
             return
@@ -349,13 +478,19 @@ struct LiveFolderContent {
                 .map { Date(timeIntervalSince1970: $0).timeIntervalSince(now) }
             retryAfter = now.addingTimeInterval(max(60, retry ?? reset ?? 600))
             status = "GitHub 限流，稍后再试"
+        } else if search && [401, 403, 422].contains(http.statusCode) {
+            pulls = []
+            status = "GitHub 授权无效或无权读取匹配的仓库"
         } else if http.statusCode == 404 {
             status = "找不到公开仓库"
-        } else if http.statusCode == 200, data.count <= 2_000_000,
-                  let entries = try? JSONDecoder().decode([LivePullRequest].self, from: data) {
-            var seen = Set<Int>()
-            pulls = Array(entries.filter { $0.number > 0 && seen.insert($0.number).inserted }.prefix(20))
-            status = pulls.isEmpty ? "暂无打开的拉取请求" : ""
+        } else if http.statusCode == 200, data.count <= 2_000_000 {
+            let entries = search ? (try? JSONDecoder().decode(GitHubSearchResponse.self, from: data).items)
+                : (try? JSONDecoder().decode([LivePullRequest].self, from: data))
+            if let entries {
+                var seen = Set<String>()
+                pulls = Array(entries.filter { $0.number > 0 && (!search || $0.address != nil) && seen.insert($0.id).inserted }.prefix(20))
+                status = pulls.isEmpty ? "暂无打开的拉取请求" : ""
+            } else { status = "暂时无法获取拉取请求" }
         } else {
             status = "暂时无法获取拉取请求"
         }
@@ -441,6 +576,7 @@ struct ImportedExtension: Codable, Identifiable, Equatable {
     var enabled: Bool? = nil
     var sourceID: String? = nil
     var pinnedToAddressBar: Bool? = nil
+    var siteMatches: [String]? = nil
 }
 struct ExtensionSettings: Codable, Equatable {
     var enabled: Bool
@@ -608,6 +744,16 @@ struct WindowBorderAppearance: Codable, Equatable {
 }
 
 struct PreferencesData: Codable {
+    enum LaunchMode: String, Codable, CaseIterable {
+        case restore, blank, websites
+        var title: String {
+            switch self {
+            case .restore: return "继续上次的网页和布局"
+            case .blank: return "打开地址输入框"
+            case .websites: return "打开指定网页"
+            }
+        }
+    }
     var extensionSettings: [String: ExtensionSettings]?
     var websitePreferences: WebsitePreferences?
     var siteAppearances: [String: SiteAppearance]? = nil
@@ -623,6 +769,24 @@ struct PreferencesData: Codable {
     var appIcon: String?
     var selectedAppIcon: BrowserAppIcon { BrowserAppIcon(rawValue: appIcon ?? "") ?? .dusk }
     var restoreSession = true
+    var launchMode: LaunchMode? = nil
+    var launchPages: [String]? = nil
+    var homePage: String? = nil
+    var resolvedLaunchMode: LaunchMode { launchMode ?? (restoreSession ? .restore : .blank) }
+    mutating func setLaunchMode(_ mode: LaunchMode) {
+        launchMode = mode
+        restoreSession = mode == .restore
+    }
+    static func webAddress(_ input: String) -> String? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf8.count <= 8192, !text.contains(where: \.isWhitespace) else { return nil }
+        let address = text.contains("://") ? text : "https://" + text
+        guard let components = URLComponents(string: address), let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              ["https", "http"].contains(components.scheme?.lowercased() ?? ""),
+              components.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
+        return components.url?.absoluteString
+    }
     var zoom = 100
     var sidebarWidth = 252.0
     var sidebarFavoriteHeight: Double?
@@ -719,10 +883,70 @@ enum SitePalette: String, Codable, CaseIterable, Identifiable {
     }
 }
 struct SiteAppearance: Codable, Equatable {
+    enum Font: String, Codable, CaseIterable {
+        case original, sans, serif, monospace
+
+        var title: String {
+            switch self {
+            case .original: return "原始字体"
+            case .sans: return "无衬线"
+            case .serif: return "衬线"
+            case .monospace: return "等宽"
+            }
+        }
+
+        var css: String? {
+            switch self {
+            case .original: return nil
+            case .sans: return "system-ui, sans-serif"
+            case .serif: return "Georgia, serif"
+            case .monospace: return "ui-monospace, monospace"
+            }
+        }
+    }
+
     static let maximumHiddenElements = 32
     var palette: SitePalette = .original
     var hiddenSelectors: [String] = []
-    var isEmpty: Bool { palette == .original && hiddenSelectors.isEmpty }
+    var backgroundHex: String?
+    var textHex: String?
+    var linkHex: String?
+    var font: Font?
+    var fontPercent: Int?
+    var stylesheet: String?
+    var isEmpty: Bool {
+        palette == .original && hiddenSelectors.isEmpty &&
+            backgroundHex == nil && textHex == nil && linkHex == nil &&
+            (font ?? .original) == .original && (fontPercent ?? 100) == 100 && (stylesheet ?? "").isEmpty
+    }
+
+    static func isPlainHex(_ value: String) -> Bool {
+        value.utf8.count == 6 && value.utf8.allSatisfy { (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }
+    }
+
+    var hasValidCustomStyle: Bool {
+        [backgroundHex, textHex, linkHex].compactMap { $0 }.allSatisfy(Self.isPlainHex) &&
+            (80...150).contains(fontPercent ?? 100) && Self.isValidStylesheet(stylesheet ?? "")
+    }
+
+    static func isValidStylesheet(_ css: String) -> Bool {
+        guard css.utf8.count <= 12_000, !css.contains("\\"),
+              !css.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) && ![9, 10, 13].contains($0.value) }) else { return false }
+        let normalized = css.replacingOccurrences(of: #"/\*[\s\S]*?\*/"#, with: "", options: .regularExpression)
+        let external = #"(?i)@\s*(import|font-face)\b|\b(url|src|image|image-set|-webkit-image-set)\s*\("#
+        return normalized.range(of: external, options: .regularExpression) == nil
+    }
+
+    func resolvedColor(_ key: KeyPath<Self, String?>, fallback: String) -> String {
+        if let value = self[keyPath: key], Self.isPlainHex(value) { return "#" + value }
+        let colors = palette.colors
+        switch key {
+        case \.backgroundHex: return colors?.background ?? fallback
+        case \.textHex: return colors?.foreground ?? fallback
+        case \.linkHex: return colors?.link ?? fallback
+        default: return fallback
+        }
+    }
 
     static func isSafeSelector(_ selector: String) -> Bool {
         guard selector.utf8.count <= 1_024 else { return false }
@@ -736,10 +960,19 @@ struct SiteAppearance: Codable, Equatable {
     }
     var css: String {
         var rules: [String] = []
-        if let colors = palette.colors {
-            rules.append("html, body { background-color: \(colors.background) !important; color: \(colors.foreground) !important; }")
-            rules.append("a:any-link { color: \(colors.link) !important; }")
+        let background = resolvedColor(\.backgroundHex, fallback: "")
+        let text = resolvedColor(\.textHex, fallback: "")
+        let link = resolvedColor(\.linkHex, fallback: "")
+        if !background.isEmpty { rules.append("html, body { background-color: \(background) !important; }") }
+        if !text.isEmpty { rules.append("html, body, :is(main, article) :is(p, li, blockquote, h1, h2, h3, h4, h5, h6) { color: \(text) !important; }") }
+        if !link.isEmpty { rules.append("a:any-link { color: \(link) !important; }") }
+        if let family = font?.css {
+            rules.append("html, body, :is(main, article) :is(p, li, blockquote, h1, h2, h3, h4, h5, h6) { font-family: \(family) !important; }")
         }
+        if let size = fontPercent, size != 100, (80...150).contains(size) {
+            rules.append("html { font-size: \(size)% !important; }")
+        }
+        if let stylesheet, Self.isValidStylesheet(stylesheet) { rules.append(stylesheet) }
         for selector in hiddenSelectors.filter(Self.isSafeSelector).prefix(Self.maximumHiddenElements) {
             rules.append(selector + " { display: none !important; }")
         }
@@ -773,6 +1006,10 @@ enum AddressResolver {
             let local = value.hasPrefix("localhost") || value.hasPrefix("127.0.0.1")
             if let url = URL(string: (local ? "http://" : "https://") + value), url.host != nil { return url.absoluteString }
         }
+        return search(value, engine: engine)
+    }
+
+    static func search(_ value: String, engine: String) -> String? {
         let bases = ["Google": "https://www.google.com/search", "Bing": "https://www.bing.com/search", "百度": "https://www.baidu.com/s", "DuckDuckGo": "https://duckduckgo.com/"]
         var components = URLComponents(string: bases[engine] ?? bases["Bing"]!)!
         components.queryItems = [URLQueryItem(name: engine == "百度" ? "wd" : "q", value: value)]
@@ -792,12 +1029,30 @@ enum LocalFiles {
         return current
     }
 
+    static let namedProfileID = CommandLine.arguments.first { $0.hasPrefix("--suye-profile-id=") }
+        .flatMap { UUID(uuidString: String($0.dropFirst("--suye-profile-id=".count))) }
+    private static let requestedProfileRoot: URL? = CommandLine.arguments.first { $0.hasPrefix("--suye-profile-root=") }.flatMap {
+        let path = String($0.dropFirst("--suye-profile-root=".count))
+        return path.hasPrefix("/") ? URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL : nil
+    }
+    static var profileRoot: URL { namedProfileID == nil ? directory : requestedProfileRoot ?? defaultDirectory(in: applicationSupport) }
+    private static var applicationSupport: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
+    static func namedProfileDirectory(_ id: UUID, under root: URL) -> URL {
+        root.appendingPathComponent("Profiles", isDirectory: true).appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+    static var restartProfileArguments: [String] {
+        if let id = namedProfileID { return ["--suye-profile-id=" + id.uuidString, "--suye-profile-root=" + profileRoot.path] }
+        if let explicit = CommandLine.arguments.first(where: { $0.hasPrefix("--profile=") }) { return [explicit] }
+        return []
+    }
+
     static let directory: URL = {
         let argument = CommandLine.arguments.first { $0.hasPrefix("--profile=") }
         let variables = ProcessInfo.processInfo.environment
         let environment = variables["SUYE_PROFILE_DIR"] ?? variables["PACE_PROFILE_DIR"]
-        let applicationSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let url = argument.map { URL(fileURLWithPath: String($0.dropFirst(10)), isDirectory: true) }
+        let root = requestedProfileRoot ?? defaultDirectory(in: applicationSupport)
+        let url = namedProfileID.map { namedProfileDirectory($0, under: root) }
+            ?? argument.map { URL(fileURLWithPath: String($0.dropFirst(10)), isDirectory: true) }
             ?? environment.map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? defaultDirectory(in: applicationSupport)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -1008,7 +1263,7 @@ enum BrowsingFlag: String, CaseIterable {
     case foregroundLinks, popupsInTabs, middleClickClose, doubleClickClose, recentTabCycle, skipUnloaded, skipPinned
     case recentOnClose, closeOnBack, resetPinnedOnOpen, previewPinnedLinks
     case suggestTabs, suggestBookmarks, suggestHistory, suggestClipboard, suggestRecentSearches, searchEngineSuggestions
-    case iconSidebar, globalBrowsingShortcuts
+    case iconSidebar, globalBrowsingShortcuts, automaticPictureInPicture, horizontalTabs, followSystemLowPowerMode
     var defaultValue: Bool {
         switch self {
         case .tabHoverPreview, .compactHover, .compactFlash, .newTabOverlay, .newTabOnTop, .foregroundLinks, .popupsInTabs,
@@ -1036,6 +1291,13 @@ struct SearchProvider: Codable, Equatable, Identifiable {
     }
 }
 extension AddressResolver {
+    static func search(_ query: String, preferences: PreferencesData) -> String? {
+        let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return nil }
+        let engine = preferences.searchEngine
+        return preferences.browsing.engines.first(where: { $0.id.uuidString == engine })?.resolve(clean) ?? search(clean, engine: engine)
+    }
+
     static func isAddress(_ value: String) -> Bool {
         let scheme = URL(string: value)?.scheme?.lowercased() ?? ""
         return value == "about:blank" || ["http", "https", "file"].contains(scheme) || (!value.contains(where: { $0.isWhitespace }) && (value.contains(".") || value.hasPrefix("localhost") || value.hasPrefix("127.0.0.1")))
@@ -1318,6 +1580,17 @@ enum WebsiteOrigin {
     }
 }
 struct WebsitePreferences: Codable, Equatable {
+    enum SecureDNS: String, Codable, CaseIterable {
+        case system, automatic, cloudflare, google
+        var title: String {
+            switch self {
+            case .system: return "使用系统 DNS"
+            case .automatic: return "自动使用安全 DNS"
+            case .cloudflare: return "Cloudflare"
+            case .google: return "Google Public DNS"
+            }
+        }
+    }
     var rules: [String: [String: String]] = [:]
     var defaults: [String: String] = [:]
     var blockThirdPartyCookies: Bool?
@@ -1327,6 +1600,8 @@ struct WebsitePreferences: Codable, Equatable {
     var thirdPartyCookieExceptions: [String]?
     var sessionOnlyCookies: Bool?
     var clearWebsiteDataOnQuit: Bool?
+    var requireHTTPS: Bool?
+    var secureDNS: SecureDNS?
     var externalProtocols: [String: String]?
     var appearance = "system"
     var languages: [String] = []
@@ -1336,6 +1611,7 @@ struct WebsitePreferences: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case rules, defaults, blockThirdPartyCookies, appearance, languages, recordHistory, resetPinnedOnStartup
         case blockKnownTrackers, contentBlockingExceptions, sleepExceptions, thirdPartyCookieExceptions, sessionOnlyCookies, clearWebsiteDataOnQuit, externalProtocols
+        case requireHTTPS, secureDNS
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1348,6 +1624,8 @@ struct WebsitePreferences: Codable, Equatable {
         thirdPartyCookieExceptions = try c.decodeIfPresent([String].self, forKey: .thirdPartyCookieExceptions)
         sessionOnlyCookies = try c.decodeIfPresent(Bool.self, forKey: .sessionOnlyCookies)
         clearWebsiteDataOnQuit = try c.decodeIfPresent(Bool.self, forKey: .clearWebsiteDataOnQuit)
+        requireHTTPS = try c.decodeIfPresent(Bool.self, forKey: .requireHTTPS)
+        secureDNS = try c.decodeIfPresent(SecureDNS.self, forKey: .secureDNS)
         externalProtocols = try c.decodeIfPresent([String: String].self, forKey: .externalProtocols)
         appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "system"
         languages = try c.decodeIfPresent([String].self, forKey: .languages) ?? []

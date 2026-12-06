@@ -23,6 +23,7 @@ enum TabActions {
         appendPinnedAddressItems(to: menu, tab: tab, store: store)
         appendFavoriteFolderItems(to: menu, tab: tab, store: store, window: window)
         menu.addItem(ActionMenuItem(tr(tab.muted ? "取消静音" : "静音标签")) { tab.toggleMute() })
+        appendTabCollectionMenu([tab.id], to: menu, store: store, window: window)
         let bookmark = ActionMenuItem(tr(store.isBookmarked(tab.id) ? "编辑书签…" : "添加书签…")) { store.toggleBookmark(tab.id) }
         bookmark.isEnabled = tab.url != "about:blank"; menu.addItem(bookmark)
         menu.addItem(.separator())
@@ -88,8 +89,35 @@ enum TabActions {
         }
         move.submenu = windows
         menu.addItem(move)
+        appendTabCollectionMenu(selection, to: menu, store: store, window: window)
+        let selectedTabs = window.ids.filter(selection.contains).compactMap { store.tabs[$0] }
+        let mute = !selectedTabs.allSatisfy(\.muted)
+        menu.addItem(ActionMenuItem(tr(mute ? "静音所选标签" : "取消静音所选标签")) {
+            for tab in selectedTabs where tab.muted != mute && store.owner(of: tab.id) === window { tab.toggleMute() }
+        })
         menu.addItem(ActionMenuItem(tr(store.isPrivate ? "关闭所选标签" : "归档所选标签")) { store.clearTabs(in: window, matching: selection) })
         return menu
+    }
+
+    private static func appendTabCollectionMenu(_ selection: Set<UUID>, to menu: NSMenu, store: BrowserStore, window: BrowserWindowState) {
+        guard !window.isQuickLink else { return }
+        let tabs = store.collectionMembers(for: selection, in: window)
+        guard !tabs.isEmpty else { return }
+        let item = NSMenuItem(title: tr("加入标签组"), action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.addItem(ActionMenuItem(tr("新建标签组…")) {
+            window.tabCollectionEditor = TabCollection(appearance: .init(title: ""), members: tabs)
+        })
+        let groups = store.tabCollections(in: window)
+        for group in groups {
+            submenu.addItem(ActionMenuItem(group.appearance.title) { store.addToTabCollection(group.id, tabs: selection, in: window) })
+        }
+        if groups.contains(where: { $0.members.contains(where: selection.contains) }) {
+            submenu.addItem(.separator())
+            submenu.addItem(ActionMenuItem(tr("移出标签组")) { store.ungroupTabs(selection, in: window) })
+        }
+        item.submenu = submenu
+        menu.addItem(item)
     }
 
     static func appendPinnedAddressItems(to menu: NSMenu, tab: BrowserTab, store: BrowserStore) {
@@ -111,7 +139,7 @@ enum TabActions {
         if current != nil {
             destination.addItem(ActionMenuItem(tr("移出固定目录")) { store.dropFavorite(tab.id, in: window.id, before: nil) })
         }
-        let folders = store.favoriteFolders.filter { $0.githubRepository == nil }
+        let folders = store.favoriteFolders.filter { !$0.isLive }
         if !folders.isEmpty {
             destination.addItem(.separator())
             for folder in folders {

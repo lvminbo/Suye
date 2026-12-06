@@ -1,10 +1,12 @@
+import Security
 import SwiftUI
 
 private final class GitHubRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         let url = request.url
-        completionHandler(url?.scheme == "https" && url?.host == "api.github.com" && url?.port == nil ? request : nil)
+        completionHandler(task.originalRequest?.value(forHTTPHeaderField: "Authorization") == nil &&
+            url?.scheme == "https" && url?.host == "api.github.com" && url?.port == nil ? request : nil)
     }
 }
 private let liveFolderSession: URLSession = {
@@ -15,6 +17,49 @@ private let liveFolderSession: URLSession = {
     configuration.timeoutIntervalForResource = 20
     return URLSession(configuration: configuration, delegate: GitHubRedirectPolicy(), delegateQueue: nil)
 }()
+
+enum GitHubLiveAccess {
+    private static var query: [String: Any] {
+        let identity = Bundle.main.bundleIdentifier == "app.pace.browser" && LocalFiles.namedProfileID == nil
+            ? "app.pace.browser" : LocalFiles.directory.path
+        return [kSecClass as String: kSecClassGenericPassword,
+                kSecAttrAccount as String: "GitHub",
+                kSecAttrService as String: "Suye GitHub Live Folders " + identity]
+    }
+
+    static var configured: Bool {
+        SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
+    }
+
+    static var token: String? {
+        var result: CFTypeRef?
+        var selection = query
+        selection[kSecReturnData as String] = true
+        guard SecItemCopyMatching(selection as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func accepts(_ token: String) -> Bool {
+        (20...512).contains(token.utf8.count) && token.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 95
+        }
+    }
+
+    static func save(_ token: String) -> Bool {
+        guard accepts(token) else { return false }
+        let value = [kSecValueData as String: Data(token.utf8)]
+        let status = SecItemUpdate(query as CFDictionary, value as CFDictionary)
+        if status == errSecItemNotFound {
+            return SecItemAdd(query.merging(value) { _, new in new } as CFDictionary, nil) == errSecSuccess
+        }
+        return status == errSecSuccess
+    }
+
+    static func disconnect() -> Bool {
+        let status = SecItemDelete(query as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
+    }
+}
 
 extension BrowserStore {
     func hasSuggestedShortcut(_ site: BrowserShortcut) -> Bool {
@@ -300,17 +345,18 @@ extension BrowserStore {
         favoriteFolders = folders
         return true
     }
-    func canEditFavoriteFolder(_ request: FavoriteFolderEditorRequest, title: String, in window: BrowserWindowState, repository: GitHubRepository? = nil) -> Bool {
+    func canEditFavoriteFolder(_ request: FavoriteFolderEditorRequest, title: String, in window: BrowserWindowState,
+                               repository: GitHubRepository? = nil, search: GitHubPullSearch? = nil) -> Bool {
         guard !isPrivate, !isQuitting, !window.closing, !title.isEmpty, title.count <= 80 else { return false }
-        if request.isLive && repository == nil { return false }
+        if request.isLive && repository == nil && search == nil { return false }
         if let folderID = request.folderID {
             guard favoriteFolders.contains(where: {
-                $0.id == folderID && $0.parentID == request.parentID && ($0.githubRepository != nil) == request.isLive
+                $0.id == folderID && $0.parentID == request.parentID && $0.isLive == request.isLive
             }) else { return false }
         } else if let parentID = request.parentID {
             let depth = favoriteFolderPath(parentID).count
             guard depth > 0, depth < FavoriteFolder.maximumDepth,
-                  favoriteFolders.contains(where: { $0.id == parentID && $0.githubRepository == nil }) else { return false }
+                  favoriteFolders.contains(where: { $0.id == parentID && !$0.isLive }) else { return false }
         }
         if let tabID = request.tabID, !canDropFavorite(tabID, in: window.id, before: nil) { return false }
         return !favoriteFolders.contains {
@@ -318,18 +364,21 @@ extension BrowserStore {
         }
     }
     @discardableResult
-    func editFavoriteFolder(_ request: FavoriteFolderEditorRequest, title: String, in window: BrowserWindowState, repository: GitHubRepository? = nil) -> Bool {
+    func editFavoriteFolder(_ request: FavoriteFolderEditorRequest, title: String, in window: BrowserWindowState,
+                            repository: GitHubRepository? = nil, search: GitHubPullSearch? = nil) -> Bool {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEditFavoriteFolder(request, title: name, in: window, repository: repository) else { return false }
-        let source = request.isLive ? repository?.path : nil
+        guard canEditFavoriteFolder(request, title: name, in: window, repository: repository, search: search) else { return false }
+        let source = request.isLive && search == nil ? repository?.path : nil
+        let search = request.isLive ? search : nil
         if let index = favoriteFolders.firstIndex(where: { $0.id == request.folderID }) {
             favoriteFolders[index].title = name
-            if favoriteFolders[index].githubRepository != source {
+            if favoriteFolders[index].githubRepository != source || favoriteFolders[index].githubSearch != search {
                 favoriteFolders[index].githubRepository = source
+                favoriteFolders[index].githubSearch = search
                 liveFolderContent[favoriteFolders[index].id] = nil
             }
         } else {
-            let folder = FavoriteFolder(title: name, parentID: request.parentID, githubRepository: source)
+            let folder = FavoriteFolder(title: name, parentID: request.parentID, githubRepository: source, githubSearch: search)
             favoriteFolders.append(folder)
             if let tabID = request.tabID, !dropFavorite(tabID, in: window.id, before: nil, folder: folder.id) {
                 favoriteFolders.removeAll { $0.id == folder.id }
@@ -375,7 +424,7 @@ extension BrowserStore {
         }
         if let parent {
             let path = favoriteFolderAncestors(parent)
-            guard path.last?.id == parent, path.last?.githubRepository == nil,
+            guard path.last?.id == parent, path.last?.isLive == false,
                   !path.contains(where: { $0.id == id }),
                   path.count + (favoriteFolderSubtree(id).values.max() ?? 1) <= FavoriteFolder.maximumDepth else { return nil }
         }
@@ -423,8 +472,7 @@ extension BrowserStore {
         scheduleSave()
     }
     @MainActor func refreshLiveFolder(_ id: UUID, manually: Bool = false) async {
-        guard !isPrivate, !isQuitting, let folder = favoriteFolders.first(where: { $0.id == id }),
-              let repo = folder.githubRepository.flatMap(GitHubRepository.init) else { return }
+        guard !isPrivate, !isQuitting, let folder = favoriteFolders.first(where: { $0.id == id && $0.isLive }) else { return }
         var content = liveFolderContent[id] ?? LiveFolderContent()
         let now = Date()
         guard !content.loading, now.timeIntervalSince(content.lastAttempt ?? .distantPast) >= (manually ? 10 : 300) else { return }
@@ -437,9 +485,12 @@ extension BrowserStore {
         content.lastAttempt = now
         liveFolderContent[id] = content
         do {
-            let (data, response) = try await liveFolderSession.data(for: repo.request)
-            content.accept(data, response: response)
-            if let retry = content.retryAfter, retry > Date() { liveFolderRetryAfter = retry }
+            if let search = folder.githubSearch {
+                try await loadGitHubSearch(search, content: &content)
+            } else if let repo = folder.githubRepository.flatMap(GitHubRepository.init) {
+                let (data, response) = try await liveFolderSession.data(for: repo.request)
+                content.accept(data, response: response)
+            }
         } catch {
             if Task.isCancelled {
                 content.lastAttempt = nil
@@ -448,9 +499,34 @@ extension BrowserStore {
             }
         }
         guard !isQuitting, liveFolderContent[id]?.lastAttempt == now,
-              favoriteFolders.contains(where: { $0.id == id && $0.githubRepository == repo.path }) else { return }
+              favoriteFolders.contains(where: { $0.id == id && $0.githubRepository == folder.githubRepository && $0.githubSearch == folder.githubSearch }) else { return }
+        if let retry = content.retryAfter, retry > Date() { liveFolderRetryAfter = retry }
         content.loading = false
         liveFolderContent[id] = content
+    }
+
+    private func loadGitHubSearch(_ search: GitHubPullSearch, content: inout LiveFolderContent) async throws {
+        struct Account: Decodable { let login: String }
+        guard let token = GitHubLiveAccess.token else {
+            content.pulls = []
+            content.status = "请在动态文件夹中授权 GitHub"
+            return
+        }
+        let (account, response) = try await liveFolderSession.data(for: GitHubPullSearch.apiRequest(path: "/user", token: token))
+        guard (response as? HTTPURLResponse)?.statusCode == 200, account.count < 100_000,
+              let user = try? JSONDecoder().decode(Account.self, from: account),
+              let request = search.request(login: user.login, token: token) else {
+            content.accept(account, response: response, search: true)
+            return
+        }
+        let (data, result) = try await liveFolderSession.data(for: request)
+        content.accept(data, response: result, search: true)
+    }
+
+    func resetGitHubSearchResults() {
+        for folder in favoriteFolders where folder.githubSearch != nil { liveFolderContent[folder.id] = nil }
+        liveFolderRetryAfter = nil
+        gitHubAccessRevision &+= 1
     }
     // Definitions survive closing windows and starting with an empty session.
     // Their tab objects are cheap and do not create a browser until selected.
@@ -467,7 +543,7 @@ extension BrowserStore {
     func canDropFavorite(_ id: UUID, in windowID: UUID, before: UUID?, folder: UUID? = nil) -> Bool {
         guard let tab = tabs[id], tab.url != "about:blank", let source = owner(of: id), !source.closing,
               windows.contains(where: { $0.id == windowID && !$0.closing }), before != id else { return false }
-        if let folder, isPrivate || !favoriteFolders.contains(where: { $0.id == folder && $0.githubRepository == nil }) { return false }
+        if let folder, isPrivate || !favoriteFolders.contains(where: { $0.id == folder && !$0.isLive }) { return false }
         if let before { return favoriteTabIDs.contains(before) && favoriteFolderID(for: before) == folder }
         return true
     }

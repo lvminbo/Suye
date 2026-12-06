@@ -1,5 +1,6 @@
 import Combine
 import SwiftUI
+import Translation
 
 enum SuyeStyle {
     static let sidebar = Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(calibratedRed: 0.15, green: 0.17, blue: 0.16, alpha: 1) : NSColor(calibratedRed: 0.91, green: 0.92, blue: 0.90, alpha: 1) })
@@ -33,15 +34,20 @@ struct BrowserView: View {
     @State private var addressHovered = false
     @State private var extensionsOpen = false
     @State private var importing = false
+    @State private var spaceEditor: BrowserSpace?
     @State private var pageTint: (id: UUID, hex: String?)?
     var sidebarWidth: Double { liveSidebarWidth ?? preferences.values.resolvedSidebarWidth }
     var sidebarVisible: Bool { !window.isQuickLink && preferences.values.sidebarVisible && !window.sidebarHidden }
-    var showsIconSidebar: Bool { !window.isQuickLink && !sidebarVisible && preferences.values.browsing.enabled(.iconSidebar) }
+    private var horizontalTabs: Bool { !window.isQuickLink && preferences.values.browsing.enabled(.horizontalTabs) }
+    private var showsHorizontalTabs: Bool { horizontalTabs && !window.sidebarHidden }
+    var showsIconSidebar: Bool { !window.isQuickLink && !sidebarVisible && !horizontalTabs && preferences.values.browsing.enabled(.iconSidebar) }
     static let iconSidebarWidth: CGFloat = 42
     private var hasTopWindowDrag: Bool {
         preferences.values.enablesFullWidthWindowDrag && !window.isQuickLink && !window.isFullScreen
     }
-    private var sidebarAppearance: SidebarAppearance { preferences.values.resolvedSidebarAppearance }
+    private var sidebarAppearance: SidebarAppearance {
+        store.space(for: window.spaceID)?.appearance ?? preferences.values.resolvedSidebarAppearance
+    }
     private var activeTab: BrowserTab? { window.active.flatMap { store.tabs[$0] } }
     private var pageTintUpdates: AnyPublisher<(id: UUID, hex: String?), Never> {
         guard sidebarAppearance.followPage, let activeTab else { return Empty().eraseToAnyPublisher() }
@@ -66,7 +72,10 @@ struct BrowserView: View {
                 } else if showsIconSidebar {
                     iconSidebar(palette)
                 }
-                browsingPane(palette)
+                VStack(spacing: 0) {
+                    if showsHorizontalTabs { horizontalTabStrip(palette) }
+                    browsingPane(palette)
+                }
                 // Let the window theme continue under the empty pane, with a
                 // slight lift to keep the boundary with the sidebar visible.
                 .background(window.currentLayout == nil ? Color.white.opacity(0.08) : Color(nsColor: .textBackgroundColor))
@@ -154,6 +163,7 @@ struct BrowserView: View {
         .background { GeometryReader { size in Color.clear.onAppear { sidebarHeight = size.size.height }.onChange(of: size.size.height) { _, height in sidebarHeight = height } } }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: window.floatingSidebar)
         .onChange(of: window.active) { _, _ in
+            window.selectionTranslation = nil
             if window.siteElementPick != nil { store.cancelSiteElementPick(in: window) }
             if !window.isQuickLink && !sidebarVisible && preferences.values.browsing.enabled(.compactFlash) {
                 window.floatingSidebar = true; window.sidebarRevealTask?.cancel()
@@ -194,7 +204,7 @@ struct BrowserView: View {
                 CopyConfirmationToast().padding(.top, 16).padding(.trailing, 18)
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             } else if store.isPrivate {
-                Label(tr("无痕窗口"), systemImage: "eye.slash")
+                Label(tr(store.privateWindowTitle), systemImage: store.isGuest ? "person.crop.circle" : "eye.slash")
                     .labelStyle(.titleAndIcon).font(.caption.weight(.medium))
                     .padding(.horizontal, 9).padding(.vertical, 5)
                     .background(.regularMaterial, in: Capsule()).padding(.top, 12).padding(.trailing, 14)
@@ -230,7 +240,7 @@ struct BrowserView: View {
             if pageTint?.id != value.id || pageTint?.hex != value.hex { pageTint = value }
         }
         .background { SidebarBackdrop(appearance: appearance, palette: palette) }
-        .background { WindowControlsVisibility(visible: window.isQuickLink || sidebarVisible || window.floatingSidebar) }
+        .background { WindowControlsVisibility(visible: window.isQuickLink || sidebarVisible || window.floatingSidebar || showsHorizontalTabs) }
         .ignoresSafeArea()
         .environment(\.locale, Locale(identifier: preferences.values.language))
         .sheet(isPresented: Binding(get: { window.library != nil }, set: { if !$0 { window.library = nil } })) {
@@ -238,8 +248,33 @@ struct BrowserView: View {
             else { BrowserLibraryPanel(store: store, window: window) }
         }
         .sheet(item: $renameTarget) { tab in RenameTabPanel(tab: tab) { store.renameTab(tab.id, to: $0) } }
+        .sheet(item: $window.tabCollectionEditor) { group in
+            TabCollectionEditor(collection: group) { store.editTabCollection($0, in: window) }
+        }
         .sheet(item: $window.favoriteFolderEditor) { request in FavoriteFolderEditor(request: request, store: store, window: window) }
         .sheet(isPresented: $importing) { BrowserImportPanel(store: store) }
+        .sheet(isPresented: $window.showsMediaControls) {
+            BrowserMediaPanel(store: store)
+        }
+        .sheet(isPresented: $window.showsTabSearch) { TabSearchPanel(store: store, window: window) }
+        .background {
+            if #available(macOS 15.0, *) {
+                Color.clear.translationPresentation(
+                    isPresented: Binding(get: { window.selectionTranslation != nil }, set: { if !$0 { window.selectionTranslation = nil } }),
+                    text: window.selectionTranslation ?? ""
+                ).allowsHitTesting(false)
+            }
+        }
+        .sheet(item: $window.addressFillTarget) { target in BrowserAddressPanel(target: target, window: window) }
+        .sheet(item: $window.webAppsRequest) { request in InstalledWebAppsPanel(store: store, candidate: request.candidate) }
+        .sheet(isPresented: Binding(get: { window.shareQRCode != nil }, set: { if !$0 { window.shareQRCode = nil } })) {
+            if let address = window.shareQRCode { PageQRCode(address: address) }
+        }
+        .sheet(item: $spaceEditor) { space in
+            SpaceEditor(space: space, isNew: store.space(for: space.id) == nil) { title, appearance in
+                store.saveSpace(id: store.space(for: space.id)?.id, title: title, appearance: appearance)
+            }
+        }
         .sheet(item: $window.siteAppearanceTab, onDismiss: { store.beginSiteElementPick(in: window) }) { tab in
             if let origin = WebsiteOrigin.parse(tab.url) {
                 SiteAppearancePanel(store: store, window: window, tab: tab, origin: origin).environmentObject(preferences)
@@ -286,8 +321,46 @@ struct BrowserView: View {
                     .contentShape(Rectangle())
             }.buttonStyle(ChromeIconButtonStyle()).help(tab?.url ?? tr("访问地址栏"))
                 .accessibilityLabel(tr("地址栏")).accessibilityValue(tab?.url ?? "")
-            iconButton("arrow.up.right.square", "在完整窗口中打开", size: 15, width: 30, height: 30) { store.promoteQuickLink(window) }
+            if window.webApp != nil {
+                iconButton("arrow.up.right.square", "在浏览窗口中打开", size: 15, width: 30, height: 30) {
+                    if let tab { store.openInRegularBrowserWindow(tab.url) }
+                }
+            } else if !store.isPrivate {
+                Menu {
+                    Button(tr("默认空间")) { store.moveQuickLink(from: window, toSpace: nil) }
+                    ForEach(store.spaces) { space in
+                        Button(space.title) { store.moveQuickLink(from: window, toSpace: space.id) }
+                    }
+                } label: {
+                    Image(systemName: "arrow.right.to.line").frame(width: 30, height: 30)
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help(tr("移到空间")).accessibilityLabel(tr("移到空间"))
+                    .disabled(tab == nil || window.preview != nil)
+            }
+            if window.webApp == nil {
+                iconButton("arrow.up.right.square", "在完整窗口中打开", size: 15, width: 30, height: 30) { store.promoteQuickLink(window) }
+            }
         }.padding(.horizontal, 8).frame(height: 42)
+    }
+    private var spaceMenu: some View {
+        let current = store.space(for: window.spaceID)
+        return Menu {
+            Button(tr("默认空间")) { if current != nil { store.openSpace(nil) } }
+            ForEach(store.spaces) { space in
+                Button(space.title) { if space.id != window.spaceID { store.openSpace(space.id) } }
+            }
+            Divider()
+            Button(tr("新建空间…")) {
+                var appearance = sidebarAppearance
+                appearance.followPage = false
+                spaceEditor = BrowserSpace(title: "", appearance: appearance)
+            }
+            if let current { Button(tr("编辑此空间…")) { spaceEditor = current } }
+        } label: {
+            Label(current?.title ?? tr("默认空间"), systemImage: "square.stack")
+                .lineLimit(1).font(.system(size: 12, weight: .medium))
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden)
+            .help(tr("切换空间")).accessibilityLabel(tr("切换空间"))
     }
     private var sidebarGroups: [PageLayout] {
         guard let preview = store.dragPreview, case .tab(let windowID, let before) = preview.action,
@@ -296,6 +369,70 @@ struct BrowserView: View {
         let index = before.flatMap { next in groups.firstIndex { $0.ids.contains(next) } } ?? groups.count
         groups.insert(.page(id), at: index)
         return groups
+    }
+    private var sidebarTabRows: [SidebarTabRow] {
+        var memberships: [UUID: TabCollection] = [:]
+        for group in store.tabCollections(in: window) {
+            for id in group.members { memberships[id] = group }
+        }
+        var seen = Set<UUID>()
+        return sidebarGroups.flatMap { layout in
+            guard let group = layout.ids.first.flatMap({ memberships[$0] }),
+                  layout.ids.allSatisfy({ memberships[$0]?.id == group.id }) else {
+                return [SidebarTabRow.page(layout)]
+            }
+            var rows: [SidebarTabRow] = []
+            if seen.insert(group.id).inserted { rows.append(.collection(group)) }
+            if !group.collapsed { rows.append(.page(layout)) }
+            return rows
+        }
+    }
+
+    private func horizontalTabStrip(_ palette: SidebarPalette) -> some View {
+        HStack(spacing: 4) {
+            if !sidebarVisible && !window.isFullScreen { WindowControlsAnchor().frame(width: 66, height: 32) }
+            ScrollView(.horizontal) {
+                HStack(spacing: 4) {
+                    ForEach(sidebarTabRows) { sidebarTabRow($0, horizontal: true) }
+                }.padding(.horizontal, 2)
+            }.scrollIndicators(.never).frame(maxWidth: .infinity)
+                .background { TabDropAnchor(kind: .horizontalStrip, windowID: window.id) }
+            iconButton("plus", "新标签页", size: 14) { store.openAddress(in: window, newTab: true) }
+            iconButton("magnifyingglass", "搜索标签页…", size: 14) { window.showsTabSearch = true }
+        }.padding(.horizontal, 6).frame(height: 43)
+            .background { SidebarBackdrop(appearance: sidebarAppearance, palette: palette) }
+            .environment(\.sidebarPalette, palette)
+            .environment(\.colorScheme, palette.text.scheme)
+            .foregroundStyle(palette.text.primary.color)
+    }
+
+    @ViewBuilder private func sidebarTabRow(_ row: SidebarTabRow, horizontal: Bool = false) -> some View {
+        switch row {
+        case .collection(let group):
+            TabCollectionHeader(collection: group, store: store, window: window)
+                .frame(width: horizontal ? 130 : nil)
+        case .page(let group):
+            let visible = group.ids.filter { id in
+                if !store.isResidentTab(id) { return true }
+                if let preview = store.dragPreview, case .tab(let windowID, _) = preview.action {
+                    return windowID == window.id && preview.item == .tab(id)
+                }
+                return false
+            }
+            if !visible.isEmpty {
+                HStack(spacing: 2) {
+                    ForEach(visible, id: \.self) { id in
+                        if let tab = store.tabs[id] {
+                            TabRow(tab: tab, store: store, window: window, compact: visible.count > 1, rename: { renameTarget = tab })
+                                .frame(width: horizontal ? (visible.count > 1 ? 102 : 154) : nil)
+                        }
+                    }
+                }
+                .padding(visible.count > 1 ? 2 : 0)
+                .background(visible.count > 1 ? SuyeStyle.selected.opacity(0.65) : .clear, in: RoundedRectangle(cornerRadius: 9))
+                .background { if let first = group.ids.first { TabDropAnchor(kind: horizontal ? .horizontalGroup(first) : .group(first), windowID: window.id) } }
+            }
+        }
     }
     @ViewBuilder private func browsingPane(_ palette: SidebarPalette) -> some View {
         if let layout = window.presentedLayout {
@@ -397,35 +534,21 @@ struct BrowserView: View {
             GeometryReader { geometry in
                 ScrollView {
                     VStack(spacing: 0) {
-                        VStack(spacing: preferences.values.resolvedTabSpacing) {
-                            ForEach(Array(sidebarGroups.enumerated()), id: \.element.ids.first) { _, group in
-                                let visible = group.ids.filter { id in
-                                    if !store.isResidentTab(id) { return true }
-                                    if let preview = store.dragPreview, case .tab(let windowID, _) = preview.action { return windowID == window.id && preview.item == .tab(id) }
-                                    return false
-                                }
-                                if !visible.isEmpty {
-                                    HStack(spacing: 2) {
-                                        ForEach(visible, id: \.self) { id in
-                                            if let tab = store.tabs[id] { TabRow(tab: tab, store: store, window: window, compact: visible.count > 1, rename: { renameTarget = tab }) }
-                                        }
-                                    }
-                                    .padding(visible.count > 1 ? 2 : 0)
-                                    .background(visible.count > 1 ? SuyeStyle.selected.opacity(0.65) : .clear, in: RoundedRectangle(cornerRadius: 9))
-                                    .background { if let first = group.ids.first { TabDropAnchor(kind: .group(first), windowID: window.id) } }
-                                }
-                            }
-                        }.animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.87), value: sidebarGroups)
+                        if !horizontalTabs {
+                            VStack(spacing: preferences.values.resolvedTabSpacing) {
+                                ForEach(sidebarTabRows) { sidebarTabRow($0) }
+                            }.animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.87), value: sidebarGroups)
+                        }
                     }.frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .top)
                         .background { emptySidebarArea }
-                }.background { TabDropAnchor(kind: .sidebar, windowID: window.id) }
+                }.background { if !horizontalTabs { TabDropAnchor(kind: .sidebar, windowID: window.id) } }
             }
             HStack {
                 DownloadButton(store: store, window: window)
-
+                if !store.isPrivate { spaceMenu }
                 Spacer()
                 Menu {
-                    Button(tr("新建窗口")) { store.newWindow() }
+                    Button(tr("新建窗口")) { store.newWindow(spaceID: window.spaceID) }
                     if !store.isPrivate {
                         Button(tr("导入浏览器资料…")) { importing = true }
                         Button(tr("新建固定目录…")) { window.favoriteFolderEditor = FavoriteFolderEditorRequest() }
@@ -433,6 +556,16 @@ struct BrowserView: View {
                     }
                     Button(tr("添加书签…")) { store.addBookmarkForCurrentPage(in: window) }
                     Button(tr("管理书签…")) { store.showBookmarkManager?() }
+                    if !store.isPrivate && !store.savedTabCollections.isEmpty {
+                        Menu(tr("已保存的标签组")) {
+                            ForEach(store.savedTabCollections) { group in
+                                Menu(group.appearance.title) {
+                                    Button(tr("打开标签组")) { store.openTabCollection(group, in: window) }
+                                    Button(tr("移除已保存的标签组"), role: .destructive) { store.forgetTabCollection(group.id) }
+                                }
+                            }
+                        }
+                    }
                     Divider()
                     clearTabsMenu
                     Button(tr("去重标签页")) { store.deduplicateTabs(in: window) }.disabled(!store.commandAvailable(.deduplicateTabs, in: window))
@@ -609,6 +742,37 @@ struct BrowserView: View {
         }
     }
 
+}
+
+private struct SpaceEditor: View {
+    let isNew: Bool
+    let save: (String, SidebarAppearance) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var title: String
+    @State private var appearance: SidebarAppearance
+    @FocusState private var titleFocused: Bool
+
+    init(space: BrowserSpace, isNew: Bool, save: @escaping (String, SidebarAppearance) -> Void) {
+        self.isNew = isNew
+        self.save = save
+        _title = State(initialValue: space.title)
+        _appearance = State(initialValue: space.appearance)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(tr(isNew ? "新建空间…" : "编辑此空间…")).font(.headline)
+            TextField(tr("空间名称"), text: $title).focused($titleFocused)
+            ThemeEditor(appearance: $appearance, theme: .constant("system"), showsAppearanceMode: false)
+                .frame(width: 290)
+            HStack {
+                Spacer()
+                Button(tr("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("保存")) { save(title, appearance); dismiss() }
+                    .keyboardShortcut(.defaultAction).disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }.padding(18).frame(width: 326).onAppear { titleFocused = true }
+    }
 }
 
 private struct CompactSidebarTab: View {

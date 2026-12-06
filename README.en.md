@@ -28,6 +28,19 @@ Arc Favorites are imported only as sidebar tiles in Suye. Pinned tabs keep their
 - **Site permissions** · Allow camera, microphone, and local connections once, or remember your choice for the site.
 - **Download history** · Files save directly to the downloads folder by default. The list shows when each download started and marks unopened files with a blue dot. Use the icons to open a file or reveal it in Finder.
 
+## New in 1.0.5
+
+- Create and switch spaces at the bottom of the sidebar. Each space has its own name and sidebar gradient. Move the current page from a temporary browsing window into a space and keep its page state.
+- GitHub live folders can show PRs you authored, PRs awaiting your review, or PRs awaiting a team’s review, with an optional repository filter. These searches need a GitHub token with read access. Suye stores the token in the local Keychain.
+- Open Media Controls and Browser Task Manager from the View menu. Reader mode can read pages aloud, and tab settings offer optional automatic Picture in Picture.
+- Adjust colors, font, and text size, pick page elements to hide, or edit site CSS from the website menu in the address bar. Right-click selected text to copy a link to it. Settings → Privacy & Security → Manage Passwords can export a password CSV after you authenticate.
+- Group, collapse, and save regular tabs. Enable the horizontal tab strip in tab settings, and press ⇧⌘A to search open and recently closed tabs in the current profile. Set startup pages and a home page in General settings.
+- Separate profiles keep their own website sessions, history, and browser settings. Guest browsing uses a session isolated from the default and named profiles and from private browsing.
+- Privacy & Security shows remembered website grants and enabled extensions. It also checks for weak or reused local passwords and manages contact addresses for explicit fill on HTTPS forms. Checking for exposed passwords with Have I Been Pwned requires separate confirmation. Website Settings offers HTTPS-First and Secure DNS options. Tab settings can put eligible background pages to sleep sooner in macOS Low Power Mode.
+- File → Open PDF Tools can highlight, annotate, draw a signature, and save a copy. The sidebar can extract or recognize text from the current page. The View menu can generate a page QR code or install a website as a standalone window in Suye. On macOS 15 or later, right-click selected text to translate it.
+- Screenshot capture can recognize text in the selected area locally and lets you edit the text before searching. Reader mode can summarize pages on macOS 26 when the on-device Apple Intelligence model is available.
+- iCloud tab sync is unavailable in 1.0.5. Signed builds can enable it with `--enable-icloud-tab-sync` once the container has a deployed `SuyeOpenTabs` record type with a `snapshot` asset field.
+
 If a website breaks, include steps to reproduce and a URL you can share publicly. Open Suye → About Suye to see your version and export diagnostic logs.
 
 [Mozilla Public License 2.0](LICENSE)

@@ -37,6 +37,9 @@ typedef NS_ENUM(NSInteger, PBSitePermissionDecision) {
 - (void)page:(PBWebView *)page download:(NSString *)path complete:(BOOL)complete;
 - (void)page:(PBWebView *)page findResult:(int)identifier count:(int)count ordinal:(int)ordinal final:(BOOL)finalUpdate;
 @optional
+- (void)page:(PBWebView *)page copyLinkToSelection:(NSString *)selection address:(NSString *)address;
+- (void)page:(PBWebView *)page translateSelection:(NSString *)selection address:(NSString *)address;
+- (BOOL)page:(PBWebView *)page routeWebAppNavigation:(NSString *)address canOpenInTab:(BOOL)canOpenInTab;
 - (void)pageDocumentStarted:(PBWebView *)page;
 - (nullable NSString *)translationMenuTitleForPage:(PBWebView *)page NS_SWIFT_NAME(translationMenuTitle(for:));
 - (void)toggleTranslationForPage:(PBWebView *)page NS_SWIFT_NAME(toggleTranslation(for:));
@@ -52,6 +55,7 @@ typedef NS_ENUM(NSInteger, PBSitePermissionDecision) {
                extensions:(NSArray<NSString *> *)extensions
           keychainAccount:(nullable NSString *)keychainAccount;
 + (BOOL)openExtensionBrowserWithURL:(NSString *)url title:(NSString *)title;
++ (BOOL)openCompatibilityWindowWithURL:(NSString *)url;
 + (BOOL)handleExtensionCommand:(NSString *)command;
 + (BOOL)pastePlainTextInFocusedBrowser;
 + (void)setDiagnosticHandler:(void (^)(NSString *level, NSString *event, NSInteger nativeCode))handler;
@@ -72,6 +76,9 @@ typedef NS_ENUM(NSInteger, PBSitePermissionDecision) {
 + (NSString *)version;
 + (void)clearCookies:(void (^)(void))completion;
 + (void)clearCache:(void (^)(void))completion;
++ (void)setBrowserTaskSampling:(BOOL)enabled;
++ (NSArray<NSDictionary<NSString *, NSNumber *> *> *)browserTasks;
++ (BOOL)endBrowserTask:(int64_t)identifier;
 @end
 @interface PBPrivateSession : NSObject
 @property(nonatomic, copy, readonly) NSString *identifier;
@@ -86,6 +93,7 @@ typedef NS_ENUM(NSInteger, PBSitePermissionDecision) {
 @property(nonatomic, copy) NSString *previewModifier;
 @property(nonatomic, copy) NSString *interfaceLanguage;
 @property(nonatomic, readonly, getter=isPrivateBrowsing) BOOL privateBrowsing;
+@property(nonatomic, readonly) int64_t browserTaskIdentifier;
 - (instancetype)initWithURL:(NSString *)url;
 - (instancetype)initWithURL:(NSString *)url privateSession:(nullable PBPrivateSession *)session;
 - (void)loadURL:(NSString *)url;
@@ -105,6 +113,9 @@ typedef NS_ENUM(NSInteger, PBSitePermissionDecision) {
 - (void)cancelSiteElementPick;
 - (void)fillLoginForOrigin:(NSString *)origin username:(NSString *)username password:(NSString *)password
                 completion:(void (^)(BOOL filled))completion NS_SWIFT_NAME(fillLogin(origin:username:password:completion:));
+- (void)fillAddressForOrigin:(NSString *)origin values:(NSDictionary<NSString *, NSString *> *)values
+                  completion:(void (^)(BOOL filled))completion NS_SWIFT_NAME(fillAddress(origin:values:completion:));
+- (void)readWebAppManifest:(void (^)(NSDictionary * _Nullable manifest))completion;
 - (void)focusPage;
 - (void)refreshPageColor;
 - (void)setContentColorTracking:(BOOL)enabled;
@@ -121,6 +132,8 @@ typedef NS_ENUM(NSInteger, PBSitePermissionDecision) {
 - (void)readLoginDraftForOrigin:(NSString *)origin completion:(void (^)(NSDictionary * _Nullable draft))completion
     NS_SWIFT_NAME(readLoginDraft(origin:completion:));
 - (void)toggleVideoPictureInPicture:(void (^)(BOOL changed))completion NS_SWIFT_NAME(toggleVideoPictureInPicture(completion:));
+- (void)enterPictureInPictureForPlayingVideo;
+- (void)readPageMedia:(void (^)(BOOL available, BOOL playing))completion NS_SWIFT_NAME(readPageMedia(completion:));
 - (void)togglePageMediaPlayback:(void (^)(BOOL changed))completion NS_SWIFT_NAME(togglePageMediaPlayback(completion:));
 - (void)estimateWebsiteStorage:(void (^)(NSDictionary * _Nullable usage))completion;
 - (void)pageTranslationOperation:(NSString *)operation token:(NSString *)token translations:(NSArray<NSString *> *)translations

@@ -13,6 +13,7 @@ CHROMIUM_VERSION = r'\d+\.\d+\.\d+\.\d+'
 CEF_VERSION = re.compile(rf'(\d+\.\d+\.\d+)\+g[0-9a-f]+\+chromium-({CHROMIUM_VERSION})')
 FRAMEWORK = Path('Chromium Embedded Framework.framework/Chromium Embedded Framework')
 MEDIA = 'h264-aac'
+ARCHIVE_SUFFIXES = ('.tar.bz2', '.tar.xz')
 
 
 def parse_version(version, chromium=None):
@@ -28,10 +29,17 @@ def is_media_build(lock):
     return lock.get('media') == MEDIA
 
 
+def archive_distribution(name):
+    for suffix in ARCHIVE_SUFFIXES:
+        if name.endswith(suffix):
+            return name.removesuffix(suffix)
+    raise ValueError('Expected a CEF tar.bz2 or tar.xz archive.')
+
+
 def validate_lock(lock, *, allow_local=False):
     version = lock['version']
     parse_version(version, lock['chromium'])
-    if lock['platform'] != PLATFORM or lock['archive'] != f'cef_binary_{version}_{PLATFORM}_minimal.tar.bz2':
+    if lock['platform'] != PLATFORM or archive_distribution(lock['archive']) != f'cef_binary_{version}_{PLATFORM}_minimal':
         raise ValueError('Expected the matching CEF minimal distribution for macosarm64.')
     if not is_media_build(lock):
         if lock.get('media') is not None or lock['source'] != SOURCE or not re.fullmatch(r'[0-9a-f]{40}', lock['sha1']):

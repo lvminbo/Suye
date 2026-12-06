@@ -22,13 +22,13 @@ import urllib.parse
 import urllib.request
 from signing import SigningError, requested_identity, resolve_identity, save_identity, signing_fingerprint
 from sparkle import embed_sparkle, prepare_sparkle, sign_sparkle, update_configuration
-from cef_dependency import FRAMEWORK, archive_checksum, is_media_build, validate_lock, verify_framework
+from cef_dependency import FRAMEWORK, archive_checksum, archive_distribution, is_media_build, validate_lock, verify_framework
 
 APP_NAME = 'SUYE'
 APP_DISPLAY_NAME = 'Suye'
 APP_BUNDLE_NAME = f'{APP_DISPLAY_NAME}.app'
 HELPER_NAME = f'{APP_NAME} Helper'
-RELEASE_VERSION = '1.0.4'
+RELEASE_VERSION = '1.0.5'
 VERSION_PATTERN = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -64,6 +64,8 @@ parser.add_argument('--icloud-profile', type=Path,
                     help='Developer ID distribution provisioning profile for iCloud bookmark sync')
 parser.add_argument('--icloud-container',
                     help='iCloud container in the profile (default: iCloud.<bundle identifier>)')
+parser.add_argument('--enable-icloud-tab-sync', action='store_true',
+                    help='Enable tab sync after the CloudKit tab schema is deployed')
 options = parser.parse_args()
 if not re.fullmatch(VERSION_PATTERN, options.version):
     parser.error('--version must use major.minor.patch.')
@@ -76,6 +78,8 @@ if not (options.prepare_only or options.check or options.notarize_app or options
     options.icloud_container = options.icloud_container or os.environ.get('SUYE_ICLOUD_CONTAINER')
 if options.icloud_container and not options.icloud_profile:
     parser.error('--icloud-container requires --icloud-profile.')
+if options.enable_icloud_tab_sync and not options.icloud_profile:
+    parser.error('--enable-icloud-tab-sync requires --icloud-profile.')
 if options.icloud_profile and (options.prepare_only or options.check or options.notarize_app or options.dmg_app):
     parser.error('--icloud-profile applies when building a new app bundle.')
 if options.sign_like is not None:
@@ -143,7 +147,7 @@ try:
 except (KeyError, OSError, TypeError, ValueError) as error:
     sys.exit(f'Invalid CEF lock: {error}')
 VENDOR = ROOT / '.vendor'
-DISTRIBUTION = LOCK['archive'].removesuffix('.tar.bz2')
+DISTRIBUTION = archive_distribution(LOCK['archive'])
 CHECKSUM = 'sha256' if is_media_build(LOCK) else 'sha1'
 CEF_CACHE = VENDOR / 'cef-media' / LOCK[CHECKSUM] if is_media_build(LOCK) else VENDOR
 CEF = CEF_CACHE / DISTRIBUTION
@@ -340,7 +344,7 @@ with (CEF_CACHE / f'{DISTRIBUTION}.lock').open('a') as dependency_lock:
         sys.exit('The local CEF archive checksum differs from the candidate lock.')
     if not CEF.exists():
         archive = CEF_CACHE / LOCK['archive']
-        offline_archive = CEF_CACHE / 'cef.tar.bz2'
+        offline_archive = CEF_CACHE / ('cef' + LOCK['archive'][len(DISTRIBUTION):])
         if local_cef_archive:
             archive = local_cef_archive
         elif not archive.exists() and offline_archive.is_file() and archive_checksum(offline_archive, CHECKSUM) == LOCK[CHECKSUM]:
@@ -547,6 +551,7 @@ plist(contents / 'Info.plist', {
     'SuyeChromiumVersion': LOCK['chromium'],
     **updater_plist,
     **({'SuyeBookmarkSyncContainer': icloud_container} if icloud_container else {}),
+    **({'SuyeTabSyncContainer': icloud_container} if options.enable_icloud_tab_sync else {}),
     **({'LSEnvironment': {'SUYE_PROFILE_DIR': str(profile)}} if qa else {}),
     'CFBundleIconFile': 'AppIcon',
     'CFBundleDevelopmentRegion': 'zh-Hans', 'CFBundleLocalizations': ['zh-Hans', 'en'],

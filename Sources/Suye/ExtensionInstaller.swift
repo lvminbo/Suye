@@ -7,6 +7,7 @@ struct ExtensionCandidate: Identifiable {
     var name: String
     var version: String
     var permissions: [String]
+    var siteMatches: [String]
     var sourceID: String?
     var supported: Bool
 }
@@ -64,7 +65,9 @@ enum ExtensionInstaller {
         let sourceID = source.count == 32 && source.allSatisfy({ ("a"..."p").contains(String($0)) }) ? source : nil
         let identity = sourceID ?? SHA256.hash(data: Data(root.standardizedFileURL.path.utf8)).map { String(format: "%02x", $0) }.joined()
         let permissions = Array(Set((json["permissions"] as? [String] ?? []) + (json["host_permissions"] as? [String] ?? []) + (json["optional_permissions"] as? [String] ?? []) + (json["optional_host_permissions"] as? [String] ?? []))).sorted()
-        return ExtensionCandidate(id: identity, root: root, name: String(display.prefix(200)), version: String(version.prefix(80)), permissions: permissions, sourceID: sourceID, supported: json["manifest_version"] as? Int == 3)
+        let siteMatches = Array(Set((json["content_scripts"] as? [[String: Any]] ?? []).flatMap { $0["matches"] as? [String] ?? [] })).sorted()
+        return ExtensionCandidate(id: identity, root: root, name: String(display.prefix(200)), version: String(version.prefix(80)),
+                                  permissions: permissions, siteMatches: siteMatches, sourceID: sourceID, supported: json["manifest_version"] as? Int == 3)
     }
     static func install(_ item: ExtensionCandidate) throws -> ImportedExtension {
         guard item.supported else { throw Failure.unsupported }
@@ -80,9 +83,10 @@ enum ExtensionInstaller {
             try validateFiles(at: destination)
             let copied = try candidate(at: destination)
             guard copied.supported, copied.name == item.name, copied.version == item.version,
-                  copied.permissions == item.permissions else { throw Failure.changed }
+                  copied.permissions == item.permissions, copied.siteMatches == item.siteMatches else { throw Failure.changed }
         } catch { try? manager.removeItem(at: destination); throw error }
-        return ImportedExtension(id: item.id, name: item.name, version: item.version, folder: folder, permissions: item.permissions, enabled: true, sourceID: item.sourceID)
+        return ImportedExtension(id: item.id, name: item.name, version: item.version, folder: folder,
+                                 permissions: item.permissions, enabled: true, sourceID: item.sourceID, siteMatches: item.siteMatches)
     }
 
     private static func validateFiles(at root: URL) throws {

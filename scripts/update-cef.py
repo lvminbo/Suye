@@ -14,8 +14,8 @@ import tarfile
 import tempfile
 import urllib.request
 
-from cef_dependency import (FRAMEWORK, MEDIA, PLATFORM, SOURCE,
-                            archive_checksum, framework_uuid, is_media_build, parse_version, validate_lock)
+from cef_dependency import (ARCHIVE_SUFFIXES, FRAMEWORK, MEDIA, PLATFORM, SOURCE,
+                            archive_checksum, archive_distribution, framework_uuid, is_media_build, parse_version, validate_lock)
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = Path('Resources/CEF.lock.json')
@@ -33,11 +33,12 @@ def stable_candidate(index, current):
                 continue
             version = release['cef_version']
             chromium, key = parse_version(version, release.get('chromium_version'))
-            name = f'cef_binary_{version}_{PLATFORM}_minimal.tar.bz2'
+            name = package['name']
+            archive_prefix = f'cef_binary_{version}_{PLATFORM}_minimal'
             checksum = package['sha1']
-            if package['name'] != name or not re.fullmatch(r'[a-fA-F0-9]{40}', checksum):
+            if name not in tuple(archive_prefix + suffix for suffix in ARCHIVE_SUFFIXES) or not re.fullmatch(r'[a-fA-F0-9]{40}', checksum):
                 raise ValueError(f'Invalid archive metadata for CEF {version}.')
-            if not is_media_build(current) and version == current['version'] and checksum.lower() != current['sha1'].lower():
+            if not is_media_build(current) and name == current['archive'] and checksum.lower() != current['sha1'].lower():
                 raise ValueError(f'The upstream checksum changed for the pinned CEF {version}.')
             candidates.append((key, {
                 'version': version,
@@ -61,7 +62,7 @@ def read_index(path):
 
 
 def media_lock(archive, source):
-    distribution = archive.name.removesuffix('.tar.bz2')
+    distribution = archive_distribution(archive.name)
     version = distribution.removeprefix('cef_binary_').removesuffix(f'_{PLATFORM}_minimal')
     chromium, _ = parse_version(version)
     candidate = {'version': version, 'chromium': chromium, 'platform': PLATFORM,

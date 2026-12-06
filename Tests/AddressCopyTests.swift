@@ -15,6 +15,10 @@ import Foundation
         precondition(preview.urls == ["https://example.org/a", "https://example.org/b"] && preview.skipped == 4)
         let capped = AddressCopyText.linkList((0..<52).map { "https://example.org/\($0)" }.joined(separator: "\n"))
         precondition(capped.urls.count == 50 && capped.skipped == 2)
+        let fragment = AddressCopyText.textFragmentLink("https://example.org/a#section:~:text=old", selection: " 你好\nA-B,C& ")
+        precondition(fragment == "https://example.org/a#section:~:text=%E4%BD%A0%E5%A5%BD%20A%2DB%2CC%26")
+        precondition(AddressCopyText.textFragmentLink("file:///a", selection: "secret") == nil)
+        precondition(AddressCopyText.textFragmentLink(url, selection: " \n") == nil)
         print("PASS: selected-address copy, Unicode/emoji boundaries, empty and invalid selection fallback")
     }
 }

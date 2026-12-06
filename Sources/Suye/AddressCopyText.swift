@@ -42,6 +42,16 @@ enum AddressCopyText {
         return "[" + label + "](" + address + ")"
     }
 
+    static func textFragmentLink(_ address: String, selection: String) -> String? {
+        guard isWebLink(address), selection.utf8.count <= 2_048 else { return nil }
+        let text = selection.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let literal = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._~")
+        guard !text.isEmpty, let encoded = text.addingPercentEncoding(withAllowedCharacters: literal) else { return nil }
+        let parts = address.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+        let anchor = parts.dropFirst().first?.components(separatedBy: ":~:").first ?? ""
+        return String(parts[0]) + "#" + anchor + ":~:text=" + encoded
+    }
+
     static func linkList(_ text: String) -> (urls: [String], skipped: Int) {
         var urls: [String] = []
         var seen: Set<String> = []

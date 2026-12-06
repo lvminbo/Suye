@@ -494,6 +494,15 @@ private func checkSiteTools() throws {
     precondition(content.pulls.map(\.number) == [42] && content.retryAfter == Date(timeIntervalSince1970: 900))
     content.accept(Data("[]".utf8), response: success, now: now)
     precondition(content.pulls.isEmpty)
+    let teamSearch = GitHubPullSearch(mode: .teamReview, repository: "Example/Some.Repo", team: "example/reviewers")!
+    let request = teamSearch.request(login: "some-user", token: "fixture")!
+    let terms = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value
+    precondition(terms == "is:pr is:open team-review-requested:example/reviewers repo:example/some.repo")
+    precondition(teamSearch.request(login: "user repo:injected", token: "fixture") == nil)
+    precondition(GitHubPullSearch(mode: .teamReview, repository: "", team: "example/team repo:extra") == nil)
+    let searches = Data(#"{"items":[{"number":2,"title":"first","html_url":"https://github.com/example/repo/pull/2"},{"number":2,"title":"other repo","html_url":"https://github.com/example/other/pull/2"},{"number":3,"title":"external","html_url":"https://invalid.test/example/repo/pull/3"}]}"#.utf8)
+    content.accept(searches, response: success, now: now, search: true)
+    precondition(content.pulls.count == 2 && content.pulls.last?.address == "https://github.com/example/other/pull/2")
     let plainFolder = try JSONDecoder().decode(FavoriteFolder.self, from: Data(#"{"id":"D604B9FC-0D24-4C63-819F-4D45E18ED442","title":"Old folder","collapsed":true}"#.utf8))
     precondition(plainFolder.githubRepository == nil && plainFolder.collapsed)
     let origin = WebsiteOrigin.parse("https://example.test:443/page")!
@@ -509,5 +518,18 @@ private func checkSiteTools() throws {
     precondition(!SiteAppearance.isSafeSelector("#thing, body") && !SiteAppearance.isSafeSelector("#thing\n"))
     precondition(!SiteAppearance(hiddenSelectors: [unsafe]).css.contains("example.net"))
     precondition(SiteAppearance().isEmpty && SiteAppearance().css.isEmpty)
+    let legacy = try JSONDecoder().decode(SiteAppearance.self, from: Data(#"{"palette":"mist","hiddenSelectors":[]}"#.utf8))
+    precondition(legacy.font == nil && legacy.css.contains("#eaf3ee"))
+    var styled = SiteAppearance(palette: .mist, backgroundHex: "102030", linkHex: "1234ab", font: .serif, fontPercent: 115)
+    precondition(styled.hasValidCustomStyle && styled.css.contains("#102030") && styled.css.contains("#1234ab"))
+    precondition(styled.css.contains("Georgia") && styled.css.contains("115%"))
+    styled.backgroundHex = "url(https://invalid.test)"
+    precondition(!styled.hasValidCustomStyle && !styled.css.contains("invalid.test"))
+    let custom = SiteAppearance(stylesheet: "@media (min-width: 800px) { main { max-width: 65rem; } }")
+    precondition(custom.hasValidCustomStyle && !custom.isEmpty && custom.css.contains("65rem"))
+    for invalid in ["@IMPORT 'https://example.test/';", "a { background: u/**/rl(/path); }", "a { background: image-set('/tracking'); }", "a { background: u\\72 l('/path'); }"] {
+        let unsafeStyle = SiteAppearance(stylesheet: invalid)
+        precondition(!unsafeStyle.hasValidCustomStyle && unsafeStyle.css.isEmpty)
+    }
     print("PASS: GitHub repository scope, rate-limit preservation, site origin, selector validation and persistence")
 }

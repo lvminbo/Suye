@@ -353,6 +353,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
     func page(_ page: PBWebView, titleChanged title: String) {
         self.title = title; store?.updateVisitTitle(self); store?.scheduleSave()
     }
+    func page(_ page: PBWebView, copyLinkToSelection selection: String, address: String) {
+        guard web === page, url == address, let store,
+              let link = AddressCopyText.textFragmentLink(address, selection: selection),
+              let window = store.previewWindow(for: id) ?? store.owner(of: id) else { return }
+        AddressCopy.copy(link, windowID: window.id)
+    }
+    func page(_ page: PBWebView, translateSelection selection: String, address: String) {
+        guard web === page, url == address, !selection.isEmpty, selection.utf8.count <= 2048,
+              let store, let window = store.previewWindow(for: id) ?? store.owner(of: id) else { return }
+        window.selectionTranslation = selection
+    }
     func page(_ page: PBWebView, addressChanged address: String) {
         let previousAddress = url
         url = address
@@ -382,13 +393,22 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
     }
     func page(_ page: PBWebView, openURL url: String, preview: Bool) {
         guard let store else { return }
+        if store.owner(of: id)?.webApp != nil { store.openInRegularBrowserWindow(url); return }
         if preview && store.preferences.values.peek { store.openPreview(url, from: id) }
         else { store.newTab(url: url, in: store.owner(of: id) ?? store.previewWindow(for: id)) }
     }
     func page(_ page: PBWebView, openLinkAsTab url: String, background: Bool) -> Bool {
         guard page === web, let store, !store.isQuitting, AddressCopyText.isWebLink(url),
               let window = store.owner(of: id) ?? store.previewWindow(for: id), !window.closing else { return false }
+        if window.webApp != nil { store.openInRegularBrowserWindow(url); return true }
         store.newTab(url: url, in: window, activate: !background && store.preferences.values.browsing.enabled(.foregroundLinks))
+        return true
+    }
+    func page(_ page: PBWebView, routeWebAppNavigation address: String, canOpenInTab: Bool) -> Bool {
+        guard page === web, let store, let app = store.owner(of: id)?.webApp, !app.contains(address) else { return false }
+        if canOpenInTab, AddressCopyText.isWebLink(address) {
+            DispatchQueue.main.async { [weak store] in store?.openInRegularBrowserWindow(address) }
+        }
         return true
     }
     private func detectLoginForm() {
@@ -495,13 +515,13 @@ struct SiteElementPick {
     let tab: BrowserTab
     let origin: String
 }
-struct BrowserPasswordTarget: Identifiable {
+struct BrowserFormTarget: Identifiable {
     let id = UUID()
     let tab: BrowserTab
     let url: String
 
     func canFill(in window: BrowserWindowState) -> Bool {
-        window.passwordTarget?.id == id && !window.closing && window.preview == nil &&
+        (window.passwordTarget?.id == id || window.addressFillTarget?.id == id) && !window.closing && window.preview == nil &&
             window.active == tab.id && !tab.loading && tab.url == url
     }
 }
@@ -524,7 +544,13 @@ final class BrowserWindowState: ObservableObject, Identifiable {
     } }
     var savedFrame: SavedWindowFrame?
     @Published var splitFractions: [String: Double] = [:]
-    var snapshot: SavedWindow { SavedWindow(id: id, groups: groups, active: active, frame: savedFrame, splitFractions: splitFractions) }
+    @Published var spaceID: UUID?
+    @Published var tabCollections: [TabCollection] = []
+    @Published var tabCollectionEditor: TabCollection?
+    var snapshot: SavedWindow {
+        SavedWindow(id: id, groups: groups, active: active, frame: savedFrame, splitFractions: splitFractions,
+                    spaceID: spaceID, tabCollections: tabCollections.isEmpty ? nil : tabCollections)
+    }
     private(set) var presentationRevision: UInt64 = 0
     @Published var active: UUID? { didSet {
         if oldValue != active { lastActiveChanged?(oldValue, active) }
@@ -549,11 +575,18 @@ final class BrowserWindowState: ObservableObject, Identifiable {
     var presentWebsitePermission: ((PBSitePermissionRequest, PBWebView, Bool) -> Bool)?
     var dismissWebsitePermission: ((PBSitePermissionRequest) -> Void)?
     @Published var captureTab: BrowserTab?
-    @Published var passwordTarget: BrowserPasswordTarget?
+    @Published var showsMediaControls = false
+    @Published var showsTabSearch = false
+    @Published var selectionTranslation: String?
+    @Published var addressFillTarget: BrowserFormTarget?
+    @Published var webAppsRequest: WebAppsRequest?
+    @Published var shareQRCode: String?
+    @Published var passwordTarget: BrowserFormTarget?
     @Published var linkedSplit: PageLayout?
     @Published var linkListDraft: String?
     @Published var shelf: BrowserShelf?
     @Published var isQuickLink = false
+    var webApp: InstalledWebApp?
     @Published var clearConfirmationBatchID: UUID?
     var clearConfirmationTask: DispatchWorkItem?
     @Published var notice: BrowserStore.Notice?
@@ -648,6 +681,8 @@ final class BrowserStore: ObservableObject {
     let preferences: Preferences
     @Published var tabs: [UUID: BrowserTab] = [:]
     @Published var windows: [BrowserWindowState] = [] { didSet { windows.forEach(trackTabActivity) } }
+    @Published private(set) var spaces: [BrowserSpace] = []
+    @Published private(set) var savedTabCollections: [SavedTabCollection] = []
     @Published var bookmarks: [Bookmark] = [] { didSet { searchRevision.bookmarks &+= 1; libraryRevision &+= 1 } }
     @Published var history: [HistoryEntry] = [] { didSet { searchRevision.history &+= 1; libraryRevision &+= 1 } }
     private(set) var searchRevision = LibrarySearchRevision()
@@ -662,6 +697,8 @@ final class BrowserStore: ObservableObject {
     @Published var pendingDownloadActions: Set<UUID> = []
     var downloadPolls: [UUID: DispatchWorkItem] = [:]
     @Published var closedTabs: [ClosedTab] = []
+    @Published private(set) var installedWebApps: [InstalledWebApp] = []
+    @Published private(set) var webAppError: String?
     @Published private(set) var closedWindows: [ClosedBrowserWindow] = []
     @Published var archivedTabs: [ArchivedTab] = []
     @Published private(set) var savedSplits: [SavedSplit] = []
@@ -672,6 +709,7 @@ final class BrowserStore: ObservableObject {
     @Published var shortcuts = BrowserShortcut.defaults
     @Published var favoriteFolders: [FavoriteFolder] = []
     @Published var liveFolderContent: [UUID: LiveFolderContent] = [:]
+    @Published var gitHubAccessRevision: UInt64 = 0
     var liveFolderRetryAfter: Date?
     @Published var extensions: [ImportedExtension] = []
     @Published var completedDownloads: [String] = []
@@ -694,6 +732,8 @@ final class BrowserStore: ObservableObject {
     @Published var extensionRestartNeeded = false
     let loadedExtensionIDs: Set<String>
     let isPrivate: Bool
+    let isGuest: Bool
+    var privateWindowTitle: String { isGuest ? "访客窗口" : "无痕窗口" }
     lazy var privateSession: PBPrivateSession? = isPrivate ? PBPrivateSession() : nil
     var pinnedExtensions: [ImportedExtension] { extensions.filter { $0.enabled != false && $0.pinnedToAddressBar == true } }
     func setBookmarkAddressBarIconVisible(_ visible: Bool) {
@@ -753,10 +793,11 @@ final class BrowserStore: ObservableObject {
     private var saveTask: DispatchWorkItem?
     private var undoStack: [[SavedWindow]] = []
     var isQuitting = false
-    init(preferences: Preferences, isPrivate: Bool = false) {
+    init(preferences: Preferences, isPrivate: Bool = false, isGuest: Bool = false) {
         self.preferences = preferences
-        self.isPrivate = isPrivate
-        if isPrivate {
+        self.isGuest = isGuest
+        self.isPrivate = isPrivate || isGuest
+        if self.isPrivate {
             loadedExtensionIDs = []
             shortcuts = []
             return
@@ -769,6 +810,9 @@ final class BrowserStore: ObservableObject {
             return paths.contains(LocalFiles.directory.appendingPathComponent("Extensions").appendingPathComponent(folder).path)
         }.map(\.id))
         if let saved = session, saved.version == 1 {
+            var spaceIDs = Set<UUID>()
+            spaces = (saved.spaces ?? []).filter { !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && spaceIDs.insert($0.id).inserted }
+            savedTabCollections = (saved.tabCollections ?? []).filter { !$0.urls.isEmpty }
             let library = saved.libraryStoredSeparately == true ? LocalFiles.read(BrowserLibrary.self, name: "Library.json") : nil
             bookmarks = library?.bookmarks ?? saved.bookmarks; history = library?.history ?? saved.history
             if library != nil { savedLibraryRevision = libraryRevision }
@@ -804,7 +848,7 @@ final class BrowserStore: ObservableObject {
             readingList = Array((saved.readingList ?? []).prefix(500))
             feeds = Array((saved.feeds ?? []).prefix(20))
             clearedTabBatches = saved.clearedTabBatches ?? []
-            if preferences.values.restoreSession {
+            if preferences.values.resolvedLaunchMode == .restore {
                 // Discard old uncommitted new-tab placeholders, preserving named/pinned pages.
                 let placeholders = Set(saved.tabs.filter { $0.url == "about:blank" && $0.customTitle == nil && $0.pinned != true && $0.favoriteID == nil }.map(\.id))
                 for tab in saved.tabs where !placeholders.contains(tab.id) {
@@ -834,6 +878,8 @@ final class BrowserStore: ObservableObject {
                         let active = window.active.flatMap { id in valid.contains(where: { $0.ids.contains(id) }) ? id : nil }
                             ?? valid.lazy.flatMap(\.ids).first { tabs[$0]?.suspended == false }
                         let state = BrowserWindowState(id: window.id, groups: valid, active: active)
+                        state.spaceID = window.spaceID.flatMap { spaceIDs.contains($0) ? $0 : nil }
+                        state.tabCollections = TabCollection.repaired(window.tabCollections ?? [], eligible: Set(valid.flatMap(\.ids)))
                         if valid.isEmpty { openAddress(in: state, newTab: true) }
                         state.savedFrame = window.frame; state.splitFractions = window.splitFractions ?? [:]
                         windows.append(state)
@@ -862,7 +908,7 @@ final class BrowserStore: ObservableObject {
     }
     func owner(of id: UUID) -> BrowserWindowState? { windows.first { $0.ids.contains(id) } }
     func setSiteAppearance(_ appearance: SiteAppearance, origin: String) {
-        guard !isPrivate, !isQuitting, WebsiteOrigin.parse(origin) == origin else { return }
+        guard !isPrivate, !isQuitting, WebsiteOrigin.parse(origin) == origin, appearance.hasValidCustomStyle else { return }
         var rules = preferences.values.siteAppearances ?? [:]
         let updated = appearance.isEmpty ? nil : appearance
         guard rules[origin] != updated else { return }
@@ -1016,7 +1062,7 @@ final class BrowserStore: ObservableObject {
             if let links = splitLinks(in: window) { AddressCopy.copy(links.joined(separator: "\n"), windowID: window.id) }
         case .capturePage: window.captureTab = tab
         case .fillPassword:
-            if let tab { window.passwordTarget = BrowserPasswordTarget(tab: tab, url: tab.url) }
+            if let tab { window.passwordTarget = BrowserFormTarget(tab: tab, url: tab.url) }
         case .archive: window.library = command.titleKey
         case .promotePreview: promotePreview(window)
         case .settings: showSettings?()
@@ -1085,6 +1131,11 @@ final class BrowserStore: ObservableObject {
     }
     func selectTab(_ id: UUID, resetResidentOnOpen: Bool = true) {
         guard let window = owner(of: id), !window.closing else { return }
+        if !isPrivate, preferences.values.browsing.enabled(.automaticPictureInPicture), window.preview == nil,
+           let previous = window.active, previous != id, window.currentLayout?.ids.contains(id) != true,
+           let page = tabs[previous]?.web, !page.capturingMedia, !page.isLoading {
+            page.enterPictureInPictureForPlayingVideo()
+        }
         finishTabCycle(activate: false)
         window.selectedSidebarTabs = []
         window.selectionAnchor = id
@@ -1134,6 +1185,7 @@ final class BrowserStore: ObservableObject {
         guard let first = moving.first?.ids.first else { return }
         let active = source.active.flatMap { ids.contains($0) ? $0 : nil } ?? first
         let destination = target ?? BrowserWindowState()
+        if target == nil { destination.spaceID = source.spaceID }
         captureLayout()
         dismissAddress(in: source, refocusPage: false)
         dismissAddress(in: destination, refocusPage: false)
@@ -1239,14 +1291,94 @@ final class BrowserStore: ObservableObject {
         guard let tab = tabs[id], tab.url != "about:blank" else { return }
         showBookmarkEditor?(tab.displayTitle, tab.url)
     }
-    func newWindow(url: String = "about:blank", quickLink: Bool = false) {
+    @discardableResult
+    func newWindow(url: String = "about:blank", quickLink: Bool = false, spaceID: UUID? = nil, webApp: InstalledWebApp? = nil) -> BrowserWindowState {
         let window = BrowserWindowState()
-        window.isQuickLink = quickLink
+        window.isQuickLink = quickLink || webApp != nil
+        window.webApp = webApp
+        if !window.isQuickLink, !isPrivate, let spaceID, spaces.contains(where: { $0.id == spaceID }) { window.spaceID = spaceID }
         windows.append(window)
         if url != "about:blank" { newTab(url: url, in: window) }
         ensureFavoriteTabs(in: window)
         if url == "about:blank" { openAddress(in: window, newTab: true) }
         createWindow?(window)
+        scheduleSave()
+        return window
+    }
+    func loadInstalledWebApps() {
+        guard !isPrivate else { return }
+        installedWebApps = (LocalFiles.read([InstalledWebApp].self, name: "WebApps.json") ?? []).filter { $0.contains($0.address) }
+    }
+    @discardableResult
+    func installWebApp(_ app: InstalledWebApp) -> Bool {
+        guard !isPrivate, !isQuitting else { return false }
+        let updated = installedWebApps.filter { $0.id != app.id } + [app]
+        guard updated.count <= 100, saveWebApps(updated) else { return false }
+        openWebApp(app)
+        return true
+    }
+    func removeWebApp(_ id: String) {
+        guard !isPrivate, !isQuitting else { return }
+        _ = saveWebApps(installedWebApps.filter { $0.id != id })
+    }
+    private func saveWebApps(_ apps: [InstalledWebApp]) -> Bool {
+        do {
+            try LocalFiles.write(apps, name: "WebApps.json")
+            installedWebApps = apps
+            webAppError = nil
+            return true
+        } catch {
+            webAppError = "无法保存网站应用"
+            return false
+        }
+    }
+    func openWebApp(_ app: InstalledWebApp) {
+        guard !isPrivate, !isQuitting, app.contains(app.address) else { return }
+        if let window = windows.first(where: { !$0.closing && $0.webApp?.id == app.id }) { activateWindow?(window.id) }
+        else { newWindow(url: app.address, webApp: app) }
+    }
+    func openInRegularBrowserWindow(_ url: String) {
+        guard !isQuitting, AddressCopyText.isWebLink(url) else { return }
+        if let window = windows.last(where: { !$0.closing && !$0.isQuickLink }) {
+            newTab(url: url, in: window)
+            activateWindow?(window.id)
+        } else { newWindow(url: url) }
+    }
+    func space(for id: UUID?) -> BrowserSpace? {
+        spaces.first { $0.id == id }
+    }
+    func saveSpace(id: UUID?, title: String, appearance: SidebarAppearance) {
+        let title = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        guard !title.isEmpty, !isPrivate, !isQuitting else { return }
+        if let id {
+            guard let index = spaces.firstIndex(where: { $0.id == id }) else { return }
+            spaces[index].title = title
+            spaces[index].appearance = appearance
+            scheduleSave()
+        } else {
+            let space = BrowserSpace(title: title, appearance: appearance)
+            spaces.append(space)
+            newWindow(spaceID: space.id)
+        }
+    }
+    func openSpace(_ id: UUID?) {
+        guard !isPrivate, !isQuitting else { return }
+        if let window = window(inSpace: id) {
+            activateWindow?(window.id)
+        } else {
+            newWindow(spaceID: id)
+        }
+    }
+    func moveQuickLink(from source: BrowserWindowState, toSpace id: UUID?) {
+        guard !isPrivate, !isQuitting, source.isQuickLink, source.webApp == nil, !source.closing, source.preview == nil,
+              windows.contains(where: { $0 === source }), let active = source.active,
+              ordinaryTabIDs(in: source).contains(active),
+              id == nil || space(for: id) != nil else { return }
+        let destination = window(inSpace: id) ?? newWindow(spaceID: id)
+        moveSidebarTabs([active], from: source, to: destination)
+    }
+    private func window(inSpace id: UUID?) -> BrowserWindowState? {
+        windows.last { !$0.closing && !$0.isQuickLink && $0.preview == nil && $0.spaceID == id }
     }
     func beginClosingWindow(_ window: BrowserWindowState) {
         guard !window.closing, pendingTabClears[window.id] == nil,
@@ -1273,6 +1405,8 @@ final class BrowserStore: ObservableObject {
         let groups = saved.groups.compactMap { group in occupied.reduce(Optional(group)) { $0?.removing($1) } }
         let active = saved.active.flatMap { occupied.contains($0) ? nil : $0 } ?? groups.first?.ids.first
         let window = BrowserWindowState(id: saved.id, groups: groups, active: active)
+        window.spaceID = space(for: saved.spaceID)?.id
+        window.tabCollections = TabCollection.repaired(saved.tabCollections ?? [], eligible: Set(window.ids))
         window.savedFrame = saved.frame
         window.splitFractions = saved.splitFractions ?? [:]
         for item in entry.tabs where !occupied.contains(item.id) {
@@ -1299,8 +1433,136 @@ final class BrowserStore: ObservableObject {
         scheduleSave()
     }
     func newTab(url: String = "about:blank", in window: BrowserWindowState?, activate: Bool = true) {
+        if window?.webApp != nil, window?.ids.isEmpty == false {
+            if url == "about:blank" { newWindow() } else { openInRegularBrowserWindow(url) }
+            return
+        }
         guard let window = window ?? windows.first(where: { !$0.isQuickLink && !$0.closing }) else { newWindow(url: url); return }
         insertTab(BrowserTab(url: url), in: window, activate: activate)
+    }
+    func openLaunchPages() {
+        let preferences = self.preferences.values
+        let addresses = preferences.resolvedLaunchMode == .websites
+            ? (preferences.launchPages ?? []).prefix(20).compactMap(PreferencesData.webAddress)
+            : []
+        guard let first = addresses.first else { newWindow(); return }
+        let window = newWindow(url: first)
+        let later = addresses.dropFirst().map { BrowserTab(url: $0) }
+        for tab in later { tab.store = self; tabs[tab.id] = tab }
+        window.groups.append(contentsOf: later.map { .page($0.id) })
+        scheduleSave()
+    }
+    func openHomePage(in window: BrowserWindowState?) {
+        guard let url = preferences.values.homePage.flatMap(PreferencesData.webAddress) else { return }
+        if let window { submitAddress(url, in: window) }
+        else { newWindow(url: url) }
+    }
+
+    func collectionMembers(for ids: Set<UUID>, in window: BrowserWindowState) -> [UUID] {
+        let ordinary = Set(ordinaryTabIDs(in: window))
+        return window.groups.filter { layout in
+            layout.ids.allSatisfy(ordinary.contains) && layout.ids.contains(where: ids.contains)
+        }.flatMap(\.ids)
+    }
+
+    func tabCollections(in window: BrowserWindowState) -> [TabCollection] {
+        let repaired = TabCollection.repaired(window.tabCollections, eligible: Set(ordinaryTabIDs(in: window)))
+        let memberships = Dictionary(uniqueKeysWithValues: repaired.flatMap { collection in collection.members.map { ($0, collection.id) } })
+        let incompatible = Set(window.groups.filter { layout in
+            Set(layout.ids.map { memberships[$0] }).count > 1
+        }.flatMap(\.ids))
+        return TabCollection.repaired(repaired, eligible: Set(memberships.keys).subtracting(incompatible))
+    }
+
+    func editTabCollection(_ draft: TabCollection, in window: BrowserWindowState) {
+        let title = String(draft.appearance.title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        guard !title.isEmpty, !window.closing, !window.isQuickLink, !isQuitting, windows.contains(where: { $0 === window }) else { return }
+        let current = tabCollections(in: window).first { $0.id == draft.id }
+        var updated = current ?? draft
+        updated.appearance = .init(title: title, tint: draft.appearance.tint)
+        updated.members = collectionMembers(for: Set(updated.members), in: window)
+        guard !updated.members.isEmpty else { return }
+        assignTabCollection(updated, in: window)
+    }
+
+    func addToTabCollection(_ id: UUID, tabs: Set<UUID>, in window: BrowserWindowState) {
+        guard var group = tabCollections(in: window).first(where: { $0.id == id }) else { return }
+        group.members.append(contentsOf: tabs)
+        group.collapsed = false
+        assignTabCollection(group, in: window)
+    }
+
+    private func assignTabCollection(_ group: TabCollection, in window: BrowserWindowState) {
+        guard !window.closing, !window.isQuickLink, !isQuitting, windows.contains(where: { $0 === window }) else { return }
+        let members = Set(collectionMembers(for: Set(group.members), in: window))
+        guard let first = window.groups.firstIndex(where: { $0.ids.contains(where: members.contains) }) else { return }
+        var updated = group
+        updated.members = window.ids.filter(members.contains)
+        var collections = tabCollections(in: window).filter { $0.id != group.id }
+        for index in collections.indices { collections[index].members.removeAll(where: members.contains) }
+        collections.removeAll { $0.members.isEmpty }
+        collections.append(updated)
+        let layouts = window.groups.filter { $0.ids.allSatisfy(members.contains) }
+        var reordered = window.groups.filter { !$0.ids.contains(where: members.contains) }
+        reordered.insert(contentsOf: layouts, at: min(first, reordered.count))
+        if window.groups != reordered { window.groups = reordered }
+        window.tabCollections = collections
+        scheduleSave()
+    }
+
+    func toggleTabCollection(_ id: UUID, in window: BrowserWindowState) {
+        guard let index = window.tabCollections.firstIndex(where: { $0.id == id }), !window.closing else { return }
+        window.tabCollections[index].collapsed.toggle()
+        scheduleSave()
+    }
+
+    func ungroupTabs(_ ids: Set<UUID>, in window: BrowserWindowState) {
+        guard !window.closing, !isQuitting else { return }
+        let removed = Set(collectionMembers(for: ids, in: window))
+        window.tabCollections = tabCollections(in: window).compactMap { group in
+            var updated = group
+            updated.members.removeAll(where: removed.contains)
+            return updated.members.isEmpty ? nil : updated
+        }
+        scheduleSave()
+    }
+
+    func saveTabCollection(_ id: UUID, in window: BrowserWindowState) {
+        guard !isPrivate, !window.closing, !isQuitting,
+              let group = tabCollections(in: window).first(where: { $0.id == id }) else { return }
+        let addresses = window.ids.filter(Set(group.members).contains).compactMap { tabs[$0]?.url }
+            .filter(AddressCopyText.isWebLink)
+        guard !addresses.isEmpty else { return }
+        let record = SavedTabCollection(id: id, appearance: group.appearance, urls: Array(addresses.prefix(100)))
+        if let index = savedTabCollections.firstIndex(where: { $0.id == id }) { savedTabCollections[index] = record }
+        else { savedTabCollections.insert(record, at: 0) }
+        scheduleSave()
+        window.showTransientNotice(tr("已保存标签组"))
+    }
+
+    func openTabCollection(_ record: SavedTabCollection, in window: BrowserWindowState) {
+        guard !isPrivate, !isQuitting, !window.closing, !window.isQuickLink,
+              windows.contains(where: { $0 === window }), savedTabCollections.contains(where: { $0.id == record.id }) else { return }
+        for existing in windows where !existing.closing {
+            if let group = tabCollections(in: existing).first(where: { $0.id == record.id }),
+               let first = group.members.first {
+                if group.collapsed { toggleTabCollection(group.id, in: existing) }
+                selectTab(first)
+                return
+            }
+        }
+        let created = record.urls.prefix(100).filter(AddressCopyText.isWebLink).map { BrowserTab(url: $0) }
+        guard let first = created.first else { return }
+        for tab in created { tab.store = self; tabs[tab.id] = tab }
+        window.groups.insert(contentsOf: created.map { .page($0.id) }, at: newTabIndex(in: window))
+        window.tabCollections.append(TabCollection(id: record.id, appearance: record.appearance, members: created.map(\.id)))
+        selectTab(first.id)
+        scheduleSave()
+    }
+    func forgetTabCollection(_ id: UUID) {
+        guard !isPrivate, !isQuitting else { return }
+        savedTabCollections.removeAll { $0.id == id }
+        scheduleSave()
     }
     func openLinkList(_ text: String, in window: BrowserWindowState) {
         guard windows.contains(where: { $0 === window }), !window.closing, !isQuitting, !window.isQuickLink, window.preview == nil else { return }
@@ -1313,8 +1575,14 @@ final class BrowserStore: ObservableObject {
         window.active = created[0].id
         scheduleSave()
     }
+    private var effectiveSleepInterval: Int {
+        let options = preferences.values.browsing
+        let normal = options.sleepInterval
+        guard options.enabled(.followSystemLowPowerMode), ProcessInfo.processInfo.isLowPowerModeEnabled else { return normal }
+        return normal > 0 ? min(normal, 5) : 5
+    }
     func suspendInactiveTabs(now: Date = Date(), underPressure: Bool = false) {
-        let interval = preferences.values.browsing.sleepInterval
+        let interval = effectiveSleepInterval
         guard interval > 0, !isPrivate, !isQuitting, !hasActiveDownloads else { return }
         let cutoff = now.addingTimeInterval(-Double(underPressure ? 5 : interval) * 60)
         let probeLimit = now.addingTimeInterval(-60)
@@ -1327,8 +1595,11 @@ final class BrowserStore: ObservableObject {
             let url = tab.url
             web.canSuspendDocument { [weak self, weak tab, weak web] safe in
                 guard safe, let self, let tab, let web, tab.web === web, tab.url == url,
-                      self.preferences.values.browsing.sleepInterval > 0, !self.isQuitting,
-                      !self.hasActiveDownloads, self.canAutomaticallySuspend(tab, cutoff: cutoff) else { return }
+                      !self.isQuitting, !self.hasActiveDownloads else { return }
+                let currentInterval = self.effectiveSleepInterval
+                guard currentInterval > 0 else { return }
+                let currentCutoff = now.addingTimeInterval(-Double(underPressure ? min(5, currentInterval) : currentInterval) * 60)
+                guard self.canAutomaticallySuspend(tab, cutoff: currentCutoff) else { return }
                 tab.suspend()
             }
         }
@@ -1347,7 +1618,7 @@ final class BrowserStore: ObservableObject {
         return !tab.back && !tab.forward
     }
     func adoptPopup(_ popup: PBWebView, url: String, in opener: BrowserWindowState, background: Bool) {
-        let newWindow = !background && !preferences.values.browsing.enabled(.popupsInTabs)
+        let newWindow = opener.webApp != nil || (!background && !preferences.values.browsing.enabled(.popupsInTabs))
         let destination = newWindow ? BrowserWindowState() : opener
         let tab = BrowserTab(url: url)
         tab.web = popup
@@ -1388,7 +1659,7 @@ final class BrowserStore: ObservableObject {
         guard !isPrivate, !isQuitting else { return }
         let destination = ExternalLinkRule.destination(for: url, options: preferences.values.browsing)
         let address = url.absoluteString
-        let eligible = windows.filter { !$0.closing && $0.isQuickLink == (destination == .quickWindow) }
+        let eligible = windows.filter { !$0.closing && $0.webApp == nil && $0.isQuickLink == (destination == .quickWindow) }
         let ordered = eligible.filter { $0 === regularWindow } + eligible.filter { $0 !== regularWindow }
         if destination != .newWindow {
             func matchingAddress(_ url: URL) -> URL? {
@@ -1426,7 +1697,7 @@ final class BrowserStore: ObservableObject {
         }
     }
     func promoteQuickLink(_ window: BrowserWindowState) {
-        guard window.isQuickLink, !window.closing else { return }
+        guard window.isQuickLink, window.webApp == nil, !window.closing else { return }
         window.isQuickLink = false
         ensureFavoriteTabs(in: window)
         scheduleSave()
@@ -1472,7 +1743,7 @@ final class BrowserStore: ObservableObject {
                         var title = name
                         var key = FolderKey(parent: parent, name: title.lowercased())
                         var suffix = 1
-                        while folders[key]?.githubRepository != nil {
+                        while folders[key]?.isLive == true {
                             title = suffix == 1 ? name + " (Arc)" : name + " (Arc \(suffix))"
                             key = FolderKey(parent: parent, name: title.lowercased())
                             suffix += 1
@@ -1613,16 +1884,17 @@ final class BrowserStore: ObservableObject {
     }
     func captureLayout() { undoStack.append(windows.map(\.snapshot)); undoStack = Array(undoStack.suffix(12)) }
     func canDrop(_ id: UUID, action: TabDropAction) -> Bool {
-        guard tabs[id] != nil, let source = owner(of: id), !source.closing else { return false }
+        guard tabs[id] != nil, let source = owner(of: id), !source.closing, source.webApp == nil else { return false }
         switch action {
         case .favorite(let windowID, let before, let folder): return canDropFavorite(id, in: windowID, before: before, folder: folder)
         case .resident(let windowID, let before): return canDropResident(.tab(id), in: windowID, before: before)
         case .split(let target, _):
-            guard target != id, let destination = owner(of: target), !destination.closing,
+            guard target != id, let destination = owner(of: target), !destination.closing, destination.webApp == nil,
                   let group = destination.groups.first(where: { $0.ids.contains(target) }) else { return false }
             return group.ids.contains(id) || group.ids.count < 4
         case .tab(let windowID, let before):
-            guard before != id, let destination = windows.first(where: { $0.id == windowID }), !destination.closing else { return false }
+            guard before != id, let destination = windows.first(where: { $0.id == windowID }), !destination.closing,
+                  destination.webApp == nil else { return false }
             return before == nil || destination.ids.contains(before!)
         case .detach: return source.ids.count > 1
         }
@@ -1644,7 +1916,7 @@ final class BrowserStore: ObservableObject {
         guard !isQuitting, residentDropAddress(item) != nil else { return false }
         switch action {
         case .tab(let windowID, let before):
-            guard let window = windows.first(where: { $0.id == windowID && !$0.closing }) else { return false }
+            guard let window = windows.first(where: { $0.id == windowID && !$0.closing }), window.webApp == nil else { return false }
             return before.map { window.ids.contains($0) } ?? true
         case .split(let target, _):
             guard let window = owner(of: target), !window.closing,
@@ -1717,6 +1989,7 @@ final class BrowserStore: ObservableObject {
             }
             else {
                 let created = BrowserWindowState(id: snapshot.id, groups: snapshot.groups, active: snapshot.active)
+                created.spaceID = source?.spaceID
                 windows.append(created); createWindow?(created)
             }
         }
@@ -1827,6 +2100,8 @@ final class BrowserStore: ObservableObject {
             else {
                 let window = BrowserWindowState(id: saved.id, groups: saved.groups, active: saved.active)
                 window.savedFrame = saved.frame; window.splitFractions = saved.splitFractions ?? [:]
+                window.spaceID = saved.spaceID
+                window.tabCollections = saved.tabCollections ?? []
                 windows.append(window); createWindow?(window)
             }
         }
@@ -1947,7 +2222,12 @@ final class BrowserStore: ObservableObject {
     private func persist(asynchronous: Bool) -> Bool {
         guard !isQuitting else { return false }
         if isPrivate { return true }
-        let savedWindows = windows.filter { !$0.closing && !$0.isQuickLink }.map(\.snapshot)
+        let savedWindows = windows.filter { !$0.closing && !$0.isQuickLink }.map { window in
+            var snapshot = window.snapshot
+            let collections = tabCollections(in: window)
+            snapshot.tabCollections = collections.isEmpty ? nil : collections
+            return snapshot
+        }
         let ids = Set(savedWindows.flatMap { $0.groups.flatMap(\.ids) })
         let session = BrowserSession(tabs: tabs.values.filter { ids.contains($0.id) }.map(\.snapshot), windows: savedWindows,
             shortcuts: shortcuts, extensions: extensions, closedTabs: closedTabs, clearedTabBatches: clearedTabBatches, residentOrder: residentOrder,
@@ -1956,7 +2236,8 @@ final class BrowserStore: ObservableObject {
             archivedTabs: archivedTabs.isEmpty ? nil : archivedTabs,
             savedSplits: savedSplits.isEmpty ? nil : savedSplits,
             readingList: readingList.isEmpty ? nil : readingList,
-            feeds: feeds.isEmpty ? nil : feeds)
+            feeds: feeds.isEmpty ? nil : feeds, spaces: spaces.isEmpty ? nil : spaces,
+            tabCollections: savedTabCollections.isEmpty ? nil : savedTabCollections)
         let revision = libraryRevision
         let library = savedLibraryRevision == revision ? nil : BrowserLibrary(bookmarks: bookmarkService.migrationCompleted ? [] : bookmarks, history: history)
         savedLibraryRevision = revision
@@ -2161,6 +2442,11 @@ extension BrowserStore {
     }
 
     func submitAddress(_ url: String, in window: BrowserWindowState, newTab: Bool = false) {
+        if let app = window.webApp, !app.contains(url) || newTab {
+            dismissAddress(in: window)
+            openInRegularBrowserWindow(url)
+            return
+        }
         if let pending = window.pendingSplit {
             guard owner(of: pending.target) === window, !window.closing,
                   let group = window.currentLayout, group.ids.contains(pending.target), group.ids.count < 4 else {

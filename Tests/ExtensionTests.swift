@@ -49,6 +49,12 @@ import Foundation
         let reviewed = try ExtensionInstaller.inspect(changed)[0]
         let approved = try ExtensionInstaller.install(reviewed)
         precondition(approved.permissions?.contains("downloads") == true)
+        updated["content_scripts"] = [["matches": ["https://example.test/*"], "js": ["content.js"]]]
+        try JSONSerialization.data(withJSONObject: updated).write(to: manifest)
+        do { _ = try ExtensionInstaller.install(reviewed); preconditionFailure("Reject expanded site access after preview") }
+        catch ExtensionInstaller.Failure.changed {}
+        let newlyReviewed = try ExtensionInstaller.inspect(changed)[0]
+        precondition(newlyReviewed.siteMatches == ["https://example.test/*"])
         print("PASS: extension permission changes require another preview before installation")
         print("PASS: extension inspection, numeric version choice, read-only source, isolated copy, enabled-state filtering, path and symlink rejection, MV2 rejection")
     }

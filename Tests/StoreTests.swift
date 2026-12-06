@@ -902,6 +902,100 @@ enum StoreTests {
         testClearTabs()
         testDeduplicateTabs()
         testBrowsingShelf()
+        testSpaces()
+        testTabCollectionsAndStartup()
+        testWebApps()
+    }
+
+    private static func testWebApps() {
+        let page = "https://example.test/app/docs"
+        let manifest = ["url": "https://example.test/app/app.webmanifest", "name": "Notes", "id": "index#ignored",
+                        "start_url": "index", "scope": "/app/"]
+        let app = InstalledWebApp(page: page, title: "Page", manifest: manifest)!
+        precondition(app.address == "https://example.test/app/index" && app.id == app.address && app.title == "Notes")
+        precondition(app.contains(page) && !app.contains("https://example.test/application") &&
+                     !app.contains("https://example.test:8443/app/index") && !app.contains("https://other.test/app/"))
+        precondition(InstalledWebApp(page: page, title: "Page", manifest: ["url": "https://other.test/app.webmanifest"]) == nil)
+        let store = BrowserStore(preferences: Preferences())
+        store.windows = []; store.tabs = [:]
+        precondition(store.installWebApp(app))
+        let appWindow = store.windows[0]
+        precondition(appWindow.isQuickLink && appWindow.webApp == app && appWindow.ids.count == 1)
+        store.openWebApp(app)
+        store.promoteQuickLink(appWindow)
+        precondition(store.windows.count == 1 && appWindow.isQuickLink)
+        store.submitAddress("https://other.test/", in: appWindow)
+        precondition(store.windows.count == 2 && !store.windows[1].isQuickLink && store.tabs[appWindow.active!]?.url == app.address)
+        let other = store.windows[1].active!
+        precondition(!store.canDrop(other, action: .tab(window: appWindow.id, before: nil)))
+        precondition(store.saveNow())
+        let restored = BrowserStore(preferences: Preferences())
+        restored.loadInstalledWebApps()
+        precondition(restored.installedWebApps == [app] && !restored.windows.contains(where: { $0.id == appWindow.id }))
+        restored.removeWebApp(app.id)
+        precondition(restored.installedWebApps.isEmpty)
+        print("PASS: manifest identity, scope boundaries, separate web app windows and persistent local installation")
+    }
+
+    private static func testTabCollectionsAndStartup() {
+        let prefs = Preferences()
+        let store = BrowserStore(preferences: prefs)
+        store.windows = []
+        store.tabs = [:]
+        prefs.values.setLaunchMode(.websites)
+        let first = "https://example.test/first", second = "https://example.test/second"
+        prefs.values.launchPages = [first, second]
+        store.openLaunchPages()
+        let window = store.windows[0]
+        precondition(window.ids.compactMap { store.tabs[$0]?.url } == [first, second])
+        let ids = window.ids
+        let group = TabCollection(appearance: .init(title: "Reference", tint: .green), members: ids)
+        store.editTabCollection(group, in: window)
+        store.toggleTabCollection(group.id, in: window)
+        store.saveTabCollection(group.id, in: window)
+        precondition(store.savedTabCollections.first?.urls == [first, second] && window.tabCollections.first?.collapsed == true)
+        prefs.values.setLaunchMode(.restore)
+        precondition(store.saveNow())
+        let restored = BrowserStore(preferences: Preferences())
+        let liveWindow = restored.windows[0]
+        precondition(restored.tabCollections(in: liveWindow).first?.id == group.id)
+        restored.openTabCollection(restored.savedTabCollections[0], in: liveWindow)
+        precondition(liveWindow.ids == ids && liveWindow.tabCollections.first?.collapsed == false)
+        restored.ungroupTabs(Set(ids), in: liveWindow)
+        restored.openTabCollection(restored.savedTabCollections[0], in: liveWindow)
+        precondition(liveWindow.ids.count == 4 && restored.tabCollections(in: liveWindow).first?.members.count == 2)
+        let guest = BrowserStore(preferences: prefs, isGuest: true)
+        let privateMode = BrowserStore(preferences: prefs, isPrivate: true)
+        precondition(guest.isPrivate && guest.isGuest && guest.savedTabCollections.isEmpty)
+        precondition(guest.privateSession?.identifier != privateMode.privateSession?.identifier)
+        print("PASS: ordered startup pages, live and saved tab groups, and independent guest browsing")
+    }
+
+    private static func testSpaces() {
+        let store = BrowserStore(preferences: Preferences())
+        store.windows = []
+        store.tabs = [:]
+        var theme = SidebarAppearance()
+        theme.setThemePoints([ThemeColorPoint(hex: "66AA99"), ThemeColorPoint(hex: "335577")])
+        store.saveSpace(id: nil, title: " Research ", appearance: theme)
+        let space = store.spaces.last!, target = store.windows.last!
+        precondition(space.title == "Research" && space.appearance.usesGradient && target.spaceID == space.id)
+        let temporary = store.newWindow(url: "https://example.test/transfer", quickLink: true)
+        let moved = store.tabs[temporary.active!]!
+        store.moveQuickLink(from: temporary, toSpace: UUID())
+        precondition(store.owner(of: moved.id) === temporary)
+        store.moveQuickLink(from: temporary, toSpace: space.id)
+        precondition(store.owner(of: moved.id) === target && target.active == moved.id && store.tabs[moved.id] === moved)
+        precondition(!store.windows.contains { $0 === temporary })
+        store.saveSpace(id: space.id, title: "Library", appearance: theme)
+        precondition(store.saveNow())
+        let reopened = BrowserStore(preferences: Preferences())
+        precondition(reopened.space(for: space.id)?.title == "Library" && reopened.space(for: space.id)?.appearance == theme)
+        precondition(reopened.owner(of: moved.id)?.spaceID == space.id)
+        let privateStore = BrowserStore(preferences: Preferences(), isPrivate: true)
+        privateStore.saveSpace(id: nil, title: "Private", appearance: theme)
+        precondition(privateStore.spaces.isEmpty && privateStore.windows.isEmpty)
+        print("PASS: space themes and window membership survive restart, temporary pages retain identity, and private windows stay separate")
     }
 
     private static func testCommandRanking() {

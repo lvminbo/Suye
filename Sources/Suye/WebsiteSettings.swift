@@ -50,6 +50,19 @@ struct WebsiteSettings: View {
         SettingsSectionHeading(title: "外部链接协议", symbol: "arrow.up.right.square")
         protocolRow("mailto", title: "邮件链接")
         protocolRow("tel", title: "电话链接")
+        SettingsSectionHeading(title: "连接安全", symbol: "lock.shield")
+        SettingsControlRow(title: "始终尝试使用 HTTPS", detail: "由 Chromium 尝试把网页连接升级到 HTTPS。") {
+            Toggle("", isOn: Binding(get: { preferences.values.websites.requireHTTPS == true },
+                                      set: { preferences.values.websites.requireHTTPS = $0 }))
+                .labelsHidden().toggleStyle(.switch).accessibilityLabel(tr("始终尝试使用 HTTPS"))
+        }
+        SettingsControlRow(title: "安全 DNS", detail: "选择指定提供商后，浏览器的域名查询将发送给该服务。") {
+            Picker(tr("安全 DNS"), selection: Binding(get: { preferences.values.websites.secureDNS },
+                                                     set: { preferences.values.websites.secureDNS = $0 })) {
+                Text(tr("使用内核默认设置")).tag(nil as WebsitePreferences.SecureDNS?)
+                ForEach(WebsitePreferences.SecureDNS.allCases, id: \.self) { option in Text(tr(option.title)).tag(Optional(option)) }
+            }.labelsHidden()
+        }
         SettingsSectionHeading(title: "Cookie", symbol: "cookie")
         SettingsControlRow(title: "阻止第三方 Cookie", detail: "部分嵌入式登录或网站功能可能需要第三方 Cookie。") {
             Toggle("", isOn: Binding(get: { preferences.values.websites.blockThirdPartyCookies ?? (PBEngine.websiteConfiguration()["blockThirdPartyCookies"] as? Bool ?? false) }, set: { preferences.values.websites.blockThirdPartyCookies = $0 }))

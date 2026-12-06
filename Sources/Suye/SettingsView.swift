@@ -18,6 +18,7 @@ struct SettingsView: View {
     @ObservedObject var store: BrowserStore
     @ObservedObject var updates: ApplicationUpdates
     @ObservedObject var bookmarkCloudSync: BookmarkCloudSync
+    @ObservedObject var tabCloudSync: TabCloudSync
     @EnvironmentObject var preferences: Preferences
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -30,6 +31,9 @@ struct SettingsView: View {
     @State private var importing = false
     @State private var clearing = false
     @State private var managingPasswords = false
+    @State private var managingAddresses = false
+    @State private var checkingSafety = false
+    @State private var managingProfiles = false
     @State private var changingDefaultBrowser = false
     @State private var isDefaultBrowser = false
     @State private var defaultBrowserChangeFailed = false
@@ -38,10 +42,11 @@ struct SettingsView: View {
     @State private var settingsBackupStatus: String?
     @State private var settingsBackupFailed = false
     @State private var confirmBookmarkAccount = false
-    init(store: BrowserStore, updates: ApplicationUpdates, bookmarkCloudSync: BookmarkCloudSync, initialSection: String = "通用") {
+    init(store: BrowserStore, updates: ApplicationUpdates, bookmarkCloudSync: BookmarkCloudSync, tabCloudSync: TabCloudSync, initialSection: String = "通用") {
         self.store = store
         self.updates = updates
         self.bookmarkCloudSync = bookmarkCloudSync
+        self.tabCloudSync = tabCloudSync
         _selection = State(initialValue: initialSection)
     }
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -101,6 +106,7 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshDefaultBrowser() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in refreshDefaultBrowser() }
         .sheet(isPresented: $importing) { BrowserImportPanel(store: store) }
+        .sheet(isPresented: $managingProfiles) { BrowserProfilesPanel() }
         .sheet(isPresented: $confirmBookmarkAccount) {
             SuyeDialog(title: tr("使用当前 Apple 账号？"),
                        message: tr("这台 Mac 上的 Suye 书签会和当前 Apple 账号中的 Suye 书签合并。"),
@@ -151,12 +157,7 @@ struct SettingsView: View {
     @ViewBuilder private var settingsContent: some View {
         switch selection {
         case "通用":
-            SettingsControlRow(title: "启动时", symbol: "arrow.clockwise") {
-                Picker(tr("启动时"), selection: $preferences.values.restoreSession) {
-                    Text(tr("继续上次的网页和布局")).tag(true)
-                    Text(tr("打开地址输入框")).tag(false)
-                }.labelsHidden().frame(width: 200)
-            }
+            StartupPageSettings(preferences: preferences)
             SettingsControlRow(title: "默认浏览器",
                                detail: defaultBrowserChangeFailed ? "未能将 Suye 设为默认浏览器" : "",
                                symbol: "globe") {
@@ -170,6 +171,9 @@ struct SettingsView: View {
             }
             SettingsControlRow(title: "浏览器资料", symbol: "tray.and.arrow.down") {
                 Button(tr("导入…")) { importing = true }
+            }
+            SettingsControlRow(title: "独立浏览资料", symbol: "person.crop.rectangle.stack") {
+                Button(tr("管理资料…")) { managingProfiles = true }
             }
             SettingsControlRow(title: "iCloud 书签同步",
                                detail: bookmarkCloudSync.status == .off
@@ -189,6 +193,7 @@ struct SettingsView: View {
                         .disabled(!bookmarkCloudSync.available)
                 }
             }
+            TabCloudSettings(sync: tabCloudSync).id("iCloud 标签页同步")
             SettingsControlRow(title: "设置备份", detail: "将 Suye 设置保存为 JSON 文件，或从备份恢复。", symbol: "doc.badge.arrow.up") {
                 HStack(spacing: 8) {
                     Button(tr("导出设置…"), action: exportSettings)
@@ -256,8 +261,22 @@ struct SettingsView: View {
             }
             WebsiteLanguageSettings(preferences: preferences)
         case "隐私与安全":
+            SettingsControlRow(title: "安全检查", symbol: "checkmark.shield") {
+                Button(tr("查看安全状态…")) { checkingSafety = true }
+                    .sheet(isPresented: $checkingSafety) {
+                        BrowserSafetyPanel(store: store, preferences: preferences, updates: updates) { section in
+                            selection = section
+                            focusID = nil
+                            checkingSafety = false
+                        }
+                    }
+            }
             SettingsControlRow(title: "网站密码", detail: "在本机钥匙串中保存 HTTPS 网站密码。", symbol: "key") {
                 Button(tr("管理密码…")) { managingPasswords = true }
+            }
+            SettingsControlRow(title: "联系地址", symbol: "envelope") {
+                Button(tr("管理联系地址…")) { managingAddresses = true }
+                    .sheet(isPresented: $managingAddresses) { BrowserAddressPanel() }
             }
             row("记录访问历史", "关闭后不再添加访问记录；已有历史保留。会话恢复与 Cookie 仍独立保存。") {
                 Toggle("", isOn: Binding(get: { preferences.values.websites.recordHistory }, set: { preferences.values.websites.recordHistory = $0 }))
@@ -490,6 +509,61 @@ struct SettingsView: View {
     private func chooseDownloadDirectory() {
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url { preferences.values.downloadDirectory = url.path }
+    }
+}
+
+private struct StartupPageSettings: View {
+    @ObservedObject var preferences: Preferences
+    @State private var newAddress = ""
+    @State private var home = ""
+    private var addresses: [String] { preferences.values.launchPages ?? [] }
+
+    var body: some View {
+        SettingsControlRow(title: "启动时", symbol: "arrow.clockwise") {
+            Picker(tr("启动时"), selection: Binding(get: { preferences.values.resolvedLaunchMode },
+                                                     set: { preferences.values.setLaunchMode($0) })) {
+                ForEach(PreferencesData.LaunchMode.allCases, id: \.self) { Text(tr($0.title)).tag($0) }
+            }.labelsHidden().frame(width: 218)
+        }
+        if preferences.values.resolvedLaunchMode == .websites {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(addresses, id: \.self) { address in
+                    HStack {
+                        Text(address).lineLimit(1).textSelection(.enabled)
+                        Spacer()
+                        SettingsIconButton("minus.circle", title: "移除") {
+                            preferences.values.launchPages = addresses.filter { $0 != address }
+                        }
+                    }
+                }
+                HStack {
+                    TextField(tr("启动网址"), text: $newAddress, prompt: Text("https://example.com")).onSubmit(addAddress)
+                    Button(tr("添加"), action: addAddress)
+                        .disabled(PreferencesData.webAddress(newAddress) == nil || addresses.count >= 20)
+                }
+            }.padding(.bottom, 9)
+        }
+        SettingsControlRow(title: "主页", symbol: "house") {
+            TextField(tr("主页网址"), text: $home, prompt: Text("https://example.com"))
+                .frame(maxWidth: 220).onSubmit(saveHome)
+            Button(tr("保存"), action: saveHome).disabled(!validHome || normalizedHome == preferences.values.homePage)
+        }
+        .onAppear { home = preferences.values.homePage ?? "" }
+        .onChange(of: preferences.values.homePage) { _, value in home = value ?? "" }
+    }
+
+    private var normalizedHome: String? { PreferencesData.webAddress(home) }
+    private var validHome: Bool { home.trimmingCharacters(in: .whitespaces).isEmpty || normalizedHome != nil }
+
+    private func addAddress() {
+        guard let address = PreferencesData.webAddress(newAddress), !addresses.contains(address), addresses.count < 20 else { return }
+        preferences.values.launchPages = addresses + [address]
+        newAddress = ""
+    }
+
+    private func saveHome() {
+        guard validHome else { return }
+        preferences.values.homePage = normalizedHome
     }
 }
 private struct DownloadOpenRules: View {

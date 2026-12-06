@@ -13,12 +13,16 @@ struct FavoriteTabRows: View {
     private enum Row: Hashable {
         case folder(UUID)
         case tab(UUID)
-        case pull(UUID, Int)
+        case pull(UUID, String)
         case liveStatus(UUID)
     }
     private struct Entry: Identifiable {
         var id: Row
         var depth: Int
+    }
+    private struct LiveRefresh: Equatable {
+        let folder: FavoriteFolder
+        let credentialRevision: UInt64
     }
     private var entries: [Entry] {
         var tabsByFolder = Dictionary(grouping: store.favoriteTabIDs) { store.favoriteFolderID(for: $0) }
@@ -36,9 +40,9 @@ struct FavoriteTabRows: View {
             let folders = (foldersByParent[parent] ?? []).flatMap { folder in
                 let header = Entry(id: .folder(folder.id), depth: depth)
                 guard !folder.collapsed else { return [header] }
-                if folder.githubRepository != nil {
+                if folder.isLive {
                     let content = store.liveFolderContent[folder.id] ?? LiveFolderContent()
-                    let pulls = content.pulls.map { Entry(id: .pull(folder.id, $0.number), depth: depth + 1) }
+                    let pulls = content.pulls.map { Entry(id: .pull(folder.id, $0.id), depth: depth + 1) }
                     let status = content.status.isEmpty && !pulls.isEmpty ? [] : [Entry(id: .liveStatus(folder.id), depth: depth + 1)]
                     return [header] + status + pulls
                 }
@@ -89,7 +93,7 @@ struct FavoriteTabRows: View {
                 let label = HStack(spacing: 7) {
                     Image(systemName: folder.collapsed ? "chevron.right" : "chevron.down")
                         .font(.system(size: 8, weight: .semibold)).frame(width: 9)
-                    Image(systemName: folder.githubRepository == nil ? "folder" : "arrow.triangle.2.circlepath").font(.system(size: 12))
+                    Image(systemName: folder.isLive ? "arrow.triangle.2.circlepath" : "folder").font(.system(size: 12))
                     Text(folder.title).lineLimit(1)
                     Spacer(minLength: 0)
                 }.font(.system(size: 12, weight: .medium)).foregroundStyle(sidebarPalette?.text.secondary.color ?? .primary)
@@ -107,19 +111,18 @@ struct FavoriteTabRows: View {
                                       onSelect: { store.toggleFavoriteFolder(id) })
                     }
                     .background { TabDropAnchor(kind: .favoriteFolder(id), windowID: window.id) }
-                    .task(id: folder.collapsed ? nil : folder.githubRepository) {
-                        guard !folder.collapsed, folder.githubRepository != nil else { return }
+                    .task(id: LiveRefresh(folder: folder, credentialRevision: folder.githubSearch == nil ? 0 : store.gitHubAccessRevision)) {
+                        guard !folder.collapsed, folder.isLive else { return }
                         while !Task.isCancelled {
                             await store.refreshLiveFolder(id)
                             try? await Task.sleep(nanoseconds: 300_000_000_000)
                         }
                     }
             }
-        case .pull(let folderID, let number):
-            if let pull = store.liveFolderContent[folderID]?.pulls.first(where: { $0.number == number }),
-               let source = store.favoriteFolders.first(where: { $0.id == folderID })?.githubRepository,
-               let repository = GitHubRepository(source) {
-                let url = repository.pullURL(number)
+        case .pull(let folderID, let pullID):
+            if let pull = store.liveFolderContent[folderID]?.pulls.first(where: { $0.id == pullID }),
+               let folder = store.favoriteFolders.first(where: { $0.id == folderID }),
+               let url = folder.githubRepository.flatMap(GitHubRepository.init)?.pullURL(pull.number) ?? pull.address {
                 Button {
                     if let existing = window.ids.first(where: { store.tabs[$0]?.url == url }) { store.selectTab(existing) }
                     else { store.newTab(url: url, in: window) }
@@ -129,7 +132,7 @@ struct FavoriteTabRows: View {
                         .modifier(LiveFolderRowStyle(height: preferences.values.resolvedTabRowHeight))
                 }.buttonStyle(ChromeIconButtonStyle())
                     .background { TabDropAnchor(kind: .liveFolderContent(folderID), windowID: window.id) }
-                    .help("#\(number) " + pull.title)
+                    .help("#\(pull.number) " + pull.title + "\n" + url)
             }
         case .liveStatus(let id):
             let content = store.liveFolderContent[id] ?? LiveFolderContent()
@@ -145,7 +148,7 @@ struct FavoriteTabRows: View {
     private func folderMenu(_ folder: FavoriteFolder) -> NSMenu {
         let menu = NSMenu()
         let id = folder.id
-        if folder.githubRepository != nil {
+        if folder.isLive {
             let refresh = ActionMenuItem(tr("刷新拉取请求")) { Task { await store.refreshLiveFolder(id, manually: true) } }
             refresh.isEnabled = store.liveFolderContent[id]?.loading != true
             menu.addItem(refresh)
@@ -216,10 +219,16 @@ struct FavoriteFolderEditor: View {
     @FocusState private var focused: FocusTarget?
     @State private var title = ""
     @State private var repositoryText = ""
-    private var repository: GitHubRepository? { GitHubRepository(repositoryText) }
+    @State private var mode: GitHubPullSearch.Mode?
+    @State private var team = ""
+    @State private var token = ""
+    @State private var connected = false
+    @State private var accessError = false
+    private var repository: GitHubRepository? { mode == nil ? GitHubRepository(repositoryText) : nil }
+    private var search: GitHubPullSearch? { mode.flatMap { GitHubPullSearch(mode: $0, repository: repositoryText, team: team) } }
     private var name: String {
         let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty && request.isLive ? String((repository?.path ?? "").prefix(80)) : text
+        return text.isEmpty && request.isLive ? String((repository?.path ?? mode.map { tr($0.title) } ?? "").prefix(80)) : text
     }
     private var heading: String {
         if request.isLive { return request.folderID == nil ? "新建动态文件夹" : "编辑动态文件夹" }
@@ -229,10 +238,32 @@ struct FavoriteFolderEditor: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(tr(heading)).font(.title3)
             if request.isLive {
-                TextField(tr("GitHub 公开仓库"), text: $repositoryText, prompt: Text("owner/repository"))
+                Picker(tr("拉取请求来源"), selection: $mode) {
+                    Text(tr("GitHub 公开仓库")).tag(nil as GitHubPullSearch.Mode?)
+                    ForEach(GitHubPullSearch.Mode.allCases, id: \.self) { Text(tr($0.title)).tag(Optional($0)) }
+                }
+                TextField(tr(mode == nil ? "GitHub 公开仓库" : "按仓库筛选（可选）"), text: $repositoryText, prompt: Text("owner/repository"))
                     .textFieldStyle(.roundedBorder).focused($focused, equals: .repository).onSubmit(save)
-                Text(tr("展开后会显示这个仓库最近更新的打开的拉取请求。"))
-                    .font(.caption).foregroundStyle(.secondary)
+                if mode == .teamReview {
+                    TextField(tr("GitHub 团队"), text: $team, prompt: Text("organization/team")).textFieldStyle(.roundedBorder)
+                }
+                if mode != nil {
+                    SecureField(tr("GitHub 访问令牌"), text: $token).textFieldStyle(.roundedBorder)
+                    Text(tr("使用具有所需仓库读取权限的令牌。Suye 将令牌存入本机钥匙串。"))
+                        .font(.caption).foregroundStyle(.secondary)
+                    if connected {
+                        Button(tr("断开 GitHub 授权")) {
+                            if GitHubLiveAccess.disconnect() {
+                                connected = false
+                                store.resetGitHubSearchResults()
+                            } else { accessError = true }
+                        }
+                    }
+                    if accessError { Text(tr("无法更新 GitHub 授权")).foregroundStyle(.red) }
+                } else {
+                    Text(tr("展开后会显示这个仓库最近更新的打开的拉取请求。"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             TextField(tr(request.isLive ? "目录名称（可选）" : "目录名称"), text: $title)
                 .textFieldStyle(.roundedBorder).focused($focused, equals: .title).onSubmit(save)
@@ -240,16 +271,28 @@ struct FavoriteFolderEditor: View {
                 Spacer()
                 Button(tr("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(tr("保存"), action: save).keyboardShortcut(.defaultAction)
-                    .disabled(!store.canEditFavoriteFolder(request, title: name, in: window, repository: repository))
+                    .disabled(!canSave)
             }
         }.padding(24).frame(width: 360).onAppear {
             let folder = store.favoriteFolders.first { $0.id == request.folderID }
             title = folder?.title ?? ""
-            repositoryText = folder?.githubRepository ?? ""
+            repositoryText = folder?.githubSearch?.repository ?? folder?.githubRepository ?? ""
+            mode = folder?.githubSearch?.mode
+            team = folder?.githubSearch?.team ?? ""
+            if request.isLive { connected = GitHubLiveAccess.configured }
             focused = request.isLive ? .repository : .title
         }
     }
+    private var canSave: Bool {
+        (!request.isLive || mode == nil || (token.isEmpty ? connected : GitHubLiveAccess.accepts(token))) &&
+            store.canEditFavoriteFolder(request, title: name, in: window, repository: repository, search: search)
+    }
     private func save() {
-        if store.editFavoriteFolder(request, title: name, in: window, repository: repository) { dismiss() }
+        guard canSave else { return }
+        if mode != nil, !token.isEmpty {
+            guard GitHubLiveAccess.save(token) else { accessError = true; return }
+            store.resetGitHubSearchResults()
+        }
+        if store.editFavoriteFolder(request, title: name, in: window, repository: repository, search: search) { dismiss() }
     }
 }

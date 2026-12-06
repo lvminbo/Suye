@@ -1,5 +1,6 @@
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 enum SuyeMain {
@@ -54,7 +55,8 @@ enum SuyeMain {
         diagnostics.finishStartup()
         PBEngine.shutdown()
         if delegate.restartRequested {
-            let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/open"); process.arguments = ["-n", Bundle.main.bundlePath]
+            let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            process.arguments = ["-n", Bundle.main.bundlePath, "--args"] + LocalFiles.restartProfileArguments
             do { try process.run() }
             catch { diagnostics.record(.error, "startup.restart_failed", error: error) }
         }
@@ -77,9 +79,14 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     let store: BrowserStore
     private let updates = ApplicationUpdates()
     private lazy var bookmarkCloudSync = BookmarkCloudSync(bookmarks: store.bookmarkService)
+    private lazy var tabCloudSync = TabCloudSync(store: store)
     private var privateStore: BrowserStore?
+    private var guestStore: BrowserStore?
     var controllers: [UUID: BrowserWindowController] = [:]
     private var settingsWindow: NSWindow?
+    private var taskManagerWindow: NSWindow?
+    private var pdfToolsWindows: [UUID: PDFToolsController] = [:]
+    private var taskManagerCloseObservation: AnyCancellable?
     private var aboutWindow: NSWindow?
     private var bookmarkManagerWindow: NSWindow?
     private var bookmarkEditorWindow: NSWindow?
@@ -88,8 +95,10 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     private var keyboardMonitor: Any?
     private var noticeObservation: AnyCancellable?
     private var privateNoticeObservation: AnyCancellable?
+    private var guestNoticeObservation: AnyCancellable?
     private lazy var globalBrowsingShortcuts = GlobalBrowsingShortcuts { [weak self] in self?.openFromGlobalShortcut() }
     private var archiveTimer: Timer?
+    private var powerStateObservation: AnyCancellable?
     private var memoryPressure: DispatchSourceMemoryPressure?
     private var queueURLs: [URL] = []
     private var appliedPreferences: PreferencesData?
@@ -103,6 +112,9 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         pressure.setEventHandler { [weak self] in self?.store.suspendInactiveTabs(underPressure: true) }
         pressure.resume()
         memoryPressure = pressure
+        powerStateObservation = NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.store.suspendInactiveTabs() }
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .mouseMoved, .leftMouseDown, .leftMouseDragged]) { [weak self] event in
             guard let self else { return event }
             if let window = self.browserWindow {
@@ -144,7 +156,9 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 return event
             }
             if event.type == .flagsChanged {
-                if !event.modifierFlags.contains(.control) { self.store.finishTabCycle(); self.privateStore?.finishTabCycle() }
+                if !event.modifierFlags.contains(.control) {
+                    self.store.finishTabCycle(); self.privateStore?.finishTabCycle(); self.guestStore?.finishTabCycle()
+                }
             } else if event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
                       let request = self.browserWindow?.websitePermission?.request {
                 request.resolve(.dismiss)
@@ -207,12 +221,13 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 self.aboutWindow?.title = tr("关于 Suye")
                 self.updates.languageDidChange()
                 self.onboardingController?.window?.title = tr("Suye")
-                self.controllers.values.forEach { $0.window?.title = tr($0.store.isPrivate ? "无痕窗口" : "Suye") }
+                self.controllers.values.forEach { $0.window?.title = $0.state.webApp?.title ?? BrowserWindowController.title(for: $0.store) }
                 self.bookmarkManagerWindow?.title = tr("书签"); self.bookmarkEditorWindow?.title = tr("书签")
             }
             if previous?.language != next.language || previous?.zoom != next.zoom || previous?.downloadDirectory != next.downloadDirectory || previous?.askDownload != next.askDownload || previous?.resolvedSidebarAppearance.followPage != next.resolvedSidebarAppearance.followPage || previous?.browsing != next.browsing || previous?.websites != next.websites || previous?.siteAppearances != next.siteAppearances {
                 self.store.tabs.values.forEach { $0.applyPreferences() }
                 self.privateStore?.tabs.values.forEach { $0.applyPreferences() }
+                self.guestStore?.tabs.values.forEach { $0.applyPreferences() }
             }
         }
         preferences.apply()
@@ -229,7 +244,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
-        updates.start()
+        if LocalFiles.namedProfileID == nil { updates.start() }
         rebuildMenus()
         if PBEngine.ready() { engineReady() }
     }
@@ -253,6 +268,7 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         preferences.applyWebsitePreferences()
+        store.loadInstalledWebApps()
         store.startBookmarkService()
         bookmarkCloudSync.start()
         queueURLs.append(contentsOf: externalWebURLs(CommandLine.arguments.dropFirst().compactMap { argument in
@@ -262,9 +278,10 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         beginBrowsing()
     }
     private func beginBrowsing() {
-        if store.windows.isEmpty && queueURLs.isEmpty { store.newWindow() }
+        if store.windows.isEmpty && queueURLs.isEmpty { store.openLaunchPages() }
         else { for window in store.windows where controllers[window.id] == nil { showBrowser(window, store: store) } }
         openQueuedURLs()
+        tabCloudSync.start()
         store.archiveInactiveTabs()
         if archiveTimer == nil {
             let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
@@ -351,30 +368,36 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             DiagnosticLog.shared.record(.error, "window.open_failed", ["kind": kind])
         }
     }
-    private func openPrivateWindow() {
+    private func openPrivateWindow(guest: Bool = false) {
         guard PBEngine.ready(), !store.isQuitting else { return }
-        if let privateStore { privateStore.newWindow(); return }
-        let session = BrowserStore(preferences: preferences, isPrivate: true)
-        privateStore = session
-        privateNoticeObservation = observeNotices(in: session)
+        if let existing = guest ? guestStore : privateStore { existing.newWindow(); return }
+        let session = BrowserStore(preferences: preferences, isPrivate: true, isGuest: guest)
+        if guest {
+            guestStore = session
+            guestNoticeObservation = observeNotices(in: session)
+        } else {
+            privateStore = session
+            privateNoticeObservation = observeNotices(in: session)
+        }
         session.createWindow = { [weak self, weak session] window in
             if let self, let session { self.showBrowser(window, store: session) }
         }
         session.closeWindow = { [weak self, weak session] id in
             guard let self else { return }
             self.controllers.removeValue(forKey: id)?.window?.close()
-            if let session, session.windows.isEmpty, self.privateStore === session {
-                self.privateNoticeObservation = nil
-                self.privateStore = nil
-            }
+            guard let session, session.windows.isEmpty else { return }
+            if self.privateStore === session { self.privateNoticeObservation = nil; self.privateStore = nil }
+            if self.guestStore === session { self.guestNoticeObservation = nil; self.guestStore = nil }
         }
         session.activateWindow = store.activateWindow
         session.minimizeWindow = store.minimizeWindow
         session.requestWindowClose = store.requestWindowClose
         session.pageCloseConfirmationWindow = store.pageCloseConfirmationWindow
-        session.showSettings = store.showSettings
-        session.showTabSettings = store.showTabSettings
-        session.showAppearanceSettings = store.showAppearanceSettings
+        if !guest {
+            session.showSettings = store.showSettings
+            session.showTabSettings = store.showTabSettings
+            session.showAppearanceSettings = store.showAppearanceSettings
+        }
         session.newWindow()
     }
     private func openAbout() {
@@ -390,13 +413,57 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         }
         aboutWindow?.makeKeyAndOrderFront(nil)
     }
+    private func openTaskManager() {
+        if let taskManagerWindow { taskManagerWindow.makeKeyAndOrderFront(nil); return }
+        PBEngine.setBrowserTaskSampling(true)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 400),
+                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.title = tr("浏览器任务管理器")
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 510, height: 270)
+        window.contentView = NSHostingView(rootView: BrowserTaskPanel(store: activeStore))
+        taskManagerWindow = window
+        taskManagerCloseObservation = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+            .sink { [weak self] _ in
+                PBEngine.setBrowserTaskSampling(false)
+                self?.taskManagerWindow = nil
+                self?.taskManagerCloseObservation = nil
+            }
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+    }
+    private func openPDFTools() {
+        let current = activeWindow.flatMap { activeStore.focusedTab(in: $0)?.url }.flatMap { URL(string: $0) }
+        if let current, current.isFileURL, current.pathExtension.lowercased() == "pdf" {
+            showPDFTools(current)
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.allowsMultipleSelection = false
+        panel.begin { [weak self] response in
+            if response == .OK, let url = panel.url { self?.showPDFTools(url) }
+        }
+    }
+    private func showPDFTools(_ url: URL) {
+        guard let workspace = PDFWorkspace(url: url) else {
+            activeStore.message = .init(title: tr("无法打开此 PDF"), symbol: "doc")
+            return
+        }
+        let id = UUID()
+        let controller = PDFToolsController(workspace: workspace)
+        controller.didClose = { [weak self] in self?.pdfToolsWindows.removeValue(forKey: id) }
+        pdfToolsWindows[id] = controller
+        controller.showWindow(nil)
+    }
     func openSettings(section: String? = nil) {
+        guard !activeStore.isGuest else { return }
         if settingsWindow == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 590), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false; window.title = tr("Suye 设置"); window.minSize = NSSize(width: 760, height: 540)
-            window.contentView = NSHostingView(rootView: SettingsView(store: store, updates: updates, bookmarkCloudSync: bookmarkCloudSync, initialSection: section ?? "通用").environmentObject(preferences)); window.center(); settingsWindow = window
+            window.contentView = NSHostingView(rootView: SettingsView(store: store, updates: updates, bookmarkCloudSync: bookmarkCloudSync, tabCloudSync: tabCloudSync, initialSection: section ?? "通用").environmentObject(preferences)); window.center(); settingsWindow = window
         } else if let section {
-            settingsWindow?.contentView = NSHostingView(rootView: SettingsView(store: store, updates: updates, bookmarkCloudSync: bookmarkCloudSync, initialSection: section).environmentObject(preferences))
+            settingsWindow?.contentView = NSHostingView(rootView: SettingsView(store: store, updates: updates, bookmarkCloudSync: bookmarkCloudSync, tabCloudSync: tabCloudSync, initialSection: section).environmentObject(preferences))
         }
         settingsWindow?.makeKeyAndOrderFront(nil)
         recordWindow(settingsWindow, kind: "settings")
@@ -470,8 +537,15 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
     @objc func suyeWillQuit() -> Bool {
+        if let document = pdfToolsWindows.values.first(where: { $0.workspace.edited })?.window {
+            document.makeKeyAndOrderFront(nil)
+            document.performClose(nil)
+            updates.quitWasCancelled()
+            return false
+        }
         guard store.beginQuitting() else { updates.quitWasCancelled(); return false }
         _ = privateStore?.beginQuitting()
+        _ = guestStore?.beginQuitting()
         PBEngine.setClearsWebsiteDataOnQuit(preferences.values.websites.clearWebsiteDataOnQuit == true)
         return true
     }
@@ -479,12 +553,13 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         restartRequested = false
         store.cancelQuitting()
         privateStore?.cancelQuitting()
+        guestStore?.cancelQuitting()
         updates.quitWasCancelled()
     }
     @objc private func downloadUpdated(_ note: Notification) {
         guard let data = note.userInfo as? [String: Any] else { return }
         if let id = data["privateSession"] as? String, !id.isEmpty {
-            if let privateStore, privateStore.privateSession?.identifier == id { privateStore.updateDownload(data) }
+            [privateStore, guestStore].compactMap { $0 }.first { $0.privateSession?.identifier == id }?.updateDownload(data)
         } else { store.updateDownload(data) }
     }
     private func menu(_ title: String, into main: NSMenu, items: [NSMenuItem]) {
@@ -541,11 +616,18 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 if let window = self.activeWindow { self.activeStore.toggleNewTabInput(in: window) }
                 else { self.store.newWindow() }
             },
-            ActionMenuItem(tr("新建窗口"), key: "n") { [weak self] in if PBEngine.handleExtensionCommand("IDC_NEW_WINDOW") { return }; self?.store.newWindow() },
+            ActionMenuItem(tr("新建窗口"), key: "n") { [weak self] in
+                if PBEngine.handleExtensionCommand("IDC_NEW_WINDOW") { return }
+                guard let self else { return }
+                if self.activeStore.isGuest { self.activeStore.newWindow() }
+                else { self.store.newWindow(spaceID: self.normalWindow?.spaceID) }
+            },
             ActionMenuItem(tr("新建临时浏览窗口"), key: "n", modifiers: [.command, .option]) { [weak self] in
                 self?.activeStore.newWindow(quickLink: true)
             },
             ActionMenuItem(tr("新建无痕窗口"), key: "n", modifiers: [.command, .shift]) { [weak self] in self?.openPrivateWindow() },
+            ActionMenuItem(tr("新建访客窗口")) { [weak self] in self?.openPrivateWindow(guest: true) },
+            ActionMenuItem(tr("打开 PDF 工具…")) { [weak self] in self?.openPDFTools() },
             ActionMenuItem(tr("关闭标签页"), key: "w") { [weak self] in
                 guard let self else { return }
                 guard NSApp.keyWindow?.sheetParent == nil, NSApp.keyWindow?.attachedSheet == nil else { return }
@@ -553,8 +635,11 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 if let aboutWindow = self.aboutWindow, aboutWindow.isKeyWindow { aboutWindow.performClose(nil) }
                 else if NSApp.keyWindow === self.onboardingController?.window { self.onboardingController?.window?.performClose(nil) }
                 else if NSApp.keyWindow === self.settingsWindow { self.settingsWindow?.performClose(nil) }
+                else if NSApp.keyWindow === self.taskManagerWindow { self.taskManagerWindow?.performClose(nil) }
+                else if let pdf = self.pdfToolsWindows.values.first(where: { $0.window === NSApp.keyWindow }) { pdf.window?.performClose(nil) }
                 else if NSApp.keyWindow === self.bookmarkManagerWindow { self.bookmarkManagerWindow?.performClose(nil) }
                 else if NSApp.keyWindow === self.bookmarkEditorWindow { self.bookmarkEditorWindow?.performClose(nil) }
+                else if self.browserWindow?.webApp != nil { NSApp.keyWindow?.performClose(nil) }
                 else if let preview = self.browserWindow?.preview { self.activeStore.close(preview.id) }
                 else if let window = self.activeWindow {
                     let selected = window.selectedSidebarTabs.intersection(self.activeStore.ordinaryTabIDs(in: window))
@@ -611,6 +696,13 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, let window = self.activeWindow else { return }; self.activeStore.openAddress(in: window)
             },
             ActionMenuItem(tr("显示或隐藏侧栏"), key: "s") { [weak self] in guard let self, let window = self.activeWindow else { return }; self.activeStore.performCommand(.toggleSidebar, in: window) },
+            ActionMenuItem(tr("搜索标签页…"), key: "a", modifiers: [.command, .shift]) { [weak self] in
+                if let window = self?.activeWindow, !window.isQuickLink { window.showsTabSearch = true }
+            },
+            ActionMenuItem(tr("打开主页")) { [weak self] in
+                guard let self else { return }
+                self.activeStore.openHomePage(in: self.activeWindow)
+            },
             ActionMenuItem(tr("刷新"), key: "r") { [weak self] in
                 if PBEngine.handleExtensionCommand("IDC_RELOAD") { return }
                 if let self, let window = self.activeWindow { self.activeStore.focusedTab(in: window)?.web?.reload() }
@@ -622,12 +714,64 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             commandItem(.history, key: "h", modifiers: [.command, .shift]),
             commandItem(.archive),
             commandItem(.fillPassword),
+            {
+                let item = ActionMenuItem(tr("填写联系地址…")) { [weak self] in
+                    guard let self, let window = self.browserWindow, let tab = self.activeStore.focusedTab(in: window),
+                          !self.activeStore.isPrivate, window.preview == nil,
+                          WebsiteOrigin.parse(tab.url)?.hasPrefix("https://") == true else { return }
+                    window.addressFillTarget = BrowserFormTarget(tab: tab, url: tab.url)
+                }
+                item.enabledWhen = { [weak self] in
+                    guard let self, !self.activeStore.isPrivate, let window = self.browserWindow, window.preview == nil,
+                          let url = self.activeStore.focusedTab(in: window)?.url else { return false }
+                    return WebsiteOrigin.parse(url)?.hasPrefix("https://") == true
+                }
+                return item
+            }(),
             commandItem(.readerMode), commandItem(.pictureInPicture), commandItem(.playPauseMedia),
+            ActionMenuItem(tr("媒体控制…")) { [weak self] in self?.activeWindow?.showsMediaControls = true },
+            {
+                let currentAddress: () -> String? = { [weak self] in
+                    guard let self, !self.activeStore.isPrivate, let window = self.browserWindow,
+                          let tab = self.activeStore.focusedTab(in: window), WebsiteOrigin.parse(tab.url)?.hasPrefix("https://") == true else { return nil }
+                    return tab.url
+                }
+                let item = ActionMenuItem(tr("在 Chromium 兼容窗口中打开…")) { [weak self] in
+                    guard let self, let address = currentAddress() else { return }
+                    if !PBEngine.openCompatibilityWindow(withURL: address) {
+                        self.activeStore.message = .init(title: tr("无法打开 Chromium 兼容窗口"), symbol: "macwindow")
+                    }
+                }
+                item.enabledWhen = { currentAddress() != nil }
+                return item
+            }(),
             commandItem(.saveToReadingList), commandItem(.readingList), commandItem(.feeds),
             commandItem(.bookmarks, key: "b", modifiers: [.command, .option]),
             commandItem(.downloads, key: "j", modifiers: [.command, .shift]),
             commandItem(.capturePage),
+            ActionMenuItem(tr("分享网页二维码…")) { [weak self] in
+                guard let self, let window = self.activeWindow,
+                      let address = self.activeStore.focusedTab(in: window)?.url, AddressCopyText.isWebLink(address) else { return }
+                window.shareQRCode = address
+            },
             commandItem(.developerTools, key: "i", modifiers: [.command, .option]), .separator(),
+            ActionMenuItem(tr("浏览器任务管理器")) { [weak self] in self?.openTaskManager() },
+            ActionMenuItem(tr("网站应用…")) { [weak self] in
+                guard let self, !self.activeStore.isPrivate else { return }
+                self.activeWindow?.webAppsRequest = WebAppsRequest()
+            },
+            ActionMenuItem(tr("安装当前网站为应用…")) { [weak self] in
+                guard let self, !self.activeStore.isPrivate, let window = self.browserWindow, !window.isQuickLink,
+                      let tab = self.activeStore.focusedTab(in: window), let page = tab.web, !tab.loading,
+                      WebsiteOrigin.parse(tab.url)?.hasPrefix("https://") == true else { return }
+                let address = tab.url
+                page.readWebAppManifest { [weak self, weak window, weak tab, weak page] manifest in
+                    guard let self, let window, let tab, let page, tab.web === page, tab.url == address,
+                          self.activeStore.focusedTab(in: window) === tab, !window.closing,
+                          let app = InstalledWebApp(page: address, title: tab.displayTitle, manifest: manifest ?? ["url": address]) else { return }
+                    window.webAppsRequest = WebAppsRequest(candidate: app)
+                }
+            },
             commandItem(.focusNextPane, key: KeyboardAction.focusNextPane.key, modifiers: [.command, .option]),
             commandItem(.swapSplitPanes), commandItem(.equalizeSplit), commandItem(.toggleSplitLinks),
             commandItem(.saveSplit), commandItem(.savedSplits),
@@ -653,6 +797,10 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 final class BrowserWindowController: NSWindowController, NSWindowDelegate {
+    static func title(for store: BrowserStore) -> String {
+        if store.isPrivate { return tr(store.privateWindowTitle) }
+        return BrowserProfileRegistry.currentName.map { "Suye · " + $0 } ?? "Suye"
+    }
     let state: BrowserWindowState
     let store: BrowserStore
     var didClose: (() -> Void)?
@@ -665,7 +813,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let window = BrowserNativeWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.acceptsMouseMovedEvents = true
         window.collectionBehavior.insert(.fullScreenPrimary)
-        window.title = tr(store.isPrivate ? "无痕窗口" : "Suye"); window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.isReleasedWhenClosed = false
+        window.title = state.webApp?.title ?? Self.title(for: store); window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.isReleasedWhenClosed = false
         if store.isPrivate { window.isRestorable = false }
         window.identifier = NSUserInterfaceItemIdentifier(state.id.uuidString)
         window.minSize = state.isQuickLink ? NSSize(width: 460, height: 350) : NSSize(width: 820, height: 550)

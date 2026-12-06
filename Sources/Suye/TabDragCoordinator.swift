@@ -5,6 +5,7 @@ struct TabDropAnchor: NSViewRepresentable {
         case sidebar, group(UUID), tabRow(UUID), pane(UUID), emptyPage, residentArea, resident(ResidentReference), favoriteArea, favoriteDivider
         case liveFolderContent(UUID)
         case favoriteFolder(UUID), favoriteRow(UUID, UUID?)
+        case horizontalStrip, horizontalGroup(UUID)
     }
     let kind: Kind
     let windowID: UUID
@@ -265,6 +266,18 @@ final class TabDragCoordinator {
             let target = frame.height < 24 ? frame.insetBy(dx: 4, dy: (frame.height - 28) / 2) : frame.insetBy(dx: 4, dy: 4)
             return Proposal(action: .resident(window: windowID, before: before), window: window,
                             rect: insertion?.rect ?? target, label: tr("松开以常驻"), style: insertion == nil ? "resident" : "resident-line")
+        }
+        if let strip = candidates.first(where: { $0.kind == .horizontalStrip }), let frame = strip.screenRect, frame.contains(point) {
+            let rows = candidates.compactMap { region -> (UUID, NSRect)? in
+                guard case .horizontalGroup(let first) = region.kind, first != id, let rect = region.screenRect else { return nil }
+                return (first, rect)
+            }.sorted { $0.1.midX < $1.1.midX }
+            let next = rows.first { point.x < $0.1.midX }
+            let action = TabDropAction.tab(window: windowID, before: next?.0)
+            guard canDrop(action) else { return Proposal(window: window) }
+            let x = next?.1.minX ?? rows.last?.1.maxX ?? frame.minX + 6
+            return Proposal(action: action, window: window,
+                            rect: NSRect(x: x - 1.5, y: frame.minY + 4, width: 3, height: max(1, frame.height - 8)), style: "line")
         }
         if let sidebar = candidates.first(where: { $0.kind == .sidebar }), let frame = sidebar.screenRect, frame.contains(point) {
             if !opensResidentCopy, !store.isResidentTab(id), store.preferences.values.dragSplit,

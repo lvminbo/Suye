@@ -20,6 +20,7 @@
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_fill_layout.h"
 #include "include/views/cef_window.h"
+#include "include/cef_task_manager.h"
 #include <map>
 #include <memory>
 #include <cmath>
@@ -27,11 +28,13 @@
 #include <tuple>
 #include "BookmarkIdentity.h"
 #include "LoginFillScript.h"
+#include "AddressFillScript.h"
 #include "PageTranslationScripts.h"
 #include "ReaderScript.h"
 #include "SiteAppearanceScripts.h"
 
 static std::unique_ptr<CefScopedLibraryLoader> loader;
+static CefRefPtr<CefTaskManager> browserTaskManager;
 static void (^diagnosticHandler)(NSString *, NSString *, NSInteger);
 static void Diagnostics(NSString *level, NSString *event, NSInteger code = 0) {
   if(diagnosticHandler) diagnosticHandler(level,event,code);
@@ -385,6 +388,32 @@ class ExtensionClient final : public CefClient, public CefLifeSpanHandler, publi
 };
 CefRefPtr<CefClient> EngineApp::GetDefaultClient() { return new ExtensionClient; }
 @implementation PBEngine
++ (void)setBrowserTaskSampling:(BOOL)enabled {
+  if (!self.ready || !CefCurrentlyOn(TID_UI)) return;
+  if (!enabled) browserTaskManager = nullptr;
+  else if (!browserTaskManager) browserTaskManager = CefTaskManager::GetTaskManager();
+}
++ (NSArray<NSDictionary<NSString *, NSNumber *> *> *)browserTasks {
+  if (!self.ready || !CefCurrentlyOn(TID_UI)) return @[];
+  const auto manager = browserTaskManager;
+  CefTaskManager::TaskIdList identifiers;
+  if (!manager || !manager->GetTaskIdsList(identifiers)) return @[];
+  NSMutableArray<NSDictionary<NSString *, NSNumber *> *> *rows = [NSMutableArray arrayWithCapacity:identifiers.size()];
+  for (const auto identifier : identifiers) {
+    CefTaskInfo info;
+    if (!manager->GetTaskInfo(identifier, info)) continue;
+    [rows addObject:@{@"id": @(identifier), @"type": @(info.type), @"memory": @(info.memory),
+                      @"cpu": @(info.cpu_usage), @"killable": @(info.type != CEF_TASK_TYPE_BROWSER && info.is_killable)}];
+  }
+  return rows;
+}
++ (BOOL)endBrowserTask:(int64_t)identifier {
+  if (!self.ready || !CefCurrentlyOn(TID_UI)) return NO;
+  const auto manager = browserTaskManager;
+  CefTaskInfo info;
+  return manager && manager->GetTaskInfo(identifier, info) && info.type != CEF_TASK_TYPE_BROWSER &&
+      info.is_killable && manager->KillTask(identifier);
+}
 + (void)setDiagnosticHandler:(void (^)(NSString *, NSString *, NSInteger))handler {
   diagnosticHandler=[handler copy];
 }
@@ -405,6 +434,8 @@ CefRefPtr<CefClient> EngineApp::GetDefaultClient() { return new ExtensionClient;
     CefString(&settings.keychain_account_name) = keychainAccount.UTF8String;
   }
   settings.no_sandbox = false;
+  NSString *policyDomain=NSBundle.mainBundle.bundleIdentifier;
+  if(policyDomain.length) CefString(&settings.chrome_policy_id)=policyDomain.UTF8String;
   CefString(&settings.root_cache_path) = path.UTF8String;
   CefString(&settings.cache_path) = [path stringByAppendingPathComponent:@"Default"].UTF8String;
   CefString(&settings.locale) = locale.UTF8String;
@@ -437,6 +468,15 @@ CefRefPtr<CefClient> EngineApp::GetDefaultClient() { return new ExtensionClient;
   const bool opened=extensionBrowser && extensionBrowser->GetHost()->GetRuntimeStyle()==CEF_RUNTIME_STYLE_CHROME;
   if(!opened) Diagnostics(@"error",@"engine.extension_window_failed");
   return opened;
+}
++ (BOOL)openCompatibilityWindowWithURL:(NSString *)url {
+  if(!ready || ![SiteOrigin(url) hasPrefix:@"https://"] || IsBookmarkServiceURL(url.UTF8String)) return NO;
+  CefWindowInfo info;
+  info.runtime_style=CEF_RUNTIME_STYLE_CHROME;
+  info.bounds=CefRect(80,80,1100,760);
+  CefBrowserSettings settings;
+  auto browser=CefBrowserHost::CreateBrowserSync(info,new ExtensionClient,url.UTF8String,settings,nullptr,nullptr);
+  return browser && browser->GetHost()->GetRuntimeStyle()==CEF_RUNTIME_STYLE_CHROME;
 }
 + (BOOL)pastePlainTextInFocusedBrowser {
   NSWindow *window=NSApp.keyWindow;
@@ -515,7 +555,7 @@ CefRefPtr<CefClient> EngineApp::GetDefaultClient() { return new ExtensionClient;
            @"everVisible": @(bookmarkHostWasVisible), @"everActive": @(bookmarkHostWasActive),
            @"chromeStyle": @(bookmarkBrowser && bookmarkBrowser->GetHost()->GetRuntimeStyle()==CEF_RUNTIME_STYLE_CHROME)};
 }
-+ (void)shutdown { downloadCallbacks.clear(); downloadNames.clear(); automaticDownloadPaths.clear(); CefShutdown(); loader.reset(); }
++ (void)shutdown { browserTaskManager = nullptr; downloadCallbacks.clear(); downloadNames.clear(); automaticDownloadPaths.clear(); CefShutdown(); loader.reset(); }
 + (void)requestQuit {
   quitting=true;
   ContinuePendingQuit();
@@ -830,6 +870,9 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
       return handleFeishuLink(browser,address,externalSource(browser,frame,request->GetReferrerURL()),gesture);
     }
     if(frame->IsMain()) {
+      id<PBWebViewDelegate> delegate=view.pageDelegate;
+      if([delegate respondsToSelector:@selector(page:routeWebAppNavigation:canOpenInTab:)] &&
+         [delegate page:view routeWebAppNavigation:String(address) canOpenInTab:request->GetMethod()=="GET"]) return true;
       const auto transition=request->GetTransitionType();
       // Leave initial loads, history traversal and form submissions in Chromium.
       if(gesture && (transition & TT_SOURCE_MASK)==TT_LINK && !(transition & (TT_DIRECT_LOAD_FLAG|TT_FORWARD_BACK_FLAG))) {
@@ -988,7 +1031,7 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
   }
   enum PageMenuCommand {
     PreviewLink=MENU_ID_USER_FIRST+1, SplitLink,
-    PageBack, PageForward, PageReload, SavePage, PrintPage, ViewPageSource, InspectPage, TranslatePage, GoogleTranslatePage
+    PageBack, PageForward, PageReload, SavePage, PrintPage, ViewPageSource, InspectPage, TranslatePage, GoogleTranslatePage, CopyLinkToSelection, TranslateSelection
   };
   void OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,CefRefPtr<CefContextMenuParams> params,CefRefPtr<CefMenuModel> model) override {
     PBWebView *view=view_;
@@ -1030,6 +1073,11 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
       }
     }
     if(model->GetCount()) model->AddSeparator();
+    if(frame && frame->IsMain() && !(type & CM_TYPEFLAG_EDITABLE) && !params->GetSelectionText().empty() &&
+       params->GetSelectionText().ToString().size() <= 2048) {
+      model->AddItem(CopyLinkToSelection,PageLabel(view,@"复制所选文字的链接").UTF8String);
+      if(@available(macOS 15.0,*)) model->AddItem(TranslateSelection,PageLabel(view,@"翻译所选文字…").UTF8String);
+    }
     model->AddItem(InspectPage,PageLabel(view,@"检查").UTF8String);
   }
   bool OnContextMenuCommand(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,CefRefPtr<CefContextMenuParams> params,int command,EventFlags) override {
@@ -1038,6 +1086,18 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
       case PageBack: browser->GoBack(); return true;
       case PageForward: browser->GoForward(); return true;
       case PageReload: browser->Reload(); return true;
+      case CopyLinkToSelection: {
+        id<PBWebViewDelegate> delegate=view.pageDelegate;
+        if(frame && frame->IsMain() && [delegate respondsToSelector:@selector(page:copyLinkToSelection:address:)])
+          [delegate page:view copyLinkToSelection:String(params->GetSelectionText()) address:String(params->GetPageUrl())];
+        return true;
+      }
+      case TranslateSelection: {
+        id<PBWebViewDelegate> delegate=view.pageDelegate;
+        if(frame && frame->IsMain() && [delegate respondsToSelector:@selector(page:translateSelection:address:)])
+          [delegate page:view translateSelection:String(params->GetSelectionText()) address:String(params->GetPageUrl())];
+        return true;
+      }
       case SavePage: {
         dispatch_async(dispatch_get_main_queue(),^{ [view savePageArchive]; });
         return true;
@@ -1498,6 +1558,42 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
 - (void)evaluatePageScript:(std::string)script completion:(void (^)(NSDictionary *))completion {
   [self evaluatePageScript:std::move(script) userGesture:NO completion:completion];
 }
+- (void)fillAddressForOrigin:(NSString *)origin values:(NSDictionary<NSString *, NSString *> *)values completion:(void (^)(BOOL))completion {
+  if(!_browser || self.isPrivateBrowsing || _browser->IsLoading() || ![origin hasPrefix:@"https://"]) { completion(NO); return; }
+  auto frame=_browser->GetMainFrame();
+  if(!frame || ![SiteOrigin(String(frame->GetURL())) isEqual:origin]) { completion(NO); return; }
+  [self evaluatePageScript:SiteScript(kFillAddress,@[origin,values]) completion:^(NSDictionary *result) {
+    completion([result[@"filled"] isEqual:@YES]);
+  }];
+}
+- (void)readWebAppManifest:(void (^)(NSDictionary *))completion {
+  if(self.isPrivateBrowsing || !_browser || _browser->IsLoading()) { completion(nil); return; }
+  static constexpr char script[]=R"JS((async () => {
+    const link = document.querySelector('link[rel~="manifest"]');
+    if (!window.isSecureContext || location.protocol !== 'https:' || !link) return null;
+    const url = new URL(link.href);
+    if (url.origin !== location.origin || url.username || url.password) return null;
+    const response = await fetch(url, {credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(4500)});
+    if (!response.ok || !response.body) return null;
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let data = '', size = 0;
+    try {
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 65536) return null;
+        data += decoder.decode(value, {stream: true});
+      }
+    } finally { await reader.cancel(); }
+    const manifest = JSON.parse(data + decoder.decode());
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return null;
+    const fields = ['id', 'name', 'short_name', 'start_url', 'scope'];
+    return {url: url.href, ...Object.fromEntries(fields.filter(key => typeof manifest[key] === 'string').map(key => [key, manifest[key]]))};
+  })())JS";
+  [self evaluatePageScript:script completion:completion];
+}
 - (void)pageTranslationOperation:(NSString *)operation token:(NSString *)token translations:(NSArray<NSString *> *)translations
                        completion:(void (^)(NSDictionary *))completion {
   [self evaluatePageScript:SiteScript(kPageTranslation,@[operation,token,translations]) completion:completion];
@@ -1554,23 +1650,45 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
   }))JS";
   [self evaluatePageScript:SiteScript(collect,@[origin]) completion:completion];
 }
-- (void)toggleVideoPictureInPicture:(void (^)(BOOL))completion {
-  static constexpr char toggle[]=R"JS((async () => {
+- (void)setVideoPictureInPictureAutomatically:(BOOL)automatic completion:(void (^)(BOOL))completion {
+  static constexpr char toggle[]=R"JS((async (automatic) => {
     try {
       if (document.pictureInPictureElement) {
+        if (automatic) return { changed:false };
         await document.exitPictureInPicture();
         return { changed:true };
       }
       if (!document.pictureInPictureEnabled) return { changed:false };
       const videos = Array.from(document.querySelectorAll('video')).filter(video =>
         video.readyState > 0 && !video.disablePictureInPicture && video.getClientRects().length);
-      const video = videos.find(video => !video.paused) || videos[0];
+      const playing = videos.find(video => !video.paused && !video.ended && video.currentTime > 0);
+      const video = playing || (automatic ? null : videos[0]);
       if (!video) return { changed:false };
       await video.requestPictureInPicture();
       return { changed:true };
     } catch (_) { return { changed:false }; }
+  }))JS";
+  [self evaluatePageScript:SiteScript(toggle,@[@(automatic)]) userGesture:YES completion:^(NSDictionary *result) { completion([result[@"changed"] isEqual:@YES]); }];
+}
+- (int64_t)browserTaskIdentifier {
+  if (!_browser || !CefCurrentlyOn(TID_UI)) return -1;
+  const auto manager = browserTaskManager;
+  return manager ? manager->GetTaskIdForBrowserId(_browser->GetIdentifier()) : -1;
+}
+- (void)toggleVideoPictureInPicture:(void (^)(BOOL))completion {
+  [self setVideoPictureInPictureAutomatically:NO completion:completion];
+}
+- (void)enterPictureInPictureForPlayingVideo {
+  [self setVideoPictureInPictureAutomatically:YES completion:^(BOOL changed) {}];
+}
+- (void)readPageMedia:(void (^)(BOOL,BOOL))completion {
+  static constexpr char state[]=R"JS((() => {
+    const items = Array.from(document.querySelectorAll('audio,video')).filter(item => item.readyState > 0);
+    return { available: items.length > 0, playing: items.some(item => !item.paused && !item.ended) };
   })())JS";
-  [self evaluatePageScript:toggle userGesture:YES completion:^(NSDictionary *result) { completion([result[@"changed"] isEqual:@YES]); }];
+  [self evaluatePageScript:state completion:^(NSDictionary *result) {
+    completion([result[@"available"] isEqual:@YES], [result[@"playing"] isEqual:@YES]);
+  }];
 }
 - (void)estimateWebsiteStorage:(void (^)(NSDictionary *))completion {
   static constexpr char estimate[]=R"JS((async () => {

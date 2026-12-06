@@ -102,8 +102,13 @@ struct SettingsBackup: Codable {
                 WebsitePermission(rawValue: kind) != nil && ["allow", "block"].contains(policy)
             }
         }) else { return false }
+        let launchPages = preferences.launchPages ?? []
+        guard launchPages.count <= 20, Set(launchPages).count == launchPages.count,
+              launchPages.allSatisfy({ PreferencesData.webAddress($0) == $0 }),
+              preferences.homePage.map({ PreferencesData.webAddress($0) == $0 }) ?? true else { return false }
         return (preferences.siteAppearances ?? [:]).allSatisfy { origin, appearance in
-            WebsiteOrigin.parse(origin) == origin && appearance.hiddenSelectors.count <= SiteAppearance.maximumHiddenElements &&
+            WebsiteOrigin.parse(origin) == origin && appearance.hasValidCustomStyle &&
+                appearance.hiddenSelectors.count <= SiteAppearance.maximumHiddenElements &&
                 appearance.hiddenSelectors.allSatisfy(SiteAppearance.isSafeSelector)
         }
     }
