@@ -55,13 +55,17 @@ struct BrowserView: View {
         return activeTab.$pageColorHex.removeDuplicates().map { (id: id, hex: $0) }.eraseToAnyPublisher()
     }
     var body: some View {
+        presentPageSheets(presentBrowsingSheets(browsingSurface))
+    }
+
+    private var browsingSurface: some View {
         let appearance = sidebarAppearance
         let border = preferences.values.windowBorder
         let inset = CGFloat(border.inset)
         let topChrome: CGFloat = window.isQuickLink ? 43 : 0
         let pageColor = pageTint?.id == window.active ? pageTint?.hex : activeTab?.pageColorHex
         let palette = SidebarPalette(appearance: appearance, pageColor: pageColor, systemDark: scheme == .dark, opaque: reduceTransparency)
-        ZStack(alignment: .topLeading) {
+        let layout = ZStack(alignment: .topLeading) {
             HStack(spacing: 0) {
                 if sidebarVisible {
                     sidebar(palette).frame(width: sidebarWidth)
@@ -160,6 +164,7 @@ struct BrowserView: View {
                     .allowsHitTesting(false)
             }
         }
+        let observedLayout = layout
         .background { GeometryReader { size in Color.clear.onAppear { sidebarHeight = size.size.height }.onChange(of: size.size.height) { _, height in sidebarHeight = height } } }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: window.floatingSidebar)
         .onChange(of: window.active) { _, _ in
@@ -183,6 +188,7 @@ struct BrowserView: View {
             window.sidebarRevealTask?.cancel()
             store.cancelSiteElementPick(in: window)
         }
+        return observedLayout
         .overlay(alignment: .bottomTrailing) {
             if !sidebarVisible && !window.floatingSidebar,
                window.hasUnseenDownloads || window.showDownloads {
@@ -243,6 +249,10 @@ struct BrowserView: View {
         .background { WindowControlsVisibility(visible: window.isQuickLink || sidebarVisible || window.floatingSidebar || showsHorizontalTabs) }
         .ignoresSafeArea()
         .environment(\.locale, Locale(identifier: preferences.values.language))
+    }
+
+    private func presentBrowsingSheets<Content: View>(_ content: Content) -> some View {
+        content
         .sheet(isPresented: Binding(get: { window.library != nil }, set: { if !$0 { window.library = nil } })) {
             if window.library == BrowserCommand.archive.titleKey { ArchivedTabsPanel(store: store, window: window) }
             else { BrowserLibraryPanel(store: store, window: window) }
@@ -257,6 +267,10 @@ struct BrowserView: View {
             BrowserMediaPanel(store: store)
         }
         .sheet(isPresented: $window.showsTabSearch) { TabSearchPanel(store: store, window: window) }
+    }
+
+    private func presentPageSheets<Content: View>(_ content: Content) -> some View {
+        content
         .background {
             if #available(macOS 15.0, *) {
                 Color.clear.translationPresentation(
