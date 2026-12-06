@@ -17,7 +17,7 @@ struct TabSettings: View {
                     Text(tr("自定义")).tag(SidebarDensity.custom)
                 }.labelsHidden().frame(width: 190)
             }
-            if preferences.values.resolvedSidebarDensity == .custom {
+            if preferences.values.resolvedSidebarDensity == .custom && !advanced {
                 densityDimensions
             }
             row("始终显示关闭按钮") {
@@ -105,6 +105,7 @@ struct TabSettings: View {
     private var advancedSettings: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsSectionHeading(title: "尺寸与间距", symbol: "ruler")
+            densityDimensions
             dimension("标签栏宽度", value: preferences.values.resolvedSidebarWidth, range: 210...360, step: 2, marksCustomDensity: false) { $0.sidebarWidth = $1 }
 
             SettingsSectionHeading(title: "颜色与侧栏", symbol: "sidebar.left")

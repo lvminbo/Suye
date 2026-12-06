@@ -35,7 +35,7 @@ typedef NS_ENUM(NSInteger, PBSitePermissionDecision) {
 - (void)page:(PBWebView *)page contentColorChanged:(NSString *)hex;
 - (void)page:(PBWebView *)page iconChanged:(NSImage * _Nullable)image;
 - (void)page:(PBWebView *)page download:(NSString *)path complete:(BOOL)complete;
-- (void)page:(PBWebView *)page findResult:(int)identifier count:(int)count ordinal:(int)ordinal final:(BOOL)finalUpdate;
+- (void)page:(PBWebView *)page findResult:(int)identifier count:(int)count ordinal:(int)ordinal matchBounds:(NSRect)matchBounds final:(BOOL)finalUpdate;
 @optional
 - (void)page:(PBWebView *)page copyLinkToSelection:(NSString *)selection address:(NSString *)address;
 - (void)page:(PBWebView *)page translateSelection:(NSString *)selection address:(NSString *)address;
@@ -120,6 +120,7 @@ typedef NS_ENUM(NSInteger, PBSitePermissionDecision) {
 - (void)refreshPageColor;
 - (void)setContentColorTracking:(BOOL)enabled;
 - (void)findText:(NSString *)text forward:(BOOL)forward next:(BOOL)next;
+- (void)revealFindMatch:(NSRect)bounds query:(NSString *)query;
 - (void)stopFinding;
 - (void)printPage;
 - (void)showDeveloperTools;

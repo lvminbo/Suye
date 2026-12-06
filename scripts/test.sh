@@ -28,6 +28,7 @@ node "$SUYE_TEST_INPUT/Tests/WebsiteDataTests.js" "$SUYE_TEST_INPUT/Resources/Bo
 node "$SUYE_TEST_INPUT/Tests/SiteAppearanceScriptsTests.js" "$SUYE_TEST_INPUT/Sources/CEFBridge/SiteAppearanceScripts.h"
 node "$SUYE_TEST_INPUT/Tests/LoginFillTests.js" "$SUYE_TEST_INPUT/Sources/CEFBridge/LoginFillScript.h"
 node "$SUYE_TEST_INPUT/Tests/AddressFillTests.js" "$SUYE_TEST_INPUT/Sources/CEFBridge/AddressFillScript.h"
+node "$SUYE_TEST_INPUT/Tests/FindRevealTests.js" "$SUYE_TEST_INPUT/Sources/CEFBridge/FindRevealScript.h"
 node "$SUYE_TEST_INPUT/Tests/PageTranslationTests.js" "$SUYE_TEST_INPUT/Sources/CEFBridge/PageTranslationScripts.h"
 node "$SUYE_TEST_INPUT/Tests/BookmarkSyncAdapterTests.js" "$SUYE_TEST_INPUT/Resources/BookmarkAdapter/bookmarkSync.js"
 SUYE_SDK_OVERRIDE="${SUYE_SDK:-${PACE_SDK:-}}"

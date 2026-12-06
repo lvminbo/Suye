@@ -204,6 +204,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
     var pageTranslationProbePending = false
     private var findIdentifier: Int32 = -1
     private var awaitingFirstMatch = false
+    private var findForward = true
     @Published var pageColorHex: String?
     @Published var icon: NSImage?
     private var entryFavicon: (address: String, image: NSImage)?
@@ -331,23 +332,45 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
         setZoom(direction > 0 ? levels.first(where: { $0 > current }) ?? 300 : levels.last(where: { $0 < current }) ?? 50)
     }
     func toggleMute() { muted.toggle(); web?.setAudioMuted(muted) }
+    var canFindInPage: Bool { web != nil && url != "about:blank" && failure == nil }
+    func openFind() {
+        guard canFindInPage else { return }
+        readerArticle = nil
+        findFocusRequest &+= 1
+        guard !showFind else { return }
+        showFind = true
+        find()
+    }
+    func repeatFind(forward: Bool) {
+        guard canFindInPage, !findText.isEmpty else { return }
+        readerArticle = nil
+        let continuingSearch = showFind
+        if !continuingSearch { showFind = true }
+        find(forward: forward, next: continuingSearch)
+    }
     func find(forward: Bool = true, next: Bool = false) {
-        guard showFind else { return }
-        if !next { findCount = 0; findOrdinal = 0; awaitingFirstMatch = true }
+        guard showFind, canFindInPage, readerArticle == nil else { return }
+        if !next {
+            findCount = 0; findOrdinal = 0; awaitingFirstMatch = true
+            findForward = forward
+        }
         guard !findText.isEmpty else { web?.stopFinding(); return }
         web?.findText(findText, forward: forward, next: next)
     }
     func stopFind() { showFind = false; awaitingFirstMatch = false; findCount = 0; findOrdinal = 0; web?.stopFinding() }
-    func page(_ page: PBWebView, findResult identifier: Int32, count: Int32, ordinal: Int32, final finalUpdate: Bool) {
+    func page(_ page: PBWebView, findResult identifier: Int32, count: Int32, ordinal: Int32, matchBounds: NSRect, final finalUpdate: Bool) {
         guard page === web, showFind, !findText.isEmpty, identifier >= findIdentifier else { return }
         findIdentifier = identifier
         // Chromium can send partial updates with -1 for an unchanged value.
         if count >= 0 { findCount = Int(count) }
         if ordinal >= 0 { findOrdinal = Int(ordinal) }
         if findOrdinal > 0 { awaitingFirstMatch = false }
-        if finalUpdate, findCount > 0, findOrdinal == 0, awaitingFirstMatch {
+        guard finalUpdate, findCount > 0 else { return }
+        if findOrdinal == 0, awaitingFirstMatch {
             awaitingFirstMatch = false
-            page.findText(findText, forward: true, next: true)
+            page.findText(findText, forward: findForward, next: true)
+        } else if findOrdinal > 0, !matchBounds.isEmpty {
+            page.revealFindMatch(matchBounds, query: findText)
         }
     }
     func page(_ page: PBWebView, titleChanged title: String) {
@@ -1007,7 +1030,8 @@ final class BrowserStore: ObservableObject {
         case .toggleFavorite:
             guard !window.closing, window.preview == nil, let tab else { return false }
             return tab.favoriteID != nil || canDropFavorite(tab.id, in: window.id, before: nil)
-        case .find, .printPage, .mute, .developerTools, .zoomIn, .zoomOut, .resetZoom: return tab != nil && tab?.url != "about:blank"
+        case .find: return !window.closing && tab?.canFindInPage == true
+        case .printPage, .mute, .developerTools, .zoomIn, .zoomOut, .resetZoom: return tab != nil && tab?.url != "about:blank"
         default: return true
         }
     }
@@ -1098,7 +1122,7 @@ final class BrowserStore: ObservableObject {
             else { dropFavorite(tab.id, in: window.id, before: nil) }
         case .resetPinned: if let id = tab?.id { resetPinned(id) }
         case .mute: tab?.toggleMute()
-        case .find: tab?.findFocusRequest &+= 1; tab?.showFind = true
+        case .find: tab?.openFind()
         case .printPage: tab?.web?.printPage()
         case .developerTools: tab?.web?.showDeveloperTools()
         case .zoomIn: tab?.changeZoom(1)

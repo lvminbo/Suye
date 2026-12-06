@@ -28,6 +28,11 @@ Arc Favorites are imported only as sidebar tiles in Suye. Pinned tabs keep their
 - **Site permissions** · Allow camera, microphone, and local connections once, or remember your choice for the site.
 - **Download history** · Files save directly to the downloads folder by default. The list shows when each download started and marks unopened files with a blue dot. Use the icons to open a file or reveal it in Finder.
 
+## Improvements in 1.0.6
+
+- Find in Page is easier to read in light and dark themes and scrolls to the current match. Pressing ⌘F again keeps the current match. Searching from Reader Mode returns to the original page.
+- Refined scrolling and selection in the command bar. Settings search opens the matching tab height or spacing control.
+
 ## New in 1.0.5
 
 - Create and switch spaces at the bottom of the sidebar. Each space has its own name and sidebar gradient. Move the current page from a temporary browsing window into a space and keep its page state.

@@ -45,27 +45,30 @@ struct ArchivedTabsPanel: View {
 struct PageFindBar: View {
     @ObservedObject var tab: BrowserTab
     var startsFocused: Bool
+    @Environment(\.colorScheme) private var scheme
     @State private var selection = NSRange(location: 0, length: 0)
     var body: some View {
+        let background = scheme == .dark ? ThemeRGB(0.16, 0.17, 0.19) : ThemeRGB(0.96, 0.97, 0.98)
+        let text = ThemeTextPalette(background: background)
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13)).foregroundStyle(text.secondary.color)
             AddressField(text: $tab.findText, selection: $selection,
                          submit: { tab.find(next: true) }, cancel: close,
                          submitBackwards: { tab.find(forward: false, next: true) }, placeholder: "在网页中查找",
-                         startsFocused: startsFocused)
+                         fontSize: 13, themeText: text, startsFocused: startsFocused)
                 .frame(minWidth: 55, idealWidth: 150, maxWidth: .infinity).frame(height: 26)
             Text(tab.findText.isEmpty ? "" : "\(tab.findOrdinal)/\(tab.findCount)")
-                .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                .font(.system(size: 12)).monospacedDigit().foregroundStyle(text.secondary.color)
                 .frame(minWidth: 32).accessibilityLabel(tr("匹配结果") + ": \(tab.findOrdinal)/\(tab.findCount)")
             iconButton("chevron.up", "上一个匹配") { tab.find(forward: false, next: true) }
             iconButton("chevron.down", "下一个匹配") { tab.find(next: true) }
             iconButton("xmark", "关闭查找", action: close)
-        }.padding(10).frame(maxWidth: 350)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)))
+        }.foregroundStyle(text.primary.color).padding(10).frame(maxWidth: 350)
+            .background(background.color, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(text.primary.color.opacity(0.12)))
             .shadow(color: .black.opacity(0.1), radius: 8, y: 3)
             .onChange(of: tab.findText) { _, _ in tab.find() }
-            .onAppear { tab.find() }
     }
     private func close() { tab.stopFind(); tab.requestPageFocus() }
 }

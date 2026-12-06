@@ -100,6 +100,7 @@ extension BrowserTab {
 
     func pageDocumentStarted(_ page: PBWebView) {
         guard page === web else { return }
+        if showFind { stopFind() }
         resetPageTranslation(restore: false)
     }
 

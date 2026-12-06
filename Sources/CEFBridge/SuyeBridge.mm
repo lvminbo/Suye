@@ -29,6 +29,7 @@
 #include "BookmarkIdentity.h"
 #include "LoginFillScript.h"
 #include "AddressFillScript.h"
+#include "FindRevealScript.h"
 #include "PageTranslationScripts.h"
 #include "ReaderScript.h"
 #include "SiteAppearanceScripts.h"
@@ -299,6 +300,7 @@ class EngineApp final : public CefApp, public CefBrowserProcessHandler {
 - (instancetype)initForPopupWithPrivateBrowsing:(BOOL)privateBrowsing;
 - (void)attachBrowser:(CefRefPtr<CefBrowser>)browser;
 - (void)browserClosed;
+- (void)invalidateFindReveal;
 @end
 @protocol SuyeQuitDelegate <NSApplicationDelegate>
 - (BOOL)suyeWillQuit;
@@ -916,8 +918,10 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
       callback->Continue(leave,"");
     }]; return true;
   }
-  void OnFindResult(CefRefPtr<CefBrowser>,int identifier,int count,const CefRect&,int ordinal,bool finalUpdate) override {
-    PBWebView *view=view_; [view.pageDelegate page:view findResult:identifier count:count ordinal:ordinal final:finalUpdate];
+  void OnFindResult(CefRefPtr<CefBrowser>,int identifier,int count,const CefRect& rect,int ordinal,bool finalUpdate) override {
+    PBWebView *view=view_;
+    NSRect bounds=NSMakeRect(rect.x,rect.y,rect.width,rect.height);
+    [view.pageDelegate page:view findResult:identifier count:count ordinal:ordinal matchBounds:bounds final:finalUpdate];
   }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,CefProcessId source,CefRefPtr<CefProcessMessage> message) override {
     if(source!=PID_RENDERER || !frame->IsMain() || (message->GetName()!="Suye.PageColor" && message->GetName()!="Suye.ContentColor")) return false;
@@ -1006,7 +1010,10 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
   void OnLoadStart(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,TransitionType) override {
     PBWebView *view=view_;
     id<PBWebViewDelegate> delegate=view.pageDelegate;
-    if(frame->IsMain() && [delegate respondsToSelector:@selector(pageDocumentStarted:)]) [delegate pageDocumentStarted:view];
+    if(frame->IsMain()) {
+      [view invalidateFindReveal];
+      if([delegate respondsToSelector:@selector(pageDocumentStarted:)]) [delegate pageDocumentStarted:view];
+    }
   }
   void OnLoadingStateChange(CefRefPtr<CefBrowser>,bool loading,bool back,bool forward) override {
     PBWebView *view=view_; [view.pageDelegate page:view loading:loading back:back forward:forward];
@@ -1305,8 +1312,8 @@ class SiteElementObserver final : public CefDevToolsMessageObserver {
 };
 class IsolatedPageEvaluation final : public CefDevToolsMessageObserver {
  public:
-  explicit IsolatedPageEvaluation(std::string expression,bool userGesture,void (^completion)(NSDictionary *))
-    : expression_(std::move(expression)), userGesture_(userGesture), completion_([completion copy]) {}
+  explicit IsolatedPageEvaluation(std::string expression,bool userGesture,BOOL (^shouldEvaluate)(void),void (^completion)(NSDictionary *))
+    : expression_(std::move(expression)), userGesture_(userGesture), shouldEvaluate_([shouldEvaluate copy]), completion_([completion copy]) {}
   void Begin(CefRefPtr<CefBrowserHost> host) {
     registration_=host->AddDevToolsMessageObserver(this);
     Send(host,Step::Frame,"Page.getFrameTree",nullptr);
@@ -1319,7 +1326,7 @@ class IsolatedPageEvaluation final : public CefDevToolsMessageObserver {
   }
   void OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser,int resultID,bool success,const void *result,size_t size) override {
     if(resultID!=messageID_ || !completion_) return;
-    if(!success || !result || !size || size>4*1024*1024) { Finish(nil); return; }
+    if((shouldEvaluate_ && !shouldEvaluate_()) || !success || !result || !size || size>4*1024*1024) { Finish(nil); return; }
     id payload=[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:result length:size] options:0 error:nil];
     if(![payload isKindOfClass:NSDictionary.class]) { Finish(nil); return; }
     auto params=CefDictionaryValue::Create();
@@ -1361,6 +1368,7 @@ class IsolatedPageEvaluation final : public CefDevToolsMessageObserver {
   }
   std::string expression_;
   bool userGesture_;
+  BOOL (^shouldEvaluate_)(void);
   void (^completion_)(NSDictionary *);
   CefRefPtr<CefRegistration> registration_;
   Step step_=Step::Frame;
@@ -1450,6 +1458,7 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
   CefRefPtr<CefBrowser> _browser;
   CefRefPtr<SuyeClient> _client;
   NSString *_websiteAppearance;
+  NSUInteger _findRevealGeneration;
 }
 - (instancetype)initWithURL:(NSString *)url {
   return [self initWithURL:url privateSession:nil];
@@ -1549,11 +1558,14 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
   if(!observer->messageID) { observer->Finish(nil); return; }
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW,27*NSEC_PER_SEC),dispatch_get_main_queue(),^{ observer->Finish(nil); });
 }
-- (void)evaluatePageScript:(std::string)script userGesture:(BOOL)userGesture completion:(void (^)(NSDictionary *))completion {
+- (void)evaluatePageScript:(std::string)script userGesture:(BOOL)userGesture shouldEvaluate:(BOOL (^)(void))shouldEvaluate completion:(void (^)(NSDictionary *))completion {
   if(!_browser || script.empty()) { completion(nil); return; }
-  CefRefPtr<IsolatedPageEvaluation> observer=new IsolatedPageEvaluation(std::move(script),userGesture,completion);
+  CefRefPtr<IsolatedPageEvaluation> observer=new IsolatedPageEvaluation(std::move(script),userGesture,shouldEvaluate,completion);
   observer->Begin(_browser->GetHost());
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{ observer->Finish(nil); });
+}
+- (void)evaluatePageScript:(std::string)script userGesture:(BOOL)userGesture completion:(void (^)(NSDictionary *))completion {
+  [self evaluatePageScript:std::move(script) userGesture:userGesture shouldEvaluate:nil completion:completion];
 }
 - (void)evaluatePageScript:(std::string)script completion:(void (^)(NSDictionary *))completion {
   [self evaluatePageScript:std::move(script) userGesture:NO completion:completion];
@@ -1740,8 +1752,28 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
 - (void)focusPage {if(_browser)_browser->GetHost()->SetFocus(true);}
 - (void)setContentColorTracking:(BOOL)enabled {if(_browser){ auto frame=_browser->GetMainFrame(); if(frame){ auto message=CefProcessMessage::Create("Suye.TrackContentColor"); message->GetArgumentList()->SetBool(0,enabled); frame->SendProcessMessage(PID_RENDERER,message); } }}
 - (void)refreshPageColor {if(_browser){ auto frame=_browser->GetMainFrame(); if(frame)frame->SendProcessMessage(PID_RENDERER,CefProcessMessage::Create("Suye.ReadColor")); }}
-- (void)findText:(NSString *)text forward:(BOOL)forward next:(BOOL)next {if(_browser)_browser->GetHost()->Find(text.UTF8String,forward,false,next);}
-- (void)stopFinding {if(_browser)_browser->GetHost()->StopFinding(true);}
+- (void)invalidateFindReveal { ++_findRevealGeneration; }
+- (void)findText:(NSString *)text forward:(BOOL)forward next:(BOOL)next {
+  [self invalidateFindReveal];
+  if(_browser) _browser->GetHost()->Find(text.UTF8String,forward,false,next);
+}
+- (void)stopFinding {
+  [self invalidateFindReveal];
+  if(_browser) _browser->GetHost()->StopFinding(true);
+}
+- (void)revealFindMatch:(NSRect)bounds query:(NSString *)query {
+  if(!_browser) return;
+  // CEF 158 passes false for Chromium's scroll_to_match argument (CEF #4372).
+  const double zoom=std::pow(1.2,_browser->GetHost()->GetZoomLevel());
+  NSArray *arguments=@[@(bounds.origin.x/zoom),@(bounds.origin.y/zoom),
+      @(bounds.size.width/zoom),@(bounds.size.height/zoom),query];
+  const NSUInteger generation=++_findRevealGeneration;
+  __weak PBWebView *weakSelf=self;
+  [self evaluatePageScript:SiteScript(kRevealFindMatch,arguments) userGesture:NO shouldEvaluate:^BOOL {
+    PBWebView *view=weakSelf;
+    return view && view->_browser && view->_findRevealGeneration==generation;
+  } completion:^(NSDictionary *) {}];
+}
 - (void)printPage {if(_browser)_browser->GetHost()->Print();}
 - (void)savePageArchive {
   NSWindow *window=self.window;

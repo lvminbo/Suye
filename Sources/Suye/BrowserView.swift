@@ -1480,11 +1480,11 @@ struct CommandPanel: View {
                                         resultRow(row, selected: selectedIndex == index, compact: panelRect.width < 480,
                                                   height: rowHeight, palette: palette)
                                             .id(index)
-                                            .onHover { inside in if inside { selectedIndex = index; selectionWasMoved = true } }
                                     }
                                 }.padding(.horizontal, 8).padding(.vertical, 7)
                             }.frame(maxHeight: .infinity)
-                                .onChange(of: selectedIndex) { _, index in proxy.scrollTo(index, anchor: .center) }
+                                .onChange(of: selectedIndex) { _, index in proxy.scrollTo(index) }
+                                .onChange(of: query) { _, _ in proxy.scrollTo(0, anchor: .top) }
                         }
                     }
                 }.frame(width: panelRect.width, height: panelRect.height, alignment: .top)
@@ -1644,7 +1644,7 @@ struct CommandPanel: View {
             }.padding(.horizontal, 10).frame(height: height).contentShape(Rectangle())
                 .foregroundStyle(text.primary.color)
                 .background(selected ? palette.selection.color : .clear, in: RoundedRectangle(cornerRadius: 8))
-        }.buttonStyle(.plain).help(detail)
+        }.buttonStyle(ChromeIconButtonStyle()).help(detail)
             .accessibilityLabel(title + ", " + source)
             .accessibilityHint([action, shortcut, row.location, row.address].compactMap { $0 }.joined(separator: " · "))
             .accessibilityAddTraits(selected ? [.isSelected] : [])

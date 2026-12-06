@@ -681,13 +681,13 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             commandItem(.find, key: "f"),
             ActionMenuItem(tr("下一个匹配"), key: "g") { [weak self] in
                 if PBEngine.handleExtensionCommand("IDC_FIND_NEXT") { return }
-                guard let self, let window = self.browserWindow, let tab = self.activeStore.focusedTab(in: window), !tab.findText.isEmpty else { return }
-                tab.showFind = true; tab.find(next: true)
+                guard let self, let window = self.browserWindow, !window.closing, window.library == nil else { return }
+                self.activeStore.focusedTab(in: window)?.repeatFind(forward: true)
             },
             ActionMenuItem(tr("上一个匹配"), key: "g", modifiers: [.command, .shift]) { [weak self] in
                 if PBEngine.handleExtensionCommand("IDC_FIND_PREVIOUS") { return }
-                guard let self, let window = self.browserWindow, let tab = self.activeStore.focusedTab(in: window), !tab.findText.isEmpty else { return }
-                tab.showFind = true; tab.find(forward: false, next: true)
+                guard let self, let window = self.browserWindow, !window.closing, window.library == nil else { return }
+                self.activeStore.focusedTab(in: window)?.repeatFind(forward: false)
             }
         ])
         menu(tr("显示"), into: main, items: [
