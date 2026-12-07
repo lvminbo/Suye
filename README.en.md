@@ -28,6 +28,10 @@ Arc Favorites are imported only as sidebar tiles in Suye. Pinned tabs keep their
 - **Site permissions** · Allow camera, microphone, and local connections once, or remember your choice for the site.
 - **Download history** · Files save directly to the downloads folder by default. The list shows when each download started and marks unopened files with a blue dot. Use the icons to open a file or reveal it in Finder.
 
+## Improvements in 1.0.7
+
+- The Spaces control is a centered icon at the bottom of the sidebar. Hover to see the current space name, or click to switch, create, or edit a space. The menu marks the current space.
+
 ## Improvements in 1.0.6
 
 - Find in Page is easier to read in light and dark themes and scrolls to the current match. Pressing ⌘F again keeps the current match. Searching from Reader Mode returns to the original page.
@@ -35,7 +39,7 @@ Arc Favorites are imported only as sidebar tiles in Suye. Pinned tabs keep their
 
 ## New in 1.0.5
 
-- Create and switch spaces at the bottom of the sidebar. Each space has its own name and sidebar gradient. Move the current page from a temporary browsing window into a space and keep its page state.
+- Click the Spaces icon at the bottom of the sidebar to create or switch spaces. Each space has its own name and sidebar gradient. Move the current page from a temporary browsing window into a space and keep its page state.
 - GitHub live folders can show PRs you authored, PRs awaiting your review, or PRs awaiting a team’s review, with an optional repository filter. These searches need a GitHub token with read access. Suye stores the token in the local Keychain.
 - Open Media Controls and Browser Task Manager from the View menu. Reader mode can read pages aloud, and tab settings offer optional automatic Picture in Picture.
 - Adjust colors, font, and text size, pick page elements to hide, or edit site CSS from the website menu in the address bar. Right-click selected text to copy a link to it. Settings → Privacy & Security → Manage Passwords can export a password CSV after you authenticate.

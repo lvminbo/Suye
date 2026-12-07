@@ -358,11 +358,18 @@ struct BrowserView: View {
     }
     private var spaceMenu: some View {
         let current = store.space(for: window.spaceID)
+        let title = current?.title ?? tr("默认空间")
         return Menu {
-            Button(tr("默认空间")) { if current != nil { store.openSpace(nil) } }
-            ForEach(store.spaces) { space in
-                Button(space.title) { if space.id != window.spaceID { store.openSpace(space.id) } }
+            Picker("", selection: Binding(get: { current?.id }, set: { id in
+                if id != current?.id { store.openSpace(id) }
+            })) {
+                Text(tr("默认空间")).tag(nil as UUID?)
+                ForEach(store.spaces) { space in
+                    Text(space.title).tag(Optional(space.id))
+                }
             }
+            .pickerStyle(.inline)
+            .labelsHidden()
             Divider()
             Button(tr("新建空间…")) {
                 var appearance = sidebarAppearance
@@ -371,10 +378,14 @@ struct BrowserView: View {
             }
             if let current { Button(tr("编辑此空间…")) { spaceEditor = current } }
         } label: {
-            Label(current?.title ?? tr("默认空间"), systemImage: "square.stack")
-                .lineLimit(1).font(.system(size: 12, weight: .medium))
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden)
-            .help(tr("切换空间")).accessibilityLabel(tr("切换空间"))
+            Image(systemName: "square.stack")
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 28, height: 24)
+                .contentShape(Rectangle())
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help(tr("切换空间") + " · " + title)
+            .accessibilityLabel(tr("切换空间")).accessibilityValue(title)
+            .accessibilityIdentifier("sidebar-space-menu")
     }
     private var sidebarGroups: [PageLayout] {
         guard let preview = store.dragPreview, case .tab(let windowID, let before) = preview.action,
@@ -558,9 +569,12 @@ struct BrowserView: View {
                 }.background { if !horizontalTabs { TabDropAnchor(kind: .sidebar, windowID: window.id) } }
             }
             HStack {
-                DownloadButton(store: store, window: window)
-                if !store.isPrivate { spaceMenu }
+                DownloadButton(store: store, window: window).frame(width: 24)
                 Spacer()
+                if !store.isPrivate {
+                    spaceMenu
+                    Spacer()
+                }
                 Menu {
                     Button(tr("新建窗口")) { store.newWindow(spaceID: window.spaceID) }
                     if !store.isPrivate {
