@@ -177,8 +177,15 @@ import AppKit
 
         store.updateDownload(["id": NSNumber(value: 1), "url": "https://example.org/file", "name": "file.zip", "received": NSNumber(value: 50), "total": NSNumber(value: 100), "status": "running"])
         precondition(store.downloads[0].received == 50 && store.downloads[0].status == .running)
+        precondition(store.downloadActivity.count == 1 && store.downloadActivity.fraction == 0.5)
         store.updateDownload(["id": NSNumber(value: 1), "url": "https://example.org/file", "name": "", "path": "/private/tmp/file.zip", "status": "running"])
         precondition(store.downloads[0].name == "file.zip", "Missing suggested names must fall back to the actual path")
+        var unknown = BrowserDownload(url: "https://example.org/unknown", name: "unknown", path: "/tmp/unknown.crdownload", received: 8)
+        precondition(DownloadActivity([store.downloads[0], unknown]).fraction == nil)
+        unknown.total = 50
+        precondition(DownloadActivity([store.downloads[0], unknown]).fraction == 58.0 / 150.0)
+        unknown.status = .paused
+        precondition(DownloadActivity([store.downloads[0], unknown]).fraction == 0.5)
         store.updateDownload(["id": NSNumber(value: 1), "url": "https://example.org/file", "status": "failed", "failure": "网络连接已断开"])
         precondition(store.downloads.count == 1 && store.downloads[0].failure == "网络连接已断开")
         store.updateDownload(["id": NSNumber(value: 2), "url": "https://example.org/other", "status": "running"])

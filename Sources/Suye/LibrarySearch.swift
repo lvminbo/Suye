@@ -6,6 +6,22 @@ struct LibrarySearchRow: Identifiable {
     var url: String
     var folder: String
     var date: Date?
+
+    static func commandAddressKey(_ address: String) -> String {
+        guard AddressCopyText.isWebLink(address),
+              var url = URLComponents(string: AddressCopyText.cleanLink(address)),
+              let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else { return address }
+        url.scheme = scheme
+        url.host = host
+        if (scheme == "https" && url.port == 443) || (scheme == "http" && url.port == 80) { url.port = nil }
+        if url.percentEncodedPath.isEmpty { url.percentEncodedPath = "/" }
+        if url.percentEncodedQuery == "" { url.percentEncodedQuery = nil }
+        // Text anchors and hash routes can open different content in the same document.
+        if let fragment = url.fragment, !fragment.hasPrefix("/"), !fragment.hasPrefix("!"), !fragment.contains(":~:") {
+            url.fragment = nil
+        }
+        return url.string ?? address
+    }
 }
 struct LibrarySearchPage {
     var rows: [LibrarySearchRow]
@@ -147,7 +163,7 @@ final class LibrarySearchService {
     private var bookmarkRevision: UInt64?
     private var historyRevision: UInt64?
     private var bookmarkRows: [IndexedRow] = []
-    private var bookmarksByURL: [String: [IndexedRow]] = [:]
+    private var bookmarksByCommandAddress: [String: [IndexedRow]] = [:]
     private var historyRows: [IndexedRow] = []
     private var recommendations: (revision: UInt64, evaluatedAt: Date, fixedTime: Bool, rows: [LibrarySearchRow], total: Int)?
     @discardableResult
@@ -167,7 +183,7 @@ final class LibrarySearchService {
                     IndexedRow(row: LibrarySearchRow(id: item.id.uuidString, title: item.title, url: item.url, folder: item.folder),
                                search: LibrarySearchQuery.normalize(item.title + "\n" + item.url + "\n" + item.folder))
                 }
-                bookmarksByURL = Dictionary(grouping: bookmarkRows, by: \.row.url)
+                bookmarksByCommandAddress = Dictionary(grouping: bookmarkRows) { LibrarySearchRow.commandAddressKey($0.row.url) }
                 bookmarkRevision = revision.bookmarks
             }
             if includeHistory && historyRevision != revision.history {
@@ -184,10 +200,11 @@ final class LibrarySearchService {
             var history = (includeHistory ? historyRows : []).lazy.filter { matcher.matchesIndexed($0.search) }.makeIterator()
             var preferHistory = historyFirst
             while let item = preferHistory ? (history.next() ?? bookmarks.next()) : (bookmarks.next() ?? history.next()) {
-                if uniqueURLs && !seen.insert(item.row.url).inserted { continue }
+                let key = uniqueURLs && commandBar ? LibrarySearchRow.commandAddressKey(item.row.url) : item.row.url
+                if uniqueURLs && !seen.insert(key).inserted { continue }
                 if rows.count >= limit { more = true; break }
                 if commandBar, uniqueURLs, includeBookmarks, item.row.date != nil,
-                   let bookmark = bookmarksByURL[item.row.url]?.first(where: { matcher.matchesIndexed($0.search) }) {
+                   let bookmark = bookmarksByCommandAddress[key]?.first(where: { matcher.matchesIndexed($0.search) }) {
                     rows.append(bookmark.row)
                 } else {
                     rows.append(item.row)

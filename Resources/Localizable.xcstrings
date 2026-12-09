@@ -2,6 +2,16 @@
   "sourceLanguage": "zh-Hans",
   "version": "1.0",
   "strings": {
+    "窗口 %lld": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Window %lld"}}}},
+    "1 个标签页": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "1 tab"}}}},
+    "%lld 个标签页": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "%lld tabs"}}}},
+    "窗口名称": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Window Name"}}}},
+    "切换窗口": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Switch Windows"}}}},
+    "切换到已有窗口": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Switch to Open Window"}}}},
+    "打开空间窗口": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Open Space Window"}}}},
+    "重命名窗口…": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Rename Window…"}}}},
+    "恢复默认名称": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Restore Default Name"}}}},
+    "正在下载 %lld 个文件": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Files downloading: %lld"}}}},
     "当前版本尚未开放 iCloud 标签页同步": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "iCloud tab sync is unavailable in this release."}}}},
     "检查较弱或重复密码": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Check Weak or Reused Passwords"}}}},
     "在线检查已泄露密码…": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Check for Exposed Passwords Online…"}}}},
@@ -1999,6 +2009,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open Settings"
+          }
+        }
+      }
+    },
+    "在侧栏中定位当前标签": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reveal Tab in Sidebar"
           }
         }
       }

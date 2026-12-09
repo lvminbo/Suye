@@ -44,7 +44,7 @@ for SUYE_BRIDGE in SuyeBridge Import; do
   xcrun clang++ -std=c++20 -fobjc-arc -DCEF_USE_SANDBOX -I "$SUYE_TEST_BUILD/cef" -I "$SUYE_TEST_SDK/usr/include/libxml2" -mmacosx-version-min=14.0 -c "$SUYE_TEST_INPUT/Sources/CEFBridge/$SUYE_BRIDGE.mm" -o "$SUYE_TEST_BUILD/$SUYE_BRIDGE.o"
 done
 xcrun swiftc -sdk "$SUYE_TEST_SDK" -swift-version 5 -parse-as-library -module-cache-path "$SUYE_TEST_CACHE" "${SUYE_TEST_MODELS[@]}" "$SUYE_TEST_INPUT/Sources/Suye/GestureGuideModel.swift" "$SUYE_TEST_INPUT/Sources/Suye/SettingsSearch.swift" "$SUYE_TEST_INPUT/Sources/Suye/SettingsBackup.swift" "$SUYE_TEST_INPUT/Tests/ModelTests.swift" -o "$SUYE_TEST_BUILD/models"
-xcrun swiftc -sdk "$SUYE_TEST_SDK" -swift-version 5 -parse-as-library -module-cache-path "$SUYE_TEST_CACHE" "${SUYE_TEST_MODELS[@]}" "$SUYE_TEST_INPUT/Sources/Suye/LibrarySearch.swift" "$SUYE_TEST_INPUT/Tests/LibrarySearchTests.swift" -o "$SUYE_TEST_BUILD/library-search"
+xcrun swiftc -sdk "$SUYE_TEST_SDK" -swift-version 5 -parse-as-library -module-cache-path "$SUYE_TEST_CACHE" "${SUYE_TEST_MODELS[@]}" "$SUYE_TEST_INPUT/Sources/Suye/AddressCopyText.swift" "$SUYE_TEST_INPUT/Sources/Suye/LibrarySearch.swift" "$SUYE_TEST_INPUT/Tests/LibrarySearchTests.swift" -o "$SUYE_TEST_BUILD/library-search"
 "$SUYE_TEST_BUILD/library-search"
 xcrun swiftc -sdk "$SUYE_TEST_SDK" -swift-version 5 -parse-as-library -module-cache-path "$SUYE_TEST_CACHE" "$SUYE_TEST_INPUT/Sources/Suye/AddressCopyText.swift" "$SUYE_TEST_INPUT/Tests/AddressCopyTests.swift" -o "$SUYE_TEST_BUILD/address-copy"
 "$SUYE_TEST_BUILD/address-copy"

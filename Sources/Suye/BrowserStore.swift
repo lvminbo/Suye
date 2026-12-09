@@ -561,6 +561,10 @@ struct ClosedBrowserWindow {
 
 final class BrowserWindowState: ObservableObject, Identifiable {
     let id: UUID
+    @Published var customName: String?
+    @Published var showsWindowRename = false
+    var number = 0
+    var lastFocusedAt = Date.distantPast
     @Published var groups: [PageLayout] { didSet {
         presentationRevision &+= 1
         if let linkedSplit, !groups.contains(linkedSplit) { self.linkedSplit = nil }
@@ -572,7 +576,16 @@ final class BrowserWindowState: ObservableObject, Identifiable {
     @Published var tabCollectionEditor: TabCollection?
     var snapshot: SavedWindow {
         SavedWindow(id: id, groups: groups, active: active, frame: savedFrame, splitFractions: splitFractions,
-                    spaceID: spaceID, tabCollections: tabCollections.isEmpty ? nil : tabCollections)
+                    spaceID: spaceID, tabCollections: tabCollections.isEmpty ? nil : tabCollections,
+                    name: customName, number: number > 0 ? number : nil)
+    }
+    func restoreIdentity(from saved: SavedWindow) {
+        customName = Self.normalizedName(saved.name ?? "")
+        number = saved.number.flatMap { (1...Int(Int32.max)).contains($0) ? $0 : nil } ?? 0
+    }
+    static func normalizedName(_ name: String) -> String? {
+        let label = String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(60))
+        return label.isEmpty ? nil : label
     }
     private(set) var presentationRevision: UInt64 = 0
     @Published var active: UUID? { didSet {
@@ -656,8 +669,11 @@ final class BrowserWindowState: ObservableObject, Identifiable {
     @Published var library: String?
     @Published var showBookmarks = false
     @Published var favoriteReveal: FavoriteReveal?
+    @Published private(set) var tabRevealRequest: UInt64 = 0
+    func requestTabReveal() { tabRevealRequest &+= 1 }
     @Published var showDownloads = false
     @Published var downloadPulse = 0
+    @Published var downloadFlights: [DownloadFlight] = []
     @Published var hasUnseenDownloads = false
     @Published var preview: BrowserTab?
     var previewSourceID: UUID?
@@ -703,7 +719,19 @@ final class BrowserStore: ObservableObject {
 
     let preferences: Preferences
     @Published var tabs: [UUID: BrowserTab] = [:]
-    @Published var windows: [BrowserWindowState] = [] { didSet { windows.forEach(trackTabActivity) } }
+    @Published var windows: [BrowserWindowState] = [] { didSet {
+        var assigned = Set<Int>()
+        for window in windows {
+            if window.number == 0 || !assigned.insert(window.number).inserted {
+                nextWindowNumber += 1
+                window.number = nextWindowNumber
+                assigned.insert(window.number)
+            }
+            nextWindowNumber = max(nextWindowNumber, window.number)
+            trackTabActivity(window)
+        }
+    } }
+    private var nextWindowNumber = 0
     @Published private(set) var spaces: [BrowserSpace] = []
     @Published private(set) var savedTabCollections: [SavedTabCollection] = []
     @Published var bookmarks: [Bookmark] = [] { didSet { searchRevision.bookmarks &+= 1; libraryRevision &+= 1 } }
@@ -901,6 +929,7 @@ final class BrowserStore: ObservableObject {
                         let active = window.active.flatMap { id in valid.contains(where: { $0.ids.contains(id) }) ? id : nil }
                             ?? valid.lazy.flatMap(\.ids).first { tabs[$0]?.suspended == false }
                         let state = BrowserWindowState(id: window.id, groups: valid, active: active)
+                        state.restoreIdentity(from: window)
                         state.spaceID = window.spaceID.flatMap { spaceIDs.contains($0) ? $0 : nil }
                         state.tabCollections = TabCollection.repaired(window.tabCollections ?? [], eligible: Set(valid.flatMap(\.ids)))
                         if valid.isEmpty { openAddress(in: state, newTab: true) }
@@ -977,6 +1006,33 @@ final class BrowserStore: ObservableObject {
         }
     }
     func focusedTab(in window: BrowserWindowState) -> BrowserTab? { window.preview ?? window.active.flatMap { tabs[$0] } }
+
+    func windowLabel(_ window: BrowserWindowState) -> String {
+        let number = String(format: tr("窗口 %lld"), Int64(window.number))
+        let context = isPrivate ? tr(privateWindowTitle)
+            : window.webApp?.title ?? (window.isQuickLink ? tr("临时浏览窗口") : space(for: window.spaceID)?.title)
+        return [window.customName, isPrivate || window.customName == nil ? context : nil, number]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    func renameWindow(_ window: BrowserWindowState, to name: String) {
+        guard !isQuitting, !window.closing, !window.isQuickLink, windows.contains(where: { $0 === window }),
+              window.customName != BrowserWindowState.normalizedName(name) else { return }
+        window.customName = BrowserWindowState.normalizedName(name)
+        scheduleSave()
+    }
+
+    var switchableWindows: [BrowserWindowState] {
+        windows.filter { !$0.closing && !$0.isQuickLink }.sorted { $0.number < $1.number }
+    }
+    func openTabCount(in window: BrowserWindowState) -> Int {
+        let selected = Set(window.recentIDs)
+        return window.ids.filter { id in
+            guard let tab = tabs[id], !tab.pinned || !tab.suspended else { return false }
+            // Fixed entries can have a layout slot before anyone opens their page.
+            return tab.favoriteID == nil || tab.web != nil || selected.contains(id)
+        }.count
+    }
     func previewWindow(for id: UUID) -> BrowserWindowState? { windows.first { $0.preview?.id == id } }
     func splitLinks(in window: BrowserWindowState) -> [String]? {
         guard window.preview == nil, let ids = window.currentLayout?.ids, ids.count > 1 else { return nil }
@@ -1020,6 +1076,9 @@ final class BrowserStore: ObservableObject {
         case .deduplicateTabs: return !window.closing && pendingTabClears[window.id] == nil && draggingID == nil && draggingShortcutID == nil
         case .restoreDeduplicated: return canRestoreClearedTabs(in: window, deduplicated: true)
         case .restoreCleared: return canRestoreClearedTabs(in: window)
+        case .revealTab:
+            return !window.closing && !window.isQuickLink && window.preview == nil && draggingID == nil &&
+                (tab?.favoriteID != nil || window.active.map { !isResidentTab($0) } == true)
         case .resetPinned:
             guard let tab, let address = tab.residentAddress else { return false }
             return !BrowserTab.sameResidentAddress(tab.url, address)
@@ -1099,6 +1158,20 @@ final class BrowserStore: ObservableObject {
         case .deduplicateTabs: deduplicateTabs(in: window)
         case .restoreDeduplicated: restoreClearedTabs(in: window, deduplicated: true)
         case .restoreCleared: restoreClearedTabs(in: window)
+        case .revealTab:
+            guard let tab else { return }
+            let horizontal = preferences.values.browsing.enabled(.horizontalTabs)
+            if tab.favoriteID != nil || !horizontal {
+                if window.sidebarHidden || !preferences.values.sidebarVisible { performCommand(.toggleSidebar, in: window) }
+            } else if window.sidebarHidden {
+                window.sidebarHidden = false
+            }
+            if let folder = favoriteFolderID(for: tab.id) {
+                revealFavoriteFolder(folder, in: window, tabID: tab.id)
+            } else if let group = tabCollections(in: window).first(where: { $0.collapsed && $0.members.contains(tab.id) }) {
+                toggleTabCollection(group.id, in: window)
+            }
+            window.requestTabReveal()
         case .toggleSidebar:
             window.sidebarRevealTask?.cancel(); window.sidebarRevealTask = nil
             window.floatingSidebar = false; window.sidebarPointerKnown = false; window.sidebarHovered = false
@@ -1386,8 +1459,8 @@ final class BrowserStore: ObservableObject {
         }
     }
     func openSpace(_ id: UUID?) {
-        guard !isPrivate, !isQuitting else { return }
-        if let window = window(inSpace: id) {
+        guard !isPrivate, !isQuitting, id == nil || space(for: id) != nil else { return }
+        if let window = window(inSpace: id, allowsPreview: true) {
             activateWindow?(window.id)
         } else {
             newWindow(spaceID: id)
@@ -1401,8 +1474,9 @@ final class BrowserStore: ObservableObject {
         let destination = window(inSpace: id) ?? newWindow(spaceID: id)
         moveSidebarTabs([active], from: source, to: destination)
     }
-    private func window(inSpace id: UUID?) -> BrowserWindowState? {
-        windows.last { !$0.closing && !$0.isQuickLink && $0.preview == nil && $0.spaceID == id }
+    private func window(inSpace id: UUID?, allowsPreview: Bool = false) -> BrowserWindowState? {
+        switchableWindows.filter { $0.spaceID == id && (allowsPreview || $0.preview == nil) }
+            .max { ($0.lastFocusedAt, $0.number) < ($1.lastFocusedAt, $1.number) }
     }
     func beginClosingWindow(_ window: BrowserWindowState) {
         guard !window.closing, pendingTabClears[window.id] == nil,
@@ -1429,6 +1503,7 @@ final class BrowserStore: ObservableObject {
         let groups = saved.groups.compactMap { group in occupied.reduce(Optional(group)) { $0?.removing($1) } }
         let active = saved.active.flatMap { occupied.contains($0) ? nil : $0 } ?? groups.first?.ids.first
         let window = BrowserWindowState(id: saved.id, groups: groups, active: active)
+        window.restoreIdentity(from: saved)
         window.spaceID = space(for: saved.spaceID)?.id
         window.tabCollections = TabCollection.repaired(saved.tabCollections ?? [], eligible: Set(window.ids))
         window.savedFrame = saved.frame
@@ -2123,6 +2198,7 @@ final class BrowserStore: ObservableObject {
             }
             else {
                 let window = BrowserWindowState(id: saved.id, groups: saved.groups, active: saved.active)
+                window.restoreIdentity(from: saved)
                 window.savedFrame = saved.frame; window.splitFractions = saved.splitFractions ?? [:]
                 window.spaceID = saved.spaceID
                 window.tabCollections = saved.tabCollections ?? []

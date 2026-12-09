@@ -1,6 +1,37 @@
 import SwiftUI
 
+struct DownloadFlight: Identifiable {
+    static let duration = 0.55
+    let id = UUID()
+    let origin: CGPoint
+    let startedAt = Date()
+}
+
+struct DownloadActivity: Equatable {
+    let count: Int
+    let fraction: Double?
+
+    init(_ downloads: [BrowserDownload]) {
+        let running = downloads.filter { $0.status == .running && (!$0.path.isEmpty || $0.received > 0) }
+        count = running.count
+        if !running.isEmpty, running.allSatisfy({ $0.total > 0 }) {
+            let bytes = running.reduce(0.0) { $0 + Double($1.total) }
+            let received = running.reduce(0.0) { $0 + Double(min(max(0, $1.received), $1.total)) }
+            fraction = received / bytes
+        } else {
+            fraction = nil
+        }
+    }
+
+    var summary: String {
+        let label = String(format: tr("正在下载 %lld 个文件"), Int64(count))
+        return fraction.map { label + " · " + $0.formatted(.percent.precision(.fractionLength(0))) } ?? label
+    }
+}
+
 extension BrowserStore {
+    var downloadActivity: DownloadActivity { DownloadActivity(downloads) }
+
     func updateDownload(_ data: [String: Any], existingID: UUID? = nil) {
         guard let number = data["id"] as? NSNumber, let url = data["url"] as? String,
               let status = (data["status"] as? String).flatMap(DownloadStatus.init(rawValue:)) else { return }
@@ -55,8 +86,11 @@ extension BrowserStore {
             let available = windows.filter { !$0.closing }
             let target = available.first { $0.id == id } ?? available.first { $0.id == keyID } ?? available.first
             if let target {
-                if started { target.downloadPulse &+= 1 }
                 target.hasUnseenDownloads = !target.showDownloads
+                if started {
+                    let point = (data["clickPoint"] as? NSValue)?.pointValue
+                    animateDownload(in: target, from: target.id == id ? point : nil)
+                }
             }
         }
         if completed && !item.path.isEmpty && !completedDownloads.contains(item.path) {
@@ -64,6 +98,21 @@ extension BrowserStore {
         }
         if isNew || previous.path != item.path || previous.status != status || previous.resumable != item.resumable {
             scheduleSave()
+        }
+    }
+
+    private func animateDownload(in window: BrowserWindowState, from point: CGPoint?) {
+        guard let point, point.x.isFinite, point.y.isFinite,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            window.downloadPulse &+= 1
+            return
+        }
+        let flight = DownloadFlight(origin: point)
+        window.downloadFlights = Array(window.downloadFlights.suffix(4)) + [flight]
+        DispatchQueue.main.asyncAfter(deadline: .now() + DownloadFlight.duration) { [weak window] in
+            guard let window, window.downloadFlights.contains(where: { $0.id == flight.id }) else { return }
+            window.downloadFlights.removeAll { $0.id == flight.id }
+            window.downloadPulse &+= 1
         }
     }
 

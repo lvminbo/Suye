@@ -33,7 +33,7 @@ import Foundation
             Bookmark(title: "Opus duplicate", url: "https://notes.example/recent", folder: "")
         ]
         let opusHistory = [
-            HistoryEntry(title: "Opus RTP notes", url: "https://notes.example/recent", date: Date(timeIntervalSince1970: 20)),
+            HistoryEntry(title: "Opus RTP notes", url: "https://NOTES.example:443/recent?utm_source=share#intro", date: Date(timeIntervalSince1970: 20)),
             HistoryEntry(title: "Opus setup", url: "https://notes.example/setup", date: Date(timeIntervalSince1970: 10))
         ]
         func commandSearch(_ query: String, limit: Int = 40) -> LibrarySearchPage {
@@ -54,6 +54,13 @@ import Foundation
                      "Every term can match a different indexed field, regardless of order or case")
         precondition(commandSearch("opu missing").rows.isEmpty && commandSearch("opuz").rows.isEmpty)
         precondition(commandSearch("opus", limit: 1).hasMore)
+        let commandAddress = LibrarySearchRow.commandAddressKey
+        precondition(commandAddress("https://Example.test:443#intro") == commandAddress("https://example.test/"))
+        precondition(commandAddress("https://example.test/docs?page=2&utm_source=share") == commandAddress("https://example.test/docs?page=2"))
+        precondition(commandAddress("https://example.test/docs?page=1") != commandAddress("https://example.test/docs?page=2"))
+        precondition(commandAddress("https://example.test/#/reports") != commandAddress("https://example.test/#/settings"))
+        precondition(commandAddress("https://example.test:8443/") != commandAddress("https://example.test/"))
+        precondition(commandAddress("https://example.test/doc?signature=a&utm_source=share") != commandAddress("https://example.test/doc?signature=a"))
         print("PASS: command bar word matching, normalization, mixed sources, URL deduplication and limits")
 
         // This lands exactly on a wall-clock half-hour boundary. The reloads

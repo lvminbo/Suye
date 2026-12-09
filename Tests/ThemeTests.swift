@@ -125,15 +125,16 @@ enum ThemeTests {
         let stressPoints = [["757575"], ["101010", "F9F2E8"], ["192645", "FFE170", "0AE550"], []]
         let pointSets = ThemePreset.pages.flatMap { $0 }.map(\.points)
             + stressPoints.map { $0.map { ThemeColorPoint(hex: $0) } }
-        for points in pointSets {
+        for (index, points) in pointSets.enumerated() {
             var appearance = SidebarAppearance()
             appearance.setThemePoints(points)
             appearance.grain = 0.9375
-            for opacity in [0.3, 0.65, 0.8, 1.0] {
+            for opacity in [0.0, 0.3, 0.65, 0.8, 1.0] {
                 appearance.opacity = opacity
                 for dark in [false, true] {
                     verifySidebar(appearance, systemDark: dark, opaque: false)
                     verifySidebar(appearance, systemDark: dark, opaque: true)
+                    verifySidebar(appearance, systemDark: dark, opaque: false, windowTint: .windowAccent(number: index + 1))
                 }
             }
         }
@@ -147,11 +148,18 @@ enum ThemeTests {
             verifySidebar(SidebarAppearance(), systemDark: dark, opaque: false)
             verifySidebar(SidebarAppearance(), systemDark: dark, opaque: true)
         }
-        print("PASS: sidebar, selected rows, empty state and floating-panel text contrast across custom, gradient, low-opacity and webpage-following themes")
+        let windowAccents = (1...12).map { ThemeRGB.windowAccent(number: $0) }
+        for (index, accent) in windowAccents.enumerated() {
+            precondition(!windowAccents.prefix(index).contains(accent), "Typical groups of windows have distinct colors")
+            verifySidebar(SidebarAppearance(), systemDark: index.isMultiple(of: 2), opaque: true, windowTint: accent)
+        }
+        print("PASS: window colors and sidebar, selection, empty state and floating-panel contrast across themes")
     }
 
-    private static func verifySidebar(_ appearance: SidebarAppearance, pageColor: String? = nil, systemDark: Bool, opaque: Bool) {
-        let palette = SidebarPalette(appearance: appearance, pageColor: pageColor, systemDark: systemDark, opaque: opaque)
+    private static func verifySidebar(_ appearance: SidebarAppearance, pageColor: String? = nil, systemDark: Bool, opaque: Bool,
+                                      windowTint: ThemeRGB? = nil) {
+        let palette = SidebarPalette(appearance: appearance, pageColor: pageColor, systemDark: systemDark,
+                                     opaque: opaque, windowTint: windowTint)
         checkText(palette.selectionText, on: palette.selection)
         let swatches = palette.colors.isEmpty ? [palette.base] : palette.colors
         let mayFade = palette.usesThemePoints ? swatches.count != 1 : !appearance.usesGradient
@@ -167,10 +175,18 @@ enum ThemeTests {
                     for opacity in opacities {
                         let theme = blend(palette.base, swatch, opacity)
                         let colored = blend(material, theme, palette.fillOpacity)
-                        let textured = blend(colored, endpoint, appearance.safeGrain * 0.35)
+                        let tinted = palette.windowTint.map { blend(colored, $0, palette.windowTintOpacity) } ?? colored
+                        let textured = blend(tinted, endpoint, appearance.safeGrain * 0.35)
                         let background = blend(textured, palette.shade, palette.shadeOpacity)
                         checkText(palette.text, on: background)
-                        checkText(palette.text, on: blend(background, palette.text.primary, SidebarPalette.controlTint))
+                        let controlBackground = blend(background, palette.text.primary, SidebarPalette.controlTint)
+                        checkText(palette.text, on: controlBackground)
+                        precondition(palette.spaceIcon.contrast(against: background) >= 3)
+                        precondition(palette.spaceIcon.contrast(against: controlBackground) >= 3)
+                        if let icon = palette.windowIcon {
+                            precondition(icon.contrast(against: background) >= 3)
+                            precondition(icon.contrast(against: controlBackground) >= 3)
+                        }
                         let empty = blend(background, .white, 0.08)
                         checkText(palette.emptyText, on: blend(empty, palette.emptyText.primary, 0.045))
                     }

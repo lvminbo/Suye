@@ -903,6 +903,7 @@ enum StoreTests {
         testDeduplicateTabs()
         testBrowsingShelf()
         testSpaces()
+        testWindowTabCount()
         testTabCollectionsAndStartup()
         testWebApps()
     }
@@ -987,15 +988,54 @@ enum StoreTests {
         store.moveQuickLink(from: temporary, toSpace: space.id)
         precondition(store.owner(of: moved.id) === target && target.active == moved.id && store.tabs[moved.id] === moved)
         precondition(!store.windows.contains { $0 === temporary })
+        let secondWindow = store.newWindow(url: "https://example.test/other", spaceID: space.id)
+        let targetNumber = target.number
+        precondition(target.number > 0 && secondWindow.number > target.number)
+        store.renameWindow(target, to: "  Design\nReview ")
+        precondition(target.customName == "Design Review" && store.windowLabel(target).contains("Design Review"))
+        var activated: UUID?
+        store.activateWindow = { activated = $0 }
+        target.lastFocusedAt = Date()
+        store.openSpace(space.id)
+        precondition(activated == target.id && store.windowLabel(secondWindow) != store.windowLabel(target))
+        let windowCount = store.windows.count
+        store.openSpace(UUID())
+        precondition(store.windows.count == windowCount)
         store.saveSpace(id: space.id, title: "Library", appearance: theme)
         precondition(store.saveNow())
         let reopened = BrowserStore(preferences: Preferences())
         precondition(reopened.space(for: space.id)?.title == "Library" && reopened.space(for: space.id)?.appearance == theme)
         precondition(reopened.owner(of: moved.id)?.spaceID == space.id)
+        precondition(reopened.owner(of: moved.id)?.customName == "Design Review" && reopened.owner(of: moved.id)?.number == targetNumber)
+        precondition(reopened.windows.first { $0.id == secondWindow.id }?.number == secondWindow.number)
         let privateStore = BrowserStore(preferences: Preferences(), isPrivate: true)
         privateStore.saveSpace(id: nil, title: "Private", appearance: theme)
         precondition(privateStore.spaces.isEmpty && privateStore.windows.isEmpty)
         print("PASS: space themes and window membership survive restart, temporary pages retain identity, and private windows stay separate")
+    }
+
+    private static func testWindowTabCount() {
+        let store = BrowserStore(preferences: Preferences(), isPrivate: true)
+        let first = BrowserTab(url: "https://example.test/first")
+        let second = BrowserTab(url: "https://example.test/second")
+        let fixed = BrowserTab(url: "https://example.test/fixed")
+        fixed.pinned = true
+        fixed.favoriteID = UUID()
+        let window = BrowserWindowState(groups: [], active: nil)
+        precondition(store.openTabCount(in: window) == 0)
+        store.tabs = [first.id: first, second.id: second, fixed.id: fixed]
+        window.groups = [.split(vertical: false, first: .page(first.id), second: .page(second.id)), .page(fixed.id)]
+        second.suspended = true
+        window.preview = BrowserTab(url: "https://example.test/preview")
+        precondition(store.openTabCount(in: window) == 2)
+        window.active = fixed.id
+        window.active = first.id
+        precondition(store.openTabCount(in: window) == 3)
+        fixed.suspended = true
+        precondition(store.openTabCount(in: window) == 2)
+        window.groups = [.page(first.id)]
+        precondition(store.openTabCount(in: window) == 1)
+        print("PASS: per-window tab counts include split and sleeping ordinary tabs and track fixed pages as they open and close")
     }
 
     private static func testCommandRanking() {
@@ -1018,6 +1058,10 @@ enum StoreTests {
         precondition(preferred("iana") == history.id && preferred("example", from: [current]) == nil)
         precondition(settings.symbol == "gearshape" && background.displaySite == "example.com")
         precondition(history.symbol == "clock" && !history.source.showsWebsiteIcon && history.displaySite == "iana.org")
+        let sameTitle = CommandResult(id: "same-title", title: "ExampleDomain", source: .history,
+                                      address: "https://example.org/docs?page=2&utm_source=copy", target: .url("https://example.org/docs?page=2"))
+        precondition(CommandResult.distinctAddressDetails(in: [current, background, sameTitle]) ==
+                     ["current": "/", "same-title": "/docs?page=2"])
         precondition(CommandResult.Source.bookmark.showsWebsiteIcon)
         var options = BrowsingOptions()
         precondition(BrowserCommand.find.keyboardShortcut(in: options)?.label == "⌘F")

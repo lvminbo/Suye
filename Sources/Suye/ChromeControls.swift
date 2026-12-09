@@ -34,6 +34,241 @@ struct ChromeControlHighlight: View {
     }
 }
 
+struct SpaceColorDot: View {
+    var appearance: SidebarAppearance
+    var body: some View {
+        let colors = appearance.resolvedThemePoints.compactMap { ThemeRGB(hex: $0.hex)?.color }
+        Circle()
+            .fill(LinearGradient(colors: colors.isEmpty ? [.secondary, .secondary] : colors,
+                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay(Circle().strokeBorder(.primary.opacity(0.18)))
+            .accessibilityHidden(true)
+    }
+}
+
+struct SpaceSwitcherPanel: View {
+    let spaces: [BrowserSpace]
+    let current: BrowserSpace?
+    let defaultAppearance: SidebarAppearance
+    let openSpaceIDs: Set<UUID?>
+    let select: (UUID?) -> Void
+    let create: () -> Void
+    let edit: (BrowserSpace) -> Void
+
+    var body: some View {
+        VStack(spacing: 5) {
+            ScrollView {
+                VStack(spacing: 2) {
+                    spaceRow(tr("默认空间"), appearance: defaultAppearance, id: nil)
+                    ForEach(spaces) { space in
+                        spaceRow(space.title, appearance: space.appearance, id: space.id)
+                    }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: CGFloat(min(spaces.count + 1, 7) * 30 - 2))
+            Divider().padding(.horizontal, 4)
+            HStack(spacing: 4) {
+                Button(action: create) {
+                    Label(tr("新建空间…"), systemImage: "plus")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8).frame(height: 28)
+                }.buttonStyle(ChromeIconButtonStyle())
+                if let current {
+                    Button { edit(current) } label: {
+                        Image(systemName: "pencil").frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(ChromeIconButtonStyle())
+                    .accessibilityLabel(tr("编辑此空间…"))
+                    .help(tr("编辑此空间…"))
+                }
+            }.foregroundStyle(.secondary)
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(.primary)
+        .padding(6)
+        .frame(width: 204)
+        .environment(\.sidebarPalette, nil)
+    }
+
+    private func spaceRow(_ title: String, appearance: SidebarAppearance, id: UUID?) -> some View {
+        let selected = id == current?.id
+        return Button { select(id) } label: {
+            HStack(spacing: 7) {
+                SpaceColorDot(appearance: appearance).frame(width: 11, height: 11)
+                Text(title).lineLimit(1)
+                Spacer(minLength: 5)
+                if selected {
+                    Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary).accessibilityHidden(true)
+                } else if openSpaceIDs.contains(id) {
+                    Image(systemName: "macwindow").font(.system(size: 10))
+                        .foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 8).frame(height: 28)
+            .background(.primary.opacity(selected ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(ChromeIconButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityHint(tr(openSpaceIDs.contains(id) ? "切换到已有窗口" : "打开空间窗口"))
+    }
+}
+
+struct WindowColorIcon: View {
+    let number: Int
+    var size: CGFloat = 13
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.sidebarPalette) private var sidebarPalette
+
+    var body: some View {
+        let dark = scheme == .dark
+        let tint = sidebarPalette?.windowIcon ?? ThemeRGB.windowAccent(number: number)
+            .iconColor(backgroundLuminance: dark ? 0.16 : 0.60, light: dark)
+        Image(systemName: "square.stack")
+            .font(.system(size: size, weight: .medium))
+            .foregroundStyle(tint.color)
+            .frame(width: size + 7, height: 16)
+            .accessibilityHidden(true)
+    }
+}
+
+struct WindowSwitcherPanel: View {
+    @ObservedObject var store: BrowserStore
+    let current: BrowserWindowState
+    let activate: (UUID) -> Void
+    let rename: () -> Void
+
+    var body: some View {
+        let windows = store.switchableWindows
+        VStack(spacing: 4) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(windows) { window in
+                            WindowSwitcherRow(store: store, window: window, selected: window.id == current.id) {
+                                activate(window.id)
+                            }
+                        }
+                    }.padding(.trailing, windows.count > 6 ? 6 : 0)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: CGFloat(min(windows.count, 6)) * WindowSwitcherRow.height)
+                .onAppear { proxy.scrollTo(current.id, anchor: .center) }
+            }
+            Divider().padding(.horizontal, 4)
+            Button(action: rename) {
+                Label(tr("重命名窗口…"), systemImage: "pencil")
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 7).frame(height: 24)
+            }.buttonStyle(ChromeIconButtonStyle())
+                .foregroundStyle(.secondary)
+        }
+        .foregroundStyle(.primary)
+        .padding(5)
+        .frame(width: 220)
+        .environment(\.sidebarPalette, nil)
+    }
+}
+
+private struct WindowSwitcherRow: View {
+    static let height: CGFloat = 28
+
+    let store: BrowserStore
+    @ObservedObject var window: BrowserWindowState
+    let selected: Bool
+    let activate: () -> Void
+
+    var body: some View {
+        let label = store.windowLabel(window)
+        let count = store.openTabCount(in: window)
+        let countLabel = count == 1 ? tr("1 个标签页") : String(format: tr("%lld 个标签页"), Int64(count))
+        let tab = store.isPrivate ? nil : window.active.flatMap { store.tabs[$0] }
+        let page = tab.flatMap { $0.url == "about:blank" ? nil : $0.displayTitle }
+        let detail = [label, page, countLabel].compactMap { $0 }.joined(separator: " · ")
+        Button(action: activate) {
+            HStack(spacing: 6) {
+                WindowColorIcon(number: window.number, size: 11)
+                Text(label).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(count.formatted()).monospacedDigit().font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
+                    .frame(width: 10).foregroundStyle(.secondary).opacity(selected ? 1 : 0)
+                    .accessibilityHidden(true)
+            }.padding(.horizontal, 7).frame(height: Self.height)
+                .background(.primary.opacity(selected ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(ChromeIconButtonStyle())
+        .help(detail)
+        .accessibilityLabel(label)
+        .accessibilityValue(countLabel)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+struct WindowNamePanel: View {
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+    @State var name: String
+    let save: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(tr("重命名窗口…")).font(.headline)
+            TextField(tr("窗口名称"), text: $name).focused($focused)
+            HStack {
+                Button(tr("恢复默认名称")) { save(""); dismiss() }.disabled(name.isEmpty)
+                Spacer()
+                Button(tr("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("保存")) { save(name); dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18).frame(width: 350)
+        .onAppear { focused = true }
+    }
+}
+
+struct DownloadButtonAnchor: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+struct DownloadFlightOverlay: View {
+    let flights: [DownloadFlight]
+    let target: Anchor<CGRect>
+    let palette: SidebarPalette
+
+    var body: some View {
+        GeometryReader { proxy in
+            let rect = proxy[target]
+            TimelineView(.animation) { context in
+                ForEach(flights) { flight in
+                    let progress = min(1, max(0, context.date.timeIntervalSince(flight.startedAt) / DownloadFlight.duration))
+                    let travel = progress * progress * (3 - 2 * progress)
+                    let dx = rect.midX - flight.origin.x, dy = rect.midY - flight.origin.y
+                    let lift = min(42, hypot(dx, dy) * 0.13) * sin(.pi * travel)
+                    Image(systemName: "arrow.down.to.line")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.selectionText.primary.color)
+                        .frame(width: 25, height: 25)
+                        .background(palette.selection.color, in: Circle())
+                        .overlay(Circle().strokeBorder(palette.selectionText.primary.color.opacity(0.18)))
+                        .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
+                        .scaleEffect(1 - 0.52 * travel)
+                        .opacity(min(1, (1 - progress) / 0.17))
+                        .position(x: flight.origin.x + dx * travel, y: flight.origin.y + dy * travel - lift)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 struct DownloadButton: View {
     @ObservedObject var store: BrowserStore
     @ObservedObject var window: BrowserWindowState
@@ -41,26 +276,60 @@ struct DownloadButton: View {
     var floating = false
 
     var body: some View {
+        let activity = store.downloadActivity
         Button { window.showDownloads.toggle() } label: {
-            Image(systemName: "arrow.down.to.line")
-                .font(.system(size: floating ? 14 : 12))
-                .symbolEffect(.bounce, value: reduceMotion ? 0 : window.downloadPulse)
-                .frame(width: floating ? 36 : 22, height: floating ? 36 : 24)
-                .overlay(alignment: .topTrailing) {
-                    if window.hasUnseenDownloads {
-                        Circle().fill(SuyeStyle.accent).frame(width: 6, height: 6).padding(3)
-                            .accessibilityHidden(true)
-                    }
+            ZStack(alignment: .center) {
+                if activity.count > 0 {
+                    DownloadProgressRing(fraction: activity.fraction, reduceMotion: reduceMotion)
+                        .frame(width: floating ? 25 : 20, height: floating ? 25 : 20)
                 }
-                .contentShape(Rectangle())
+                Image(systemName: "arrow.down.to.line")
+                    .font(.system(size: activity.count > 0 ? (floating ? 11 : 9) : (floating ? 14 : 12)))
+                    .symbolEffect(.bounce, value: reduceMotion ? 0 : window.downloadPulse)
+            }
+            .frame(width: floating ? 36 : 22, height: floating ? 36 : 24)
+            .overlay(alignment: .topTrailing) {
+                if activity.count == 0 && window.hasUnseenDownloads {
+                    Circle().fill(SuyeStyle.accent).frame(width: 6, height: 6).padding(3)
+                        .accessibilityHidden(true)
+                }
+            }.contentShape(Rectangle())
         }
         .buttonStyle(ChromeIconButtonStyle())
         .background {
             if floating { RoundedRectangle(cornerRadius: 9).fill(.regularMaterial) }
         }
-        .help(tr("下载")).accessibilityLabel(tr("下载"))
-        .accessibilityValue(window.hasUnseenDownloads ? tr("有新的下载") : "")
+        .help(activity.count > 0 ? activity.summary : tr("下载")).accessibilityLabel(tr("下载"))
+        .accessibilityValue(activity.count > 0 ? activity.summary : window.hasUnseenDownloads ? tr("有新的下载") : "")
         .popover(isPresented: $window.showDownloads) { DownloadsPanel(store: store, window: window) }
+        .anchorPreference(key: DownloadButtonAnchor.self, value: .bounds) { $0 }
+    }
+}
+
+private struct DownloadProgressRing: View {
+    let fraction: Double?
+    let reduceMotion: Bool
+
+    var body: some View {
+        Circle().strokeBorder(.primary.opacity(0.20), lineWidth: 1.5)
+            .overlay {
+                if let fraction {
+                    arc(max(0.04, fraction)).rotationEffect(.degrees(-90))
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: fraction)
+                } else if reduceMotion {
+                    arc(0.28).rotationEffect(.degrees(-90))
+                } else {
+                    TimelineView(.animation) { context in
+                        let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
+                        arc(0.28).rotationEffect(.degrees(360 * phase))
+                    }
+                }
+            }.accessibilityHidden(true)
+    }
+
+    private func arc(_ end: Double) -> some View {
+        Circle().inset(by: 0.75).trim(from: 0, to: end)
+            .stroke(.primary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
     }
 }
 

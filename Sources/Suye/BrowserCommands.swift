@@ -2,7 +2,7 @@ import Foundation
 
 enum BrowserCommand: String, CaseIterable, Identifiable {
     case settings, newWindow, restoreClosed, clearTabs, restoreCleared, toggleSidebar, splitRight, splitBottom, unsplit, detach
-    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite, fillPassword, promotePreview
+    case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite, fillPassword, promotePreview, revealTab
     case minimizeWindow, closeWindow, manageExtensions
     case focusNextPane, swapSplitPanes, equalizeSplit, toggleSplitLinks, openLinkList, readerMode
     case savedSplits, saveSplit, readingList, saveToReadingList, pictureInPicture, feeds, playPauseMedia
@@ -41,6 +41,7 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .restoreDeduplicated: return "恢复上次去重关闭的标签"
         case .restoreCleared: return "恢复上次清理的标签"
         case .toggleSidebar: return "显示或隐藏侧栏"
+        case .revealTab: return "在侧栏中定位当前标签"
         case .splitRight: return "新建右侧分屏"
         case .splitBottom: return "新建下方分屏"
         case .unsplit: return "移出分屏"
@@ -93,6 +94,7 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .restoreDeduplicated: return "restore deduplicate duplicate tabs undo 恢复 去重 撤销"
         case .restoreCleared: return "restore clear tabs undo 恢复 清理 撤销"
         case .toggleSidebar: return "focus hide show sidebar 专注 侧栏"
+        case .revealTab: return "reveal active tab in sidebar locate show current 定位 当前 标签 侧栏"
         case .splitRight: return "split right 分屏 右侧"
         case .splitBottom: return "split bottom 分屏 下方"
         case .unsplit: return "unsplit remove split 移出分屏"
@@ -138,6 +140,7 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .clearTabs: return "trash"
         case .deduplicateTabs: return "square.on.square"
         case .toggleSidebar: return "sidebar.left"
+        case .revealTab: return "location"
         case .splitRight, .unsplit: return "rectangle.split.2x1"
         case .splitBottom: return "rectangle.split.1x2"
         case .detach, .promotePreview: return "arrow.up.right.square"
@@ -253,6 +256,24 @@ struct CommandResult: Identifiable {
         guard source.showsWebsiteIcon || source == .history, let address, let site = SiteSuggestions.site(for: address),
               site.caseInsensitiveCompare(displayTitle) != .orderedSame else { return nil }
         return site
+    }
+
+    static func distinctAddressDetails(in rows: [CommandResult]) -> [String: String] {
+        let groups = Dictionary(grouping: rows.filter { $0.displaySite != nil }) { row in
+            LibrarySearchQuery.normalize(row.displayTitle).filter { !$0.isWhitespace } + "\n" + (row.displaySite ?? "")
+        }
+        var details: [String: String] = [:]
+        for group in groups.values where group.count > 1 {
+            for row in group {
+                guard let address = row.address,
+                      let url = URLComponents(string: LibrarySearchRow.commandAddressKey(address)) else { continue }
+                let path = url.percentEncodedPath.isEmpty ? "/" : url.percentEncodedPath
+                let query = url.percentEncodedQuery.map { "?" + $0 } ?? ""
+                let fragment = url.percentEncodedFragment.map { "#" + $0 } ?? ""
+                details[row.id] = path + query + fragment
+            }
+        }
+        return details
     }
 
     func inlineCompletion(for input: String) -> AddressCompletion? {

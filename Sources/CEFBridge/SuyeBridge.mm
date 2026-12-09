@@ -297,6 +297,9 @@ class EngineApp final : public CefApp, public CefBrowserProcessHandler {
 - (void)savePageArchive;
 - (BOOL)pastePlainText;
 @property(nonatomic, weak, nullable) NSWindow *closeConfirmationWindow;
+@property(nonatomic) NSTimeInterval downloadClickTime;
+@property(nonatomic) NSPoint downloadClickPoint;
+@property(nonatomic, copy, nullable) NSString *downloadClickWindowID;
 - (instancetype)initForPopupWithPrivateBrowsing:(BOOL)privateBrowsing;
 - (void)attachBrowser:(CefRefPtr<CefBrowser>)browser;
 - (void)browserClosed;
@@ -323,7 +326,19 @@ class EngineApp final : public CefApp, public CefBrowserProcessHandler {
       hit=[event.window.contentView.superview hitTest:event.locationInWindow];
     }
     while(hit && ![hit isKindOfClass:PBWebView.class]) hit=hit.superview;
-    externalLinkInputView=(PBWebView *)hit;
+    PBWebView *webView=(PBWebView *)hit;
+    if(event.type==NSEventTypeLeftMouseUp && webView) {
+      NSView *root=event.window.contentView;
+      NSPoint point=[root convertPoint:event.locationInWindow fromView:nil];
+      NSRect bounds=root.bounds;
+      webView.downloadClickPoint=NSMakePoint(point.x-NSMinX(bounds),
+        root.isFlipped ? point.y-NSMinY(bounds) : NSMaxY(bounds)-point.y);
+      webView.downloadClickWindowID=event.window.identifier;
+      webView.downloadClickTime=NSProcessInfo.processInfo.systemUptime;
+    } else if(event.type==NSEventTypeKeyDown) {
+      webView.downloadClickWindowID=nil;
+    }
+    externalLinkInputView=webView;
     externalLinkInputTime=NSProcessInfo.processInfo.systemUptime;
   }
   CefScopedSendingEvent scope; [super sendEvent:event];
@@ -1146,7 +1161,16 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     downloadNames[identity]=suggested.ToString();
     PBWebView *view=view_;
     NSString *windowID=view.window.identifier;
-    if(windowID.length) downloadWindows_[item->GetId()]=windowID.UTF8String;
+    if(windowID.length) {
+      DownloadOrigin origin{windowID.UTF8String};
+      if([view.downloadClickWindowID isEqualToString:windowID] &&
+         NSProcessInfo.processInfo.systemUptime-view.downloadClickTime<5.0) {
+        origin.hasClick=true;
+        origin.click=view.downloadClickPoint;
+        view.downloadClickWindowID=nil;
+      }
+      downloadOrigins_[item->GetId()]=origin;
+    }
     NSString *name=[String(suggested) lastPathComponent];
     if(!name.length || [@[@".",@"..",@"/"] containsObject:name]) name=@"download";
     NSString *directory=view.downloadDirectory;
@@ -1204,23 +1228,31 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     }
     auto suggested=item->GetSuggestedFileName();
     if(suggested.empty() && downloadNames.contains(identity)) suggested=downloadNames[identity];
-    const auto origin=downloadWindows_.find(item->GetId());
-    NSString *windowID=origin==downloadWindows_.end() ? (view_.window.identifier ?: @"") : @(origin->second.c_str());
-    NSDictionary *data=@{@"id":@(item->GetId()),@"url":String(item->GetOriginalUrl()),@"name":String(suggested),
+    const auto origin=downloadOrigins_.find(item->GetId());
+    NSString *windowID=origin==downloadOrigins_.end() ? (view_.window.identifier ?: @"") : @(origin->second.window.c_str());
+    NSMutableDictionary *data=[@{@"id":@(item->GetId()),@"url":String(item->GetOriginalUrl()),@"name":String(suggested),
       @"startMilliseconds":@(startMilliseconds),@"resumable":@(resumable),
       @"path":String(item->GetFullPath()),@"received":@(item->GetReceivedBytes()),@"total":@(item->GetTotalBytes()),
-      @"status":status,@"failure":failure,@"privateSession":privateSessionID_ ?: @"",@"window":windowID};
+      @"status":status,@"failure":failure,@"privateSession":privateSessionID_ ?: @"",@"window":windowID} mutableCopy];
+    if(origin!=downloadOrigins_.end() && origin->second.hasClick) {
+      data[@"clickPoint"]=[NSValue valueWithPoint:origin->second.click];
+    }
     // A download may outlive the tab that started it. Its state belongs to the
     // app, rather than the weak PBWebView delegate.
     [[NSNotificationCenter defaultCenter] postNotificationName:@"SuyeDownloadUpdated" object:nil userInfo:data];
     if(!item->IsInProgress() && !resumable) {
       downloadNames.erase(identity);
-      downloadWindows_.erase(item->GetId());
+      downloadOrigins_.erase(item->GetId());
     }
   }
  private:
   bool closeApproved_=false;
-  std::map<uint32_t,std::string> downloadWindows_;
+  struct DownloadOrigin {
+    std::string window;
+    NSPoint click{};
+    bool hasClick=false;
+  };
+  std::map<uint32_t,DownloadOrigin> downloadOrigins_;
   __weak PBWebView *view_;
   NSString *privateSessionID_;
   PBWebView *pendingPopup_=nil;
@@ -1503,7 +1535,10 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
   [super viewWillMoveToWindow:window];
 }
 - (void)loadURL:(NSString *)url {if(_browser)_browser->GetMainFrame()->LoadURL(url.UTF8String);}
-- (void)downloadURL:(NSString *)url {if(_browser)_browser->GetHost()->StartDownload(url.UTF8String);}
+- (void)downloadURL:(NSString *)url {
+  self.downloadClickWindowID=nil;
+  if(_browser) _browser->GetHost()->StartDownload(url.UTF8String);
+}
 - (void)goBack {if(_browser)_browser->GoBack();}
 - (void)goForward {if(_browser)_browser->GoForward();}
 - (void)navigationHistory:(void (^)(NSArray<NSString *> *,NSInteger))completion {

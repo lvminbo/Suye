@@ -61,6 +61,9 @@ struct SidebarBackdrop: View {
                                    endPoint: appearance.usesGradient ? UnitPoint(x: 1 - gradientStart.x, y: 1 - gradientStart.y) : .bottomTrailing)
                 }
             }.compositingGroup().opacity(palette.fillOpacity)
+            if let windowTint = palette.windowTint {
+                windowTint.color.opacity(palette.windowTintOpacity)
+            }
             if appearance.safeGrain > 0 {
                 Image(nsImage: GrainTexture.image).resizable(resizingMode: .tile).interpolation(.none)
                     .blendMode(.softLight).opacity(appearance.safeGrain * 0.35)

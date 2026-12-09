@@ -21,6 +21,13 @@ struct ThemeRGB: Equatable {
     static let black = ThemeRGB(gray: 0)
     static let white = ThemeRGB(gray: 1)
 
+    static func windowAccent(number: Int) -> ThemeRGB {
+        // Consecutive window numbers span a wide range of hues without a short repeating palette.
+        let hue = 215 + Double(max(1, number) - 1) * 137.507764
+        let hex = ThemeColorMath.hex(hue: hue, saturation: 0.56, lightness: 0.65)
+        return ThemeRGB(hex: hex)!
+    }
+
     private static func linear(_ channel: Double) -> Double {
         channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
     }
@@ -48,6 +55,16 @@ struct ThemeRGB: Equatable {
 
     func contrast(against other: ThemeRGB) -> Double {
         (max(luminance, other.luminance) + 0.05) / (min(luminance, other.luminance) + 0.05)
+    }
+
+    func iconColor(backgroundLuminance: Double, light: Bool) -> ThemeRGB {
+        let ink: ThemeRGB = light ? .white : .black
+        let limit = light ? 3 * (backgroundLuminance + 0.05) - 0.05 : (backgroundLuminance + 0.05) / 3 - 0.05
+        let tint = minimumThemeOpacity(from: 0) { weight in
+            let iconLuminance = mixedInLinearLight(with: ink, amount: weight).luminance
+            return light ? iconLuminance >= limit : iconLuminance <= limit
+        }
+        return mixedInLinearLight(with: ink, amount: tint)
     }
 
     func commandHighlight(against panel: ThemeRGB) -> ThemeRGB {
@@ -171,17 +188,22 @@ struct SidebarPalette {
     let colors: [ThemeRGB]
     let accent: ThemeRGB
     let base: ThemeRGB
+    let windowTint: ThemeRGB?
+    let windowTintOpacity: Double
     let shade: ThemeRGB
     let shadeOpacity: Double
     let text: ThemeTextPalette
     let emptyText: ThemeTextPalette
+    let spaceIcon: ThemeRGB
+    let windowIcon: ThemeRGB?
     let selection: ThemeRGB
     let selectionText: ThemeTextPalette
     let fillOpacity: Double
     let trailingOpacity: Double
     let usesThemePoints: Bool
 
-    init(appearance: SidebarAppearance, pageColor: String?, systemDark: Bool, opaque: Bool) {
+    init(appearance: SidebarAppearance, pageColor: String?, systemDark: Bool, opaque: Bool, windowTint: ThemeRGB? = nil) {
+        self.windowTint = windowTint
         let themePoints = appearance.themePoints != nil && !appearance.followPage
         usesThemePoints = themePoints
         let points = appearance.resolvedThemePoints.compactMap { ThemeRGB(hex: $0.hex) }
@@ -210,16 +232,20 @@ struct SidebarPalette {
 
         let swatches = themePoints ? points : (appearance.usesGradient ? [tint(primary), tint(gradient)] : [tint(primary)])
         colors = swatches
-        accent = (themePoints ? points.first : primary) ?? neutral
+        let accentColor = (themePoints ? points.first : primary) ?? neutral
+        accent = accentColor
         let alpha = opaque ? 1 : appearance.safeOpacity
         fillOpacity = alpha
+        let tintOpacity = 0.34 * alpha
+        windowTintOpacity = tintOpacity
         let trailing = pureBlack ? 1 : systemDark ? 0.87 + 0.13 * darkStrength(primary) : 0.7
         trailingOpacity = trailing
 
         let average = swatches.enumerated().reduce(neutral) { color, item in
             color.mixed(with: item.element, amount: 1 / Double(item.offset + 1))
         }
-        let sample = neutral.mixed(with: average, amount: alpha)
+        let themedSample = neutral.mixed(with: average, amount: alpha)
+        let sample = windowTint.map { themedSample.mixed(with: $0, amount: tintOpacity) } ?? themedSample
         let lightText = pureBlack || ThemeTextPalette(background: sample).usesLightText
         let ink: ThemeRGB = lightText ? .white : .black
         let contrastFill: ThemeRGB = lightText ? darkNeutral : .white
@@ -233,7 +259,9 @@ struct SidebarPalette {
             themeRange = fill.including(neutralRange.overlay(fill, opacity: minimumFill))
         }
         let materialRange = neutralRange.overlay(.any, opacity: Self.materialOpacity)
-        let range = materialRange.overlay(themeRange, opacity: alpha).overlay(.any, opacity: appearance.safeGrain * 0.35)
+        let themedRange = materialRange.overlay(themeRange, opacity: alpha)
+        let tintedRange = windowTint.map { themedRange.overlay(ThemeColorRange([$0]), opacity: tintOpacity) } ?? themedRange
+        let range = tintedRange.overlay(.any, opacity: appearance.safeGrain * 0.35)
 
         let shadeRange = ThemeColorRange([contrastFill])
         let inkRange = ThemeColorRange([ink])
@@ -249,7 +277,10 @@ struct SidebarPalette {
             return ink.contrast(against: .gray(luminance: worst)) >= 4.6
         }
         shadeOpacity = correction
-        text = ThemeTextPalette(lightText: lightText, leastFavorableLuminance: controlBackground(correction).worstLuminance(lightText: lightText))
+        let controlLuminance = controlBackground(correction).worstLuminance(lightText: lightText)
+        text = ThemeTextPalette(lightText: lightText, leastFavorableLuminance: controlLuminance)
+        spaceIcon = accentColor.iconColor(backgroundLuminance: controlLuminance, light: lightText)
+        windowIcon = windowTint?.iconColor(backgroundLuminance: controlLuminance, light: lightText)
         emptyText = ThemeTextPalette(lightText: lightText, leastFavorableLuminance: emptyBackground(correction).worstLuminance(lightText: lightText))
         let selected = sample.mixed(with: contrastFill, amount: correction).mixed(with: ink, amount: lightText ? 0.23 : 0.14)
         selection = selected

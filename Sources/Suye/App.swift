@@ -221,7 +221,6 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                 self.aboutWindow?.title = tr("关于 Suye")
                 self.updates.languageDidChange()
                 self.onboardingController?.window?.title = tr("Suye")
-                self.controllers.values.forEach { $0.window?.title = $0.state.webApp?.title ?? BrowserWindowController.title(for: $0.store) }
                 self.bookmarkManagerWindow?.title = tr("书签"); self.bookmarkEditorWindow?.title = tr("书签")
             }
             if previous?.language != next.language || previous?.zoom != next.zoom || previous?.downloadDirectory != next.downloadDirectory || previous?.askDownload != next.askDownload || previous?.resolvedSidebarAppearance.followPage != next.resolvedSidebarAppearance.followPage || previous?.browsing != next.browsing || previous?.websites != next.websites || previous?.siteAppearances != next.siteAppearances {
@@ -356,6 +355,20 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     }
     func showBrowser(_ state: BrowserWindowState, store: BrowserStore) {
         let controller = BrowserWindowController(state: state, store: store, preferences: preferences)
+        if state.savedFrame == nil, !state.isQuickLink,
+           let previous = NSApp.orderedWindows.first(where: { window in
+               guard let id = window.identifier.flatMap({ UUID(uuidString: $0.rawValue) }),
+                     let controller = controllers[id] else { return false }
+               return controller.store === store && !controller.state.isQuickLink && !controller.state.closing &&
+                   !window.isMiniaturized && !window.styleMask.contains(.fullScreen)
+           }), let screen = previous.screen, let native = controller.window {
+            let bounds = screen.visibleFrame
+            let maxX = max(bounds.minX, bounds.maxX - native.frame.width)
+            let minY = min(bounds.maxY, bounds.minY + native.frame.height)
+            let x = previous.frame.minX + 26 <= maxX ? previous.frame.minX + 26 : previous.frame.minX - 26
+            let y = previous.frame.maxY - 26 >= minY ? previous.frame.maxY - 26 : previous.frame.maxY + 26
+            native.setFrameTopLeftPoint(NSPoint(x: min(maxX, max(bounds.minX, x)), y: min(bounds.maxY, max(minY, y))))
+        }
         controller.didClose = { [weak self] in self?.controllers.removeValue(forKey: state.id) }
         controllers[state.id] = controller; controller.showWindow(nil); controller.window?.makeKeyAndOrderFront(nil)
         recordWindow(controller.window, kind: "browser")
@@ -778,7 +791,15 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             ActionMenuItem(tr("整理为四宫格")) { [weak self] in if let self, let window = self.activeWindow { self.activeStore.grid(window) } },
             ActionMenuItem(tr("撤销布局更改"), key: "z", modifiers: [.command, .option]) { [weak self] in self?.activeStore.undoLayout() }
         ])
-        let windowsMenu = NSMenu(title: tr("窗口")); let windowsItem = NSMenuItem(title: tr("窗口"), action: nil, keyEquivalent: ""); windowsItem.submenu = windowsMenu; main.addItem(windowsItem); NSApp.windowsMenu = windowsMenu
+        let renameWindow = ActionMenuItem(tr("重命名窗口…")) { [weak self] in
+            self?.activeController?.state.showsWindowRename = true
+        }
+        renameWindow.enabledWhen = { [weak self] in
+            guard let state = self?.activeController?.state else { return false }
+            return !state.isQuickLink && !state.closing
+        }
+        menu(tr("窗口"), into: main, items: [renameWindow])
+        NSApp.windowsMenu = main.items.last?.submenu
         func applyKeys(_ menu: NSMenu) {
             for item in menu.items {
                 if let action = KeyboardAction.all.first(where: { tr($0.title) == item.title }),
@@ -797,15 +818,12 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 final class BrowserWindowController: NSWindowController, NSWindowDelegate {
-    static func title(for store: BrowserStore) -> String {
-        if store.isPrivate { return tr(store.privateWindowTitle) }
-        return BrowserProfileRegistry.currentName.map { "Suye · " + $0 } ?? "Suye"
-    }
     let state: BrowserWindowState
     let store: BrowserStore
     var didClose: (() -> Void)?
     private var quickLinkObservation: AnyCancellable?
     private var windowDragObservation: AnyCancellable?
+    private var windowTitleObservation: AnyCancellable?
     private let websitePermissions = WebsitePermissionPresentation()
     init(state: BrowserWindowState, store: BrowserStore, preferences: Preferences) {
         self.state = state; self.store = store
@@ -813,7 +831,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let window = BrowserNativeWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.acceptsMouseMovedEvents = true
         window.collectionBehavior.insert(.fullScreenPrimary)
-        window.title = state.webApp?.title ?? Self.title(for: store); window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.isReleasedWhenClosed = false
+        window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.isReleasedWhenClosed = false
         if store.isPrivate { window.isRestorable = false }
         window.identifier = NSUserInterfaceItemIdentifier(state.id.uuidString)
         window.minSize = state.isQuickLink ? NSSize(width: 460, height: 350) : NSSize(width: 820, height: 550)
@@ -831,6 +849,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             } else { window.center() }
         } else { window.center() }
         super.init(window: window); window.delegate = self
+        updateWindowTitle()
+        let activePage = state.$active.map { id -> AnyPublisher<Void, Never> in
+            guard !store.isPrivate, let tab = id.flatMap({ store.tabs[$0] }) else {
+                return Just(()).eraseToAnyPublisher()
+            }
+            return tab.$title.combineLatest(tab.$customTitle, tab.$url).map { _ in () }.eraseToAnyPublisher()
+        }.switchToLatest().eraseToAnyPublisher()
+        windowTitleObservation = Publishers.MergeMany(
+            activePage,
+            state.$customName.map { _ in () }.eraseToAnyPublisher(),
+            state.$spaceID.map { _ in () }.eraseToAnyPublisher(),
+            state.$isQuickLink.map { _ in () }.eraseToAnyPublisher(),
+            store.$spaces.map { _ in () }.eraseToAnyPublisher(),
+            preferences.$currentValues.map(\.language).removeDuplicates().map { _ in () }.eraseToAnyPublisher()
+        ).receive(on: DispatchQueue.main).sink { [weak self] in self?.updateWindowTitle() }
         state.presentWebsitePermission = { [weak self] request, page, focused in
             guard let self, self.window === page.window else { return false }
             let useAddress = focused && preferences.values.sidebarVisible && !self.state.sidebarHidden && !self.state.isQuickLink
@@ -867,6 +900,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func windowDidFailToExitFullScreen(_ window: NSWindow) { state.isFullScreen = true }
     func windowDidMove(_ notification: Notification) { rememberFrame() }
     func windowDidResize(_ notification: Notification) { rememberFrame() }
+    func windowDidBecomeKey(_ notification: Notification) { state.lastFocusedAt = Date() }
     func windowDidResignKey(_ notification: Notification) { state.cycleIDs = [] }
     func windowWillClose(_ notification: Notification) {
         state.websitePermission?.request.resolve(.dismiss)
@@ -880,6 +914,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private func rememberFrame() {
         guard let window, !state.isFullScreen, !window.styleMask.contains(.fullScreen), !state.closing, !store.isQuitting else { return }
         state.savedFrame = SavedWindowFrame(window.frame); store.scheduleSave()
+    }
+    private func updateWindowTitle() {
+        let title = store.windowLabel(state)
+        let tab = store.isPrivate ? nil : state.active.flatMap { store.tabs[$0] }
+        let page = tab.flatMap { $0.url != "about:blank" ? $0.displayTitle : nil }
+            .map { String($0.prefix(100)) }
+        let profile = store.isPrivate ? nil : BrowserProfileRegistry.currentName
+        let display = [title, profile, page].compactMap { $0 }.joined(separator: " — ")
+        if window?.title != display { window?.title = display }
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard !state.groups.isEmpty else { return true }

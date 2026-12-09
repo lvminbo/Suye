@@ -174,6 +174,8 @@ struct SavedWindow: Codable, Equatable {
     var splitFractions: [String: Double]? = nil
     var spaceID: UUID? = nil
     var tabCollections: [TabCollection]? = nil
+    var name: String? = nil
+    var number: Int? = nil
 }
 struct TabCollection: Codable, Identifiable, Equatable {
     enum Tint: String, Codable, CaseIterable, Identifiable {

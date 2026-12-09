@@ -57,13 +57,16 @@ struct FavoriteTabRows: View {
         if !entries.isEmpty {
         let spacing = preferences.values.resolvedTabSpacing
         let height = CGFloat(entries.count) * (preferences.values.resolvedTabRowHeight + spacing) - spacing
+        let active = window.active.map(Row.tab)
+        let target = active.flatMap { id in entries.contains { $0.id == id } ? id : nil }
         VStack(spacing: 6) {
-            ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: height + 6 > maximumHeight) {
-                    VStack(spacing: spacing) {
-                        ForEach(entries) { entry in
-                            row(entry.id).padding(.leading, CGFloat(entry.depth) * 12).id(entry.id)
-                        }
+            TabListScroll(indicators: height + 6 > maximumHeight ? .automatic : .never,
+                          target: target, active: window.active, request: window.tabRevealRequest,
+                          dragging: store.draggingID != nil || store.draggingShortcutID != nil) { _, proxy in
+                VStack(spacing: spacing) {
+                    ForEach(entries) { entry in
+                        row(entry.id).padding(.leading, CGFloat(entry.depth) * 12)
+                            .tabRevealAnchor(entry.id == target).id(entry.id)
                     }
                 }
                 .onChange(of: window.favoriteReveal, initial: true) { _, reveal in
