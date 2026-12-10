@@ -29,6 +29,7 @@ enum StoreTests {
         precondition(store.windows.isEmpty)
         testCommandRanking()
         testSplitCommands(preferences: prefs)
+        testMergeWindows(preferences: prefs)
         store.newWindow()
         let first = store.windows[0]
         let folderA = FavoriteFolder(title: "A")
@@ -1086,6 +1087,41 @@ enum StoreTests {
         let authenticated = CommandResult(id: "auth", title: "GitHub", source: .history, address: quotedURL, target: .url(quotedURL))
         precondition(authenticated.inlineCompletion(for: "git") == nil)
         print("PASS: command-bar ranking prioritizes clear tab, site and command matches while preserving explicit navigation and searches")
+    }
+
+    private static func testMergeWindows(preferences: Preferences) {
+        let store = BrowserStore(preferences: preferences)
+        let target = store.newWindow(url: "https://example.test/target")
+        let first = target.active!
+        let source = store.newWindow(url: "https://example.test/source")
+        let left = source.active!
+        store.newTab(url: "https://example.test/right", in: source)
+        let right = source.active!
+        store.split(right, beside: left, edge: .right)
+        let layout = source.currentLayout!
+        source.splitFractions[layout.storageKey] = 0.35
+        let collection = TabCollection(appearance: .init(title: "Research"), members: [left, right])
+        source.tabCollections = [collection]
+        let existing = store.tabs[left]!
+        let temporary = store.newWindow(url: "https://example.test/quick", quickLink: true)
+        var closed: [UUID] = []
+        store.closeWindow = { closed.append($0) }
+
+        existing.pendingSuspend = true
+        precondition(!store.canMergeAllWindows(into: target))
+        existing.pendingSuspend = false
+        precondition(store.canMergeAllWindows(into: target))
+        store.mergeAllWindows(into: target)
+        precondition(!store.canMergeAllWindows(into: target) && !store.canMergeAllWindows(into: temporary))
+        precondition(closed == [source.id] && store.windows.contains { $0 === temporary })
+        precondition(target.active == first && target.groups == [.page(first), layout])
+        precondition(store.tabs[left] === existing && store.owner(of: right) === target)
+        precondition(target.splitFractions[layout.storageKey] == 0.35 && target.tabCollections == [collection])
+        store.undoLayout()
+        let restored = store.owner(of: right)
+        precondition(restored?.id == source.id && restored?.groups == [layout] && restored?.tabCollections == [collection])
+        precondition(target.groups == [.page(first)] && target.tabCollections.isEmpty && store.tabs[left] === existing)
+        print("PASS: merging windows preserves tabs, split sizes and tab groups, and supports layout undo")
     }
 
     private static func testSplitCommands(preferences: Preferences) {

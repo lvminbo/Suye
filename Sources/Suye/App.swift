@@ -798,7 +798,15 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
             guard let state = self?.activeController?.state else { return false }
             return !state.isQuickLink && !state.closing
         }
-        menu(tr("窗口"), into: main, items: [renameWindow])
+        let mergeWindows = ActionMenuItem(tr("合并所有窗口")) { [weak self] in
+            guard let controller = self?.activeController else { return }
+            controller.store.mergeAllWindows(into: controller.state)
+        }
+        mergeWindows.enabledWhen = { [weak self] in
+            guard let controller = self?.activeController else { return false }
+            return controller.store.canMergeAllWindows(into: controller.state)
+        }
+        menu(tr("窗口"), into: main, items: [renameWindow, mergeWindows])
         NSApp.windowsMenu = main.items.last?.submenu
         func applyKeys(_ menu: NSMenu) {
             for item in menu.items {

@@ -23,11 +23,18 @@ Arc Favorites are imported only as sidebar tiles in Suye. Pinned tabs keep their
 ![Suye in action: dragging a sidebar tab into split view and hiding the sidebar](.github/media/suye-demo.gif)
 
 - **Drag to split** · View up to four pages in one window. Name, save, and reopen layouts you use often.
-- **Multiple windows** · Each browser window has its own sidebar tint and a matching icon in the window switcher. Click the window number at the bottom of the sidebar to see open windows and their tab counts. Rename a window from the list or the macOS Window menu. Names persist with your restored session. The Spaces menu marks open spaces and selects the window you used most recently.
-- **Sidebar tabs** · Pinned tiles are shared across regular windows and can reopen their saved addresses after you close the page or window. Drag the divider below the pinned list to resize it. Links from pinned pages open in the regular tab list by default. Use the trash icon to clear regular tabs by how long they’ve been unused.
+- **Multiple windows** · Each browser window has its own sidebar tint and a matching icon in the window switcher. Click the window number at the bottom of the sidebar to see open windows and their tab counts. Use the list or the macOS Window menu to rename windows or choose Merge All Windows. Merging brings regular windows in the current browsing session into the current window and keeps their tabs, splits, and tab groups. The Spaces menu marks open spaces and selects the window you used most recently.
+- **Sidebar tabs** · Pinned tiles are shared across regular windows and can reopen their saved addresses after you close the page or window. Drag the divider below the pinned list to resize it. Links from pinned pages open in the regular tab list by default. Use the trash icon to clear regular tabs by how long they’ve been unused. A speaker icon appears on tabs playing audio or video.
 - **Command bar and Peek** · Press ⌘T to open a URL or search open tabs, bookmarks, and history. Prefix matches complete inline with the added text selected. Results also show tab-switching actions and available command shortcuts. Press Return for a clear match. Press ⌘F and type to find text on the current page. Preview links with Peek and hide the sidebar when you want more room to read.
 - **Site permissions** · Allow camera, microphone, and local connections once, or remember your choice for the site.
-- **Download history** · When a link starts a download, an arrow flies from the click to the Downloads button. A progress ring shows transfer activity across windows in the same profile. Files save directly to the downloads folder by default. The list shows when each download started and marks unopened files with a blue dot. Use the icons to open a file or reveal it in Finder.
+- **Feishu group links** · Click a group chat or invitation link on a Feishu web page to open it in the Feishu desktop client after confirmation.
+- **Download history** · When a link starts a download, an arrow follows a curved path from the click to the Downloads button. A progress ring shows transfer activity across windows in the same profile. Files save directly to the downloads folder by default. The list shows when each download started and marks unopened files with a blue dot. Use the icons to open a file or reveal it in Finder.
+
+## Improvements in 1.0.9
+
+- Merge regular windows from the Window menu or sidebar switcher. Tabs, splits, and tab groups stay together.
+- Tabs playing audio or video show a speaker icon. The download animation takes a slower, curved path to the sidebar.
+- Left and right arrow keys work when editing URLs. Group chat and invitation links on Feishu pages can open in the desktop client after confirmation.
 
 ## Improvements in 1.0.8
 

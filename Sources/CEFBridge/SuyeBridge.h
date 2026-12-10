@@ -41,6 +41,7 @@ typedef NS_ENUM(NSInteger, PBSitePermissionDecision) {
 - (void)page:(PBWebView *)page translateSelection:(NSString *)selection address:(NSString *)address;
 - (BOOL)page:(PBWebView *)page routeWebAppNavigation:(NSString *)address canOpenInTab:(BOOL)canOpenInTab;
 - (void)pageDocumentStarted:(PBWebView *)page;
+- (void)page:(PBWebView *)page mediaPlayingChanged:(BOOL)playing;
 - (nullable NSString *)translationMenuTitleForPage:(PBWebView *)page NS_SWIFT_NAME(translationMenuTitle(for:));
 - (void)toggleTranslationForPage:(PBWebView *)page NS_SWIFT_NAME(toggleTranslation(for:));
 - (BOOL)page:(PBWebView *)page allowsExternalApplication:(NSString *)application scheme:(NSString *)scheme origin:(NSString *)origin;

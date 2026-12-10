@@ -192,6 +192,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
     @Published var customIcon: ResidentIcon?
     @Published var pinnedURL: String?
     @Published var muted = false
+    @Published private(set) var playingMedia = false
+    var mediaStatus: String? { muted ? tr("已静音") : playingMedia ? tr("正在播放媒体") : nil }
     @Published var zoomOverride: Int?
     @Published var showFind = false
     @Published var findFocusRequest = 0
@@ -462,6 +464,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
     }
     func pageClosed(_ page: PBWebView) {
         guard page === web else { return }
+        playingMedia = false
         readerArticle = nil; readerRequest = nil
         resetPageTranslation(restore: false)
         if let window = store?.owner(of: id), window.siteElementPick?.tab === self { store?.cancelSiteElementPick(in: window) }
@@ -493,6 +496,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
     }
     func pageFocused(_ page: PBWebView) {
         if let window = store?.owner(of: id), window.currentLayout?.ids.contains(id) == true { window.active = id }
+    }
+    func page(_ page: PBWebView, mediaPlayingChanged playing: Bool) {
+        guard page === web, playingMedia != playing else { return }
+        playingMedia = playing
     }
     func page(_ page: PBWebView, loadFailed message: String) {
         guard page === web else { return }
@@ -1025,6 +1032,62 @@ final class BrowserStore: ObservableObject {
     var switchableWindows: [BrowserWindowState] {
         windows.filter { !$0.closing && !$0.isQuickLink }.sorted { $0.number < $1.number }
     }
+
+    private func windowsToMerge(into target: BrowserWindowState) -> [BrowserWindowState] {
+        let candidates = switchableWindows.filter { $0.webApp == nil }
+        guard !isQuitting, candidates.contains(where: { $0 === target }),
+              candidates.allSatisfy({ window in
+                  pendingTabClears[window.id] == nil && pageCloseConfirmationWindow?(window.id)?.attachedSheet == nil &&
+                  (window.ids + (window.preview.map { [$0.id] } ?? [])).allSatisfy { id in
+                      guard let tab = tabs[id] else { return false }
+                      return !tab.pendingResidentClose && !tab.pendingSuspend && !tab.pendingArchive && tab.pendingReset == nil
+                  }
+              }) else { return [] }
+        return candidates.filter { $0 !== target }
+    }
+
+    func canMergeAllWindows(into target: BrowserWindowState) -> Bool {
+        !windowsToMerge(into: target).isEmpty
+    }
+
+    func mergeAllWindows(into target: BrowserWindowState) {
+        let sources = windowsToMerge(into: target)
+        guard !sources.isEmpty else { return }
+        let groups = sources.flatMap { source in
+            source.groups + (source.preview.map { [PageLayout.page($0.id)] } ?? [])
+        }
+        let moving = groups.flatMap(\.ids)
+        let combined = target.ids + moving + (target.preview.map { [$0.id] } ?? [])
+        guard Set(combined).count == combined.count else { return }
+
+        captureLayout()
+        finishTabCycle(activate: false)
+        for id in moving { tabs[id]?.web?.removeFromSuperview() }
+        for source in sources {
+            let keys = Set(source.groups.flatMap(\.dividerKeys))
+            target.splitFractions.merge(source.splitFractions.filter { keys.contains($0.key) }) { current, _ in current }
+            target.tabCollections += tabCollections(in: source)
+        }
+        target.groups += groups
+        if target.active == nil { target.active = sources.compactMap(\.active).first ?? target.ids.first }
+        if !target.ids.isEmpty { dismissAddress(in: target, refocusPage: false) }
+
+        let removed = Set(sources.map(\.id))
+        windows.removeAll { removed.contains($0.id) }
+        for source in sources {
+            let preview = source.preview
+            source.preview = nil
+            source.previewSourceID = nil
+            source.groups = []
+            source.active = nil
+            preview?.applyPreferences()
+            closeWindow?(source.id)
+        }
+        activateWindow?(target.id)
+        focusedTab(in: target)?.requestPageFocus()
+        scheduleSave()
+    }
+
     func openTabCount(in window: BrowserWindowState) -> Int {
         let selected = Set(window.recentIDs)
         return window.ids.filter { id in
@@ -2191,8 +2254,16 @@ final class BrowserStore: ObservableObject {
         guard Set(beforeIDs) == Set(afterIDs), afterIDs.count == Set(afterIDs).count else { return }
         let old = windows
         for saved in restored {
+            for id in saved.groups.flatMap(\.ids) where owner(of: id)?.id != saved.id {
+                tabs[id]?.web?.removeFromSuperview()
+            }
+        }
+        for saved in restored {
             if let existing = windows.first(where: { $0.id == saved.id }) {
-                if existing.groups != saved.groups { existing.groups = saved.groups }
+                if existing.groups != saved.groups {
+                    existing.groups = saved.groups
+                    existing.tabCollections = tabCollections(in: existing)
+                }
                 if existing.active != saved.active { existing.active = saved.active }
                 existing.splitFractions = saved.splitFractions ?? [:]
             }

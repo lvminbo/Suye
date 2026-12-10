@@ -441,6 +441,9 @@ struct BrowserView: View {
             }, rename: {
                 showWindowSwitcher = false
                 window.showsWindowRename = true
+            }, merge: {
+                showWindowSwitcher = false
+                store.mergeAllWindows(into: window)
             })
             .onExitCommand { showWindowSwitcher = false }
         }
@@ -890,9 +893,11 @@ private struct CompactSidebarTab: View {
             WebsiteIcon(url: store.isPrivate ? nil : tab.url, size: 17, cacheOnly: true, liveImage: tab.currentSiteIcon)
                 .frame(width: 30, height: 30)
                 .background(window.active == tab.id ? Color.primary.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(alignment: .bottomTrailing) { TabMediaIcon(tab: tab, badge: true) }
                 .contentShape(Rectangle())
         }.buttonStyle(ChromeIconButtonStyle())
             .help(tab.displayTitle).accessibilityLabel(tab.displayTitle)
+            .accessibilityValue(tab.mediaStatus ?? "")
             .accessibilityAddTraits(window.active == tab.id ? .isSelected : [])
     }
 }
@@ -1052,20 +1057,22 @@ struct TabRow: View {
     var body: some View {
         HStack(spacing: 2) {
             HStack(spacing: 8) {
-                if tab.muted { Image(systemName: "speaker.slash.fill").font(.system(size: 12)).foregroundStyle(.secondary) }
-                else if tab.suspended { Image(systemName: "moon.zzz").font(.system(size: 12)).foregroundStyle(.secondary) }
+                if tab.suspended { Image(systemName: "moon.zzz").font(.system(size: 12)).foregroundStyle(.secondary) }
                 else if tab.loading { ProgressView().controlSize(.mini).frame(width: 16) }
                 else { TabIcon(tab: tab, size: 16) }
                 Text(tab.displayTitle).font(.system(size: 13, weight: window.active == tab.id ? .medium : .regular)).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 0)
-            }.padding(.leading, 10).frame(height: preferences.values.resolvedTabRowHeight).opacity(store.draggingID == tab.id ? 0 : 1).overlay {
+                TabMediaIcon(tab: tab)
+            }.padding(.leading, 10).padding(.trailing, tab.mediaStatus == nil ? 0 : 5)
+                .frame(height: preferences.values.resolvedTabRowHeight).opacity(store.draggingID == tab.id ? 0 : 1).overlay {
                 NativeTabDrag(id: tab.id, title: tab.displayTitle, store: store, allowsHoverPreview: true,
                               hoverPreviewActive: hovered, preview: AnyView(TabDragRowPreview(tab: tab, selected: selected)),
                               previewExtraWidth: 28, middleClick: { store.closeFromInteraction(tab.id, middle: true) },
                               doubleClick: { if store.preferences.values.browsing.doubleClickCloses { store.closeFromInteraction(tab.id) } else { store.selectTab(tab.id) } },
                               menuProvider: { TabActions.menu(tab: tab, store: store, window: window, rename: rename) },
                               selectWithModifiers: { store.selectSidebarTab(tab.id, in: window, modifiers: $0) },
-                              selectedForAccessibility: selected, onSelect: { store.selectTab(tab.id) })
+                              selectedForAccessibility: selected, accessibilityValue: tab.mediaStatus,
+                              onSelect: { store.selectTab(tab.id) })
             }
             if store.draggingID != tab.id && (hovered || preferences.values.resolvedCloseButton) {
                 Button { store.closeFromInteraction(tab.id) } label: {
@@ -1106,6 +1113,23 @@ private struct RecentTabSwitcher: View {
         .accessibilityLabel(tr("最近标签"))
     }
 }
+struct TabMediaIcon: View {
+    let tab: BrowserTab
+    var badge = false
+
+    var body: some View {
+        if let status = tab.mediaStatus {
+            Image(systemName: tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                .font(.system(size: badge ? 8 : 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(badge ? 3 : 0)
+                .background { if badge { Circle().fill(.regularMaterial) } }
+                .help(status)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 struct TabIcon: View {
     @ObservedObject var tab: BrowserTab
     var size: CGFloat

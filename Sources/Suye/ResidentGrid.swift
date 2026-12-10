@@ -150,6 +150,8 @@ private struct ResidentTabTile: View {
         }.frame(maxWidth: .infinity).frame(height: size).modifier(ShortcutSurface(selected: window.active == tab.id, pageColor: store.preferences.values.browsing.enabled(.tabPageColor) ? tab.contentColorHex : nil, hoveredOverride: hovered, pressed: pressed))
             .overlay(alignment: .bottom) {
                 if !tab.suspended { ResidentOpenIndicator(pageColor: store.preferences.values.browsing.enabled(.tabPageColor) ? tab.contentColorHex : nil).padding(.bottom, 4) }
+            }.overlay(alignment: .topTrailing) {
+                TabMediaIcon(tab: tab, badge: true).padding(3)
             })
         return visual.opacity(store.draggingID == tab.id ? 0 : 1)
             .overlay {
@@ -157,6 +159,7 @@ private struct ResidentTabTile: View {
                               allowsHoverPreview: true, hoverPreviewActive: hovered, preview: visual,
                               middleClick: { if !tab.suspended { store.closeFromInteraction(tab.id, middle: true) } },
                               menuProvider: menu, hoverChanged: { hovered = $0 }, pressChanged: { pressed = $0 },
+                              accessibilityValue: tab.mediaStatus,
                               onSelect: { store.openResidentTab(tab.id, in: window) }).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background { if store.draggingID == tab.id { DragPlaceholder(radius: 8) } }

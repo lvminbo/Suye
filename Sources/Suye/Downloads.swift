@@ -1,10 +1,28 @@
 import SwiftUI
 
 struct DownloadFlight: Identifiable {
-    static let duration = 0.55
+    static let duration = 0.95
     let id = UUID()
     let origin: CGPoint
     let startedAt = Date()
+
+    func position(at t: Double, target: CGPoint, in size: CGSize) -> CGPoint {
+        let dx = target.x - origin.x, dy = target.y - origin.y
+        let distance = hypot(dx, dy)
+        guard distance > 0 else { return target }
+        let bend = min(200, max(28, distance * 0.38))
+        let normal = CGVector(dx: dy / distance, dy: -dx / distance)
+        let center = CGPoint(x: (origin.x + target.x) / 2, y: (origin.y + target.y) / 2)
+        let towardCenter = normal.dx * (size.width / 2 - center.x) + normal.dy * (size.height / 2 - center.y)
+        let offset = towardCenter < 0 ? -bend : bend
+        let first = CGPoint(x: origin.x + dx * 0.08 + normal.dx * offset,
+                            y: origin.y + dy * 0.08 + normal.dy * offset)
+        let second = CGPoint(x: target.x - dx * 0.44 + normal.dx * offset,
+                             y: target.y - dy * 0.44 + normal.dy * offset)
+        let u = 1 - t
+        return CGPoint(x: u * u * u * origin.x + 3 * u * u * t * first.x + 3 * u * t * t * second.x + t * t * t * target.x,
+                       y: u * u * u * origin.y + 3 * u * u * t * first.y + 3 * u * t * t * second.y + t * t * t * target.y)
+    }
 }
 
 struct DownloadActivity: Equatable {

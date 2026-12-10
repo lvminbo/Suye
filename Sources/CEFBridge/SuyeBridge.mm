@@ -14,6 +14,7 @@
 #include "include/cef_resource_request_handler.h"
 #include "include/cef_permission_handler.h"
 #include "include/cef_jsdialog_handler.h"
+#include "include/cef_parser.h"
 #include "include/cef_id_mappers.h"
 #include "include/wrapper/cef_helpers.h"
 #include "include/wrapper/cef_library_loader.h"
@@ -23,10 +24,13 @@
 #include "include/cef_task_manager.h"
 #include <map>
 #include <memory>
+#include <set>
+#include <string_view>
 #include <cmath>
 #include <sys/stat.h>
 #include <tuple>
 #include "BookmarkIdentity.h"
+#include "FeishuLinks.h"
 #include "LoginFillScript.h"
 #include "AddressFillScript.h"
 #include "FindRevealScript.h"
@@ -629,6 +633,114 @@ static void ContinuePendingQuit() {
   }
 }
 
+class PlaybackObserver final : public CefDevToolsMessageObserver {
+ public:
+  explicit PlaybackObserver(PBWebView *view) : view_(view) {}
+
+  void Start(CefRefPtr<CefBrowserHost> host) {
+    Subscribe(host, nil);
+  }
+
+  void Reset() {
+    playing_.clear();
+    Publish();
+  }
+
+  bool OnDevToolsMessage(CefRefPtr<CefBrowser> browser,const void *bytes,size_t size) override {
+    // Ignore unrelated DevTools payloads, which can include full-page captures.
+    std::string_view message(static_cast<const char *>(bytes),size);
+    if(message.find("\"Media.playerEventsAdded\"")==std::string_view::npos &&
+       message.find("\"Target.attachedToTarget\"")==std::string_view::npos &&
+       message.find("\"Target.detachedFromTarget\"")==std::string_view::npos) return false;
+    NSData *data=[NSData dataWithBytes:bytes length:size];
+    NSDictionary *event=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    NSString *method=event[@"method"];
+    NSDictionary *params=event[@"params"];
+    if([method isEqualToString:@"Target.attachedToTarget"]) {
+      NSString *session=params[@"sessionId"];
+      if(session.length && [params[@"targetInfo"][@"type"] isEqualToString:@"iframe"]) Subscribe(browser->GetHost(),session);
+    } else if([method isEqualToString:@"Target.detachedFromTarget"]) {
+      NSString *session=params[@"sessionId"];
+      if(session.length) playing_.erase(session.UTF8String);
+      Publish();
+    } else if([method isEqualToString:@"Media.playerEventsAdded"]) {
+      NSString *player=params[@"playerId"];
+      if(!player.length) return false;
+      NSString *sessionID=event[@"sessionId"] ?: @"";
+      std::string session=sessionID.UTF8String;
+      for(NSDictionary *entry in params[@"events"]) {
+        NSData *value=[entry[@"value"] dataUsingEncoding:NSUTF8StringEncoding];
+        if(!value) continue;
+        NSDictionary *detail=[NSJSONSerialization JSONObjectWithData:value options:0 error:nil];
+        NSString *state=detail[@"event"];
+        if([state isEqualToString:@"kPlay"]) playing_[session].insert(player.UTF8String);
+        // A looping player logs the end of each pass while staying in playback.
+        // Non-looping HTML media transitions to pause at the end of the resource.
+        else if([state isEqualToString:@"kPause"] || [state isEqualToString:@"kWebMediaPlayerDestroyed"]) {
+          auto active=playing_.find(session);
+          if(active!=playing_.end()) {
+            active->second.erase(player.UTF8String);
+            if(active->second.empty()) playing_.erase(active);
+          }
+        }
+      }
+      Publish();
+    }
+    return false;
+  }
+
+  void OnDevToolsAgentDetached(CefRefPtr<CefBrowser>) override { Reset(); }
+
+ private:
+  void Subscribe(CefRefPtr<CefBrowserHost> host, NSString *session) {
+    // Out-of-process iframes have their own Media domain. Attach without pausing them.
+    auto filter=CefListValue::Create();
+    auto iframe=CefDictionaryValue::Create(), exclude=CefDictionaryValue::Create();
+    iframe->SetString("type","iframe");
+    exclude->SetBool("exclude",true);
+    filter->SetDictionary(0,iframe);
+    filter->SetDictionary(1,exclude);
+    auto options=CefDictionaryValue::Create();
+    options->SetBool("autoAttach",true);
+    options->SetBool("waitForDebuggerOnStart",false);
+    options->SetBool("flatten",true);
+    options->SetList("filter",filter);
+    if(!session) {
+      host->ExecuteDevToolsMethod(0,"Media.enable",nullptr);
+      host->ExecuteDevToolsMethod(0,"Target.setAutoAttach",options);
+      return;
+    }
+    auto send=[&](const char *method,CefRefPtr<CefDictionaryValue> params) {
+      auto command=CefDictionaryValue::Create();
+      command->SetInt("id",++messageID_);
+      command->SetString("sessionId",session.UTF8String);
+      command->SetString("method",method);
+      if(params) command->SetDictionary("params",params);
+      auto value=CefValue::Create();
+      value->SetDictionary(command);
+      const auto payload=CefWriteJSON(value,JSON_WRITER_DEFAULT).ToString();
+      host->SendDevToolsMessage(payload.data(),payload.size());
+    };
+    send("Media.enable",nullptr);
+    send("Target.setAutoAttach",options);
+  }
+
+  void Publish() {
+    const bool playing=!playing_.empty();
+    if(playing==lastPlaying_) return;
+    lastPlaying_=playing;
+    PBWebView *view=view_;
+    id<PBWebViewDelegate> delegate=view.pageDelegate;
+    if([delegate respondsToSelector:@selector(page:mediaPlayingChanged:)]) [delegate page:view mediaPlayingChanged:playing];
+  }
+
+  __weak PBWebView *view_;
+  std::map<std::string,std::set<std::string>> playing_;
+  bool lastPlaying_=false;
+  int messageID_=1000000000;
+  IMPLEMENT_REFCOUNTING(PlaybackObserver);
+};
+
 class SuyeClient final : public CefClient, public CefLifeSpanHandler, public CefDisplayHandler,
  public CefPermissionHandler, public CefLoadHandler, public CefContextMenuHandler, public CefDownloadHandler, public CefFocusHandler, public CefFindHandler, public CefRequestHandler, public CefResourceRequestHandler, public CefJSDialogHandler {
  public:
@@ -704,7 +816,7 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     dispatch_async(dispatch_get_main_queue(),^{
       if(!browser->IsValid()) return;
       const auto source=externalSource(browser,frame,referrer);
-      if(!self->handleCodeLink(browser,address,source,false)) self->handleFeishuLink(browser,address,source,false);
+      if(!self->handleCodeLink(browser,address,source,false)) self->handleFeishuLink(browser,frame,address,source,false);
     });
   }
   static bool isFeishuScheme(NSString *address) {
@@ -747,31 +859,42 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     if(auto main=browser->GetMainFrame()) return main->GetURL();
     return {};
   }
-  static NSString *feishuOrigin(NSURL *url) {
-    if(!url) return nil;
-    NSURLComponents *components=[NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
-    NSString *host=components.host.lowercaseString;
-    if(![components.scheme.lowercaseString isEqualToString:@"https"] || !host.length ||
-       components.user || components.password || (components.port && components.port.unsignedIntegerValue>65535)) return nil;
-    components.scheme=@"https"; components.host=host;
-    if(components.port.integerValue==443) components.port=nil;
-    components.path=@""; components.query=nil; components.fragment=nil;
-    return components.string;
-  }
-  bool handleFeishuLink(CefRefPtr<CefBrowser> browser,const CefString& target,const CefString& source,bool gesture) {
-    NSURL *url=[NSURL URLWithString:String(target)];
-    if(!isFeishuScheme(String(target))) return false;
+  bool handleFeishuLink(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,const CefString& target,const CefString& source,bool gesture) {
+    NSString *address=String(target);
+    NSURL *url=[NSURL URLWithString:address];
+    const bool webLink=!isFeishuScheme(address);
+    if(webLink && (!gesture || ![url.scheme.lowercaseString isEqualToString:@"https"])) return false;
     NSURL *referrer=[NSURL URLWithString:String(source)];
     NSString *host=referrer.host.lowercaseString;
-    bool trusted=false;
-    for(NSString *domain in @[@"feishu.cn",@"larksuite.com",@"larkoffice.com"]) {
-      if([host isEqualToString:domain] || [host hasSuffix:[@"." stringByAppendingString:domain]]) { trusted=true; break; }
-    }
+    NSString *trustedDomain=FeishuTrustedDomain(referrer);
     PBWebView *view=view_;
     NSWindow *window=view.window;
-    NSString *origin=feishuOrigin(referrer);
-    if(!trusted || !origin || !url.host.length ||
-       url.user || url.password || !window.isKeyWindow || window.attachedSheet) return true;
+    NSString *origin=FeishuOrigin(referrer);
+    auto main=browser->GetMainFrame();
+    NSString *topOrigin=main ? FeishuOrigin([NSURL URLWithString:String(main->GetURL())]) : nil;
+    NSString *frameOrigin=frame && frame->IsValid() ? FeishuOrigin([NSURL URLWithString:String(frame->GetURL())]) : nil;
+    if(webLink) {
+      // Handle the document click before a new/background tab loses the opener's window.
+      if(!window.isKeyWindow || window.attachedSheet) return false;
+      url=FeishuChatAppLink(url,origin,frameOrigin,topOrigin,gesture);
+      if(!url) return false;
+    }
+    const bool fromBits=[host isEqualToString:@"bits.bytedance.net"];
+    const bool bitsOrigin=fromBits && IsBitsChatOrigin(origin,frameOrigin,topOrigin);
+    const bool bitsChat=bitsOrigin && IsBitsChatRoute(url);
+    NSString *scheme=url.scheme.lowercaseString;
+    NSString *sourceClass=fromBits ? @"bits.bytedance.net" : trustedDomain ?: @"other";
+    const bool canLog=view && !view.isPrivateBrowsing;
+    auto report=^(NSString *reason) {
+      if(canLog) Diagnostics(@"warning",[NSString stringWithFormat:@"external.feishu.%@.%@.%@",sourceClass,scheme,reason]);
+    };
+    if(!origin || (!trustedDomain && !bitsChat)) {
+      report(bitsOrigin ? @"bits_route_rejected" : @"source_rejected");
+      return true;
+    }
+    if(!url.host.length || url.user || url.password) { report(@"invalid_target"); return true; }
+    if(!window.isKeyWindow) { report(@"inactive_window"); return true; }
+    if(window.attachedSheet) { report(@"sheet_already_open"); return true; }
     NSWorkspace *workspace=NSWorkspace.sharedWorkspace;
     NSURL *application=[workspace URLForApplicationToOpenURL:url];
     NSBundle *applicationBundle=application ? [NSBundle bundleWithURL:application] : nil;
@@ -782,21 +905,21 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     };
     NSAlert *alert=[NSAlert new];
     if(![@[@"com.bytedance.macos.feishu",@"com.bytedance.macos.lark",@"com.electron.lark",@"com.larksuite.suite"] containsObject:identifier ?: @""]) {
+      report(application ? @"unrecognized_client" : @"client_not_found");
+      if(webLink) return false;
       alert.messageText=localized(@"找不到可打开链接的飞书客户端");
       [alert addButtonWithTitle:localized(@"好")];
       [alert beginSheetModalForWindow:window completionHandler:nil];
       return true;
     }
-    NSString *scheme=url.scheme.lowercaseString;
-    auto main=browser->GetMainFrame();
-    NSString *topOrigin=main ? feishuOrigin([NSURL URLWithString:String(main->GetURL())]) : nil;
     id<PBWebViewDelegate> delegate=view.pageDelegate;
-    bool canRemember=!privateSessionID_.length && [origin isEqualToString:topOrigin] &&
+    bool canRemember=!bitsChat && !privateSessionID_.length && [origin isEqualToString:topOrigin] &&
       [delegate respondsToSelector:@selector(page:allowsExternalApplication:scheme:origin:)] &&
       [delegate respondsToSelector:@selector(page:rememberExternalApplication:scheme:origin:)];
     bool recentlyClicked=externalLinkInputView==view && NSProcessInfo.processInfo.systemUptime-externalLinkInputTime<1.5;
     auto open=^{
-      [workspace openURLs:@[url] withApplicationAtURL:application configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
+      [workspace openURLs:@[url] withApplicationAtURL:application configuration:[NSWorkspaceOpenConfiguration configuration]
+        completionHandler:^(NSRunningApplication *,NSError *error){ if(error) report(@"open_failed"); }];
     };
     if(canRemember && (gesture || recentlyClicked) &&
        [delegate page:view allowsExternalApplication:identifier scheme:scheme origin:origin]) {
@@ -882,10 +1005,8 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     if(IsBookmarkServiceURL(address)) return true;
     if(handleStandardExternal(frame,address,gesture && !redirect)) return true;
     if(isCodeScheme(String(address))) return handleCodeLink(browser,address,externalSource(browser,frame,request->GetReferrerURL()),gesture);
-    if(isFeishuScheme(String(address))) {
-      // The Feishu Applink page launches the external protocol in a hidden iframe.
-      return handleFeishuLink(browser,address,externalSource(browser,frame,request->GetReferrerURL()),gesture);
-    }
+    if((isFeishuScheme(String(address)) || (gesture && request->GetMethod()=="GET")) &&
+       handleFeishuLink(browser,frame,address,externalSource(browser,frame,request->GetReferrerURL()),gesture)) return true;
     if(frame->IsMain()) {
       id<PBWebViewDelegate> delegate=view.pageDelegate;
       if([delegate respondsToSelector:@selector(page:routeWebAppNavigation:canOpenInTab:)] &&
@@ -905,6 +1026,7 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
   }
   bool OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,const CefString& url,WindowOpenDisposition disposition,bool gesture) override {
     if(isCodeScheme(String(url))) return handleCodeLink(browser,url,externalSource(browser,frame,{}),gesture);
+    if((gesture || isFeishuScheme(String(url))) && handleFeishuLink(browser,frame,url,externalSource(browser,frame,{}),gesture)) return true;
     if(disposition==CEF_WOD_NEW_FOREGROUND_TAB || disposition==CEF_WOD_NEW_BACKGROUND_TAB || disposition==CEF_WOD_NEW_POPUP || disposition==CEF_WOD_NEW_WINDOW) {
       PBWebView *view=view_;
       if(disposition==CEF_WOD_NEW_POPUP) return false;
@@ -950,7 +1072,11 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
   void OnGotFocus(CefRefPtr<CefBrowser>) override { PBWebView *view=view_; [view.pageDelegate pageFocused:view]; }
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
     browsers[browser->GetIdentifier()]=browser;
-    browser->GetHost()->SetAccessibilityState(STATE_ENABLED);
+    auto host=browser->GetHost();
+    host->SetAccessibilityState(STATE_ENABLED);
+    playback_=new PlaybackObserver(view_);
+    playbackRegistration_=host->AddDevToolsMessageObserver(playback_);
+    if(playbackRegistration_) playback_->Start(host);
     PBWebView *popup=pendingPopup_;
     if(!popup) return;
     pendingPopup_=nil;
@@ -981,6 +1107,8 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     return true;
   }
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
+    playbackRegistration_=nullptr;
+    playback_=nullptr;
     CancelSitePrompts(browser->GetIdentifier());
     browsers.erase(browser->GetIdentifier());
     PBWebView *view=view_; [view browserClosed]; [view.pageDelegate pageClosed:view];
@@ -991,7 +1119,7 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     CefBrowserSettings&,CefRefPtr<CefDictionaryValue>&,bool*) override {
     PBWebView *view=view_;
     if(!view.pageDelegate || handleStandardExternal(frame,url,gesture) || handleCodeLink(browser,url,externalSource(browser,frame,{}),gesture) ||
-       handleFeishuLink(browser,url,frame->GetURL(),gesture)) return true;
+       handleFeishuLink(browser,frame,url,frame->GetURL(),gesture)) return true;
     const auto background=disposition==CEF_WOD_NEW_BACKGROUND_TAB;
     NSString *address=url.empty() ? @"about:blank" : String(url);
     NSURL *destination=[NSURL URLWithString:address];
@@ -1026,6 +1154,7 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     PBWebView *view=view_;
     id<PBWebViewDelegate> delegate=view.pageDelegate;
     if(frame->IsMain()) {
+      if(playback_) playback_->Reset();
       [view invalidateFindReveal];
       if([delegate respondsToSelector:@selector(pageDocumentStarted:)]) [delegate pageDocumentStarted:view];
     }
@@ -1044,6 +1173,7 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
     }
   }
   void OnRenderProcessTerminated(CefRefPtr<CefBrowser>,TerminationStatus status,int errorCode,const CefString&) override {
+    if(playback_) playback_->Reset();
     PBWebView *view=view_;
     if(!view.isPrivateBrowsing) {
       Diagnostics(@"error",@"page.renderer_terminated",status);
@@ -1259,6 +1389,8 @@ class SuyeClient final : public CefClient, public CefLifeSpanHandler, public Cef
   __weak PBWebView *popupOpener_=nil;
   NSString *popupURL_=nil;
   bool popupBackground_=false;
+  CefRefPtr<PlaybackObserver> playback_;
+  CefRefPtr<CefRegistration> playbackRegistration_;
   IMPLEMENT_REFCOUNTING(SuyeClient);
 };
 // Capture the existing compositor surface without navigating, focusing, or

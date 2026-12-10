@@ -37,7 +37,8 @@ struct AddressField: NSViewRepresentable {
     }
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
-        field.font = .systemFont(ofSize: fontSize, weight: fontWeight)
+        let font = NSFont.systemFont(ofSize: fontSize, weight: fontWeight)
+        if field.font != font { field.font = font }
         applyAppearance(to: field)
         context.coordinator.updateText(in: field)
         field.setAccessibilityLabel(tr(placeholder))
@@ -56,9 +57,14 @@ struct AddressField: NSViewRepresentable {
         if field.appearance?.name != name { field.appearance = NSAppearance(named: name) }
         let color = themeText?.primary.nsColor ?? (scheme == .dark ? NSColor.white.withAlphaComponent(0.94) : NSColor(srgbRed: 0.13, green: 0.14, blue: 0.18, alpha: 1))
         let placeholderColor = themeText?.secondary.nsColor ?? color.withAlphaComponent(0.48)
-        field.textColor = color
-        field.placeholderAttributedString = NSAttributedString(string: tr(placeholder), attributes: [.font: NSFont.systemFont(ofSize: fontSize, weight: fontWeight), .foregroundColor: placeholderColor])
-        if let editor = field.currentEditor() as? NSTextView { editor.appearance = field.appearance; editor.textColor = color; editor.insertionPointColor = color }
+        if field.textColor != color { field.textColor = color }
+        let hint = NSAttributedString(string: tr(placeholder), attributes: [.font: NSFont.systemFont(ofSize: fontSize, weight: fontWeight), .foregroundColor: placeholderColor])
+        if field.placeholderAttributedString != hint { field.placeholderAttributedString = hint }
+        if let editor = field.currentEditor() as? NSTextView {
+            if editor.appearance?.name != field.appearance?.name { editor.appearance = field.appearance }
+            if editor.textColor != color { editor.textColor = color }
+            if editor.insertionPointColor != color { editor.insertionPointColor = color }
+        }
     }
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: AddressField
@@ -169,6 +175,14 @@ struct AddressField: NSViewRepresentable {
             if commandSelector == #selector(NSResponder.deleteBackward(_:)), parent.handleBackspace?() == true { return true }
             if commandSelector == #selector(NSResponder.moveDown(_:)), let move = parent.moveSelection { move(1); return true }
             if commandSelector == #selector(NSResponder.moveUp(_:)), let move = parent.moveSelection { move(-1); return true }
+            if commandSelector == #selector(NSResponder.moveLeft(_:)) {
+                textView.moveLeft(nil)
+                return true
+            }
+            if commandSelector == #selector(NSResponder.moveRight(_:)) {
+                textView.moveRight(nil)
+                return true
+            }
             if commandSelector == #selector(NSResponder.insertNewline(_:)) {
                 if let completion = shownCompletion, textView.string == completion.text,
                    textView.selectedRange() == completion.suffixRange, let submitCompletion = parent.submitCompletion {

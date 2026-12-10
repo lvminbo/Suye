@@ -138,6 +138,7 @@ struct WindowSwitcherPanel: View {
     let current: BrowserWindowState
     let activate: (UUID) -> Void
     let rename: () -> Void
+    let merge: () -> Void
 
     var body: some View {
         let windows = store.switchableWindows
@@ -164,6 +165,15 @@ struct WindowSwitcherPanel: View {
                     .padding(.horizontal, 7).frame(height: 24)
             }.buttonStyle(ChromeIconButtonStyle())
                 .foregroundStyle(.secondary)
+            if store.canMergeAllWindows(into: current) {
+                Button(action: merge) {
+                    Label(tr("合并所有窗口"), systemImage: "rectangle.on.rectangle")
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 7).frame(height: 24)
+                }.buttonStyle(ChromeIconButtonStyle())
+                    .foregroundStyle(.secondary)
+            }
         }
         .foregroundStyle(.primary)
         .padding(5)
@@ -249,8 +259,7 @@ struct DownloadFlightOverlay: View {
                 ForEach(flights) { flight in
                     let progress = min(1, max(0, context.date.timeIntervalSince(flight.startedAt) / DownloadFlight.duration))
                     let travel = progress * progress * (3 - 2 * progress)
-                    let dx = rect.midX - flight.origin.x, dy = rect.midY - flight.origin.y
-                    let lift = min(42, hypot(dx, dy) * 0.13) * sin(.pi * travel)
+                    let point = flight.position(at: travel, target: CGPoint(x: rect.midX, y: rect.midY), in: proxy.size)
                     Image(systemName: "arrow.down.to.line")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(palette.selectionText.primary.color)
@@ -258,9 +267,9 @@ struct DownloadFlightOverlay: View {
                         .background(palette.selection.color, in: Circle())
                         .overlay(Circle().strokeBorder(palette.selectionText.primary.color.opacity(0.18)))
                         .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
-                        .scaleEffect(1 - 0.52 * travel)
-                        .opacity(min(1, (1 - progress) / 0.17))
-                        .position(x: flight.origin.x + dx * travel, y: flight.origin.y + dy * travel - lift)
+                        .scaleEffect(1 - 0.54 * travel)
+                        .opacity(min(1, (1 - progress) / 0.14))
+                        .position(point)
                 }
             }
         }
