@@ -140,8 +140,11 @@ extension BrowserStore {
 
     func controlDownload(_ item: BrowserDownload, action: DownloadAction, in window: BrowserWindowState) {
         guard let current = downloads.first(where: { $0.id == item.id }), current.status == item.status,
-              !pendingDownloadActions.contains(item.id),
-              let identity = current.liveIdentity ?? (action == .resume && !isPrivate ? current.restartResumeIdentity : nil) else { return }
+              !pendingDownloadActions.contains(item.id) else { return }
+        guard let identity = current.liveIdentity ?? (action == .resume && !isPrivate ? current.restartResumeIdentity : nil) else {
+            window.showTransientNotice(tr("下载操作未完成，请重试"))
+            return
+        }
         let engineID = identity.id, start = identity.started
         let session = privateSession?.identifier
         switch action {
@@ -150,10 +153,15 @@ extension BrowserStore {
         case .cancel:
             if PBEngine.cancelDownload(engineID, start: start, session: session) { return }
         case .resume:
-            if isPrivate, PBEngine.resumeDownload(engineID, start: start, session: session) { return }
+            if isPrivate || current.status == .paused {
+                if PBEngine.resumeDownload(engineID, start: start, session: session) { return }
+            }
         case .status: return
         }
-        guard !isPrivate else { return }
+        guard !isPrivate else {
+            window.showTransientNotice(tr("下载操作未完成，请重试"))
+            return
+        }
         pendingDownloadActions.insert(item.id)
         requestDownload(current, action: action) { [weak self, weak window] result in
             guard let self else { return }
@@ -175,6 +183,9 @@ extension BrowserStore {
                 self.downloads[index].restartResumeIdentity = nil
                 self.downloads[index].failure = "无法从断点继续，可重新下载"
                 self.scheduleSave()
+            }
+            if self.downloads.first(where: { $0.id == item.id })?.status == item.status {
+                window?.showTransientNotice(tr("下载操作未完成，请重试"))
             }
         }
     }
@@ -330,7 +341,7 @@ struct DownloadsPanel: View {
                 store.openCompletedDownload(item.id, in: window, revealInFinder: true)
             }.disabled(item.path.isEmpty)
         case .running:
-            control(tr("暂停"), item: item, action: .pause).disabled(item.path.isEmpty)
+            control(tr("暂停"), item: item, action: .pause)
             control(tr("取消"), item: item, action: .cancel)
         case .paused:
             control(tr("继续下载"), item: item, action: .resume)

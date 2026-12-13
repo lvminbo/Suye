@@ -308,10 +308,69 @@ struct DownloadButton: View {
         .background {
             if floating { RoundedRectangle(cornerRadius: 9).fill(.regularMaterial) }
         }
-        .help(activity.count > 0 ? activity.summary : tr("下载")).accessibilityLabel(tr("下载"))
+        .help(tr("下载")).accessibilityLabel(tr("下载"))
         .accessibilityValue(activity.count > 0 ? activity.summary : window.hasUnseenDownloads ? tr("有新的下载") : "")
-        .popover(isPresented: $window.showDownloads) { DownloadsPanel(store: store, window: window) }
+        .background { DownloadPopoverAnchor(store: store, window: window, isPresented: window.showDownloads) }
         .anchorPreference(key: DownloadButtonAnchor.self, value: .bounds) { $0 }
+    }
+}
+
+private struct DownloadPopoverAnchor: NSViewRepresentable {
+    let store: BrowserStore
+    let window: BrowserWindowState
+    let isPresented: Bool
+    @EnvironmentObject private var preferences: Preferences
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func makeCoordinator() -> Presentation { Presentation() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let presentation = context.coordinator
+        presentation.window = window
+        guard isPresented else {
+            if presentation.popover.isShown { presentation.popover.close() }
+            return
+        }
+        guard !presentation.popover.isShown else { return }
+        DispatchQueue.main.async { [weak view, weak presentation] in
+            guard let view, view.window != nil, let presentation, window.showDownloads,
+                  !presentation.popover.isShown else { return }
+            let popover = presentation.popover
+            let content = NSHostingController(rootView: DownloadsPanel(store: store, window: window)
+                .environmentObject(preferences).environment(\.colorScheme, scheme)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGSize.self, of: { $0.size }) { [weak popover] size in
+                    guard let popover, popover.isShown, popover.contentSize != size else { return }
+                    popover.contentSize = size
+                })
+            popover.contentViewController = content
+            popover.contentSize = content.view.fittingSize
+            popover.animates = !reduceMotion
+            popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
+        }
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: Presentation) {
+        coordinator.popover.delegate = nil
+        coordinator.popover.close()
+    }
+
+    final class Presentation: NSObject, NSPopoverDelegate {
+        let popover = NSPopover()
+        weak var window: BrowserWindowState?
+
+        override init() {
+            super.init()
+            popover.behavior = .transient
+            popover.delegate = self
+        }
+
+        func popoverDidClose(_ notification: Notification) {
+            if let window, window.showDownloads { window.showDownloads = false }
+            popover.contentViewController = nil
+        }
     }
 }
 

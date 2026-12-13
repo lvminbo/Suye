@@ -10,6 +10,13 @@ Suye is a native macOS browser powered by Chromium. Browse one page at a time, t
 
 Apple silicon Mac · macOS 14 or later. Open the DMG and drag Suye into Applications.
 
+You can also install Suye with Homebrew.
+
+```sh
+brew tap lvminbo/suye https://github.com/lvminbo/Suye
+brew install --cask lvminbo/suye/suye
+```
+
 Official builds check for updates at launch and once a day while running. You can also choose Suye → Check for Updates… at any time. To install automatically when you quit, enable “Download Automatically and Install on Quit” in Settings → General. For an older build without an updater, install the official release from the link above.
 
 ## Switching from Arc
@@ -29,6 +36,13 @@ Arc Favorites are imported only as sidebar tiles in Suye. Pinned tabs keep their
 - **Site permissions** · Allow camera, microphone, and local connections once, or remember your choice for the site.
 - **Feishu group links** · Click a group chat or invitation link on a Feishu web page to open it in the Feishu desktop client after confirmation.
 - **Download history** · When a link starts a download, an arrow follows a curved path from the click to the Downloads button. A progress ring shows transfer activity across windows in the same profile. Files save directly to the downloads folder by default. The list shows when each download started and marks unopened files with a blue dot. Use the icons to open a file or reveal it in Finder.
+
+## Improvements in 1.0.10
+
+- Command-clicking a link to open it in the background keeps the current page visible and preserves its scroll position and unsaved input.
+- Favorites follow page titles and can still be renamed manually. Older favorites may adopt the page title when next loaded.
+- Pause, resume, and cancel downloads from a panel that resizes as tasks arrive to keep progress and controls visible.
+- Install Suye with Homebrew.
 
 ## Improvements in 1.0.9
 

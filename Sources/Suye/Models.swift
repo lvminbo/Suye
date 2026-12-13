@@ -505,6 +505,8 @@ struct BrowserShortcut: Codable, Identifiable, Equatable {
     var mark: String
     var customIcon: ResidentIcon? = nil
     var favoriteRow: Bool? = nil
+    var favoriteTitleIsCustom: Bool? = nil
+    var favoriteCustomTitle: String? { favoriteTitleIsCustom == true ? title : nil }
     // Stable page identity, independent of redirects and subsequent navigation.
     var openedTabID: UUID? = nil
     var folderID: UUID? = nil

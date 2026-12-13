@@ -376,7 +376,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, PBWebViewDeleg
         }
     }
     func page(_ page: PBWebView, titleChanged title: String) {
-        self.title = title; store?.updateVisitTitle(self); store?.scheduleSave()
+        guard web === page else { return }
+        self.title = title
+        store?.updateFavoritePageTitle(self)
+        store?.updateVisitTitle(self)
+        store?.scheduleSave()
     }
     func page(_ page: PBWebView, copyLinkToSelection selection: String, address: String) {
         guard web === page, url == address, let store,
@@ -573,7 +577,10 @@ final class BrowserWindowState: ObservableObject, Identifiable {
     var number = 0
     var lastFocusedAt = Date.distantPast
     @Published var groups: [PageLayout] { didSet {
-        presentationRevision &+= 1
+        // Changes to background tabs must not remount the visible Chromium view.
+        if let active, oldValue.first(where: { $0.ids.contains(active) }) != currentLayout {
+            presentationRevision &+= 1
+        }
         if let linkedSplit, !groups.contains(linkedSplit) { self.linkedSplit = nil }
     } }
     var savedFrame: SavedWindowFrame?
@@ -924,6 +931,7 @@ final class BrowserStore: ObservableObject {
                         item.url = original
                         item.title = ""
                     }
+                    restoreFavoriteTitle(for: item)
                     item.store = self
                     tabs[item.id] = item
                 }
@@ -1439,6 +1447,7 @@ final class BrowserStore: ObservableObject {
         let tab = BrowserTab(url: saved.url, title: saved.title)
         tab.openedFromResidentDrag = saved.openedFromResidentDrag == true
         tab.store = self; tab.customTitle = saved.customTitle; tab.customIcon = saved.customIcon; tab.pinned = saved.pinned ?? false; tab.favoriteID = saved.favoriteID; tab.contentColorHex = saved.contentColorHex; tab.pinnedURL = saved.pinnedURL
+        restoreFavoriteTitle(for: tab)
         tabs[tab.id] = tab
         let remaining = entry.layout.removing(saved.id)
         if window.id == entry.windowID, let remaining, let group = window.groups.firstIndex(of: remaining) {
@@ -1581,6 +1590,7 @@ final class BrowserStore: ObservableObject {
             tab.suspended = tab.pinned && item.residentPageClosed == true
             tab.pinnedURL = item.pinnedURL
             tab.favoriteID = tab.pinned ? item.favoriteID : nil
+            restoreFavoriteTitle(for: tab)
             tab.contentColorHex = item.contentColorHex
             tab.lastUsedAt = item.lastUsedAt ?? Date()
             tab.openedFromResidentDrag = item.openedFromResidentDrag == true
@@ -1919,7 +1929,8 @@ final class BrowserStore: ObservableObject {
                         }
                     }
                     guard pinned.insert(PinnedKey(folder: parent, url: link.url)).inserted else { continue }
-                    let entry = BrowserShortcut(title: title, url: link.url, mark: "globe", favoriteRow: true, folderID: parent)
+                    let entry = BrowserShortcut(title: title, url: link.url, mark: "globe", favoriteRow: true,
+                                                favoriteTitleIsCustom: true, folderID: parent)
                     shortcuts.append(entry)
                     residentOrder.append(.shortcut(entry.id))
                     definition = entry
@@ -1967,7 +1978,6 @@ final class BrowserStore: ObservableObject {
     }
     func removeClosedTab(_ id: UUID) {
         let wasResident = isResidentTab(id)
-        updateFavoriteMetadata(id)
         let previewOwner = previewWindow(for: id)
         let closingWindow = owner(of: id) ?? previewOwner
         let keepResident = !isQuitting && closingWindow?.closing == true && tabs[id].map(isStandaloneResident) == true

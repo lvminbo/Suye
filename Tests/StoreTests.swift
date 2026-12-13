@@ -581,9 +581,18 @@ enum StoreTests {
         identity.navigate(replacementAddress)
         favorites.replacePinnedAddress(fa)
         identity.contentColorHex = "1d3557"
+        // Legacy sessions copied the cached favorite title into customTitle.
+        let secondDefinition = favorites.shortcuts.firstIndex { $0.id == secondPage.favoriteID }!
+        favorites.shortcuts[secondDefinition].title = "Previous document title"
+        favorites.shortcuts[secondDefinition].favoriteTitleIsCustom = nil
+        secondPage.customTitle = "Previous document title"
+        secondPage.title = "Current document title"
         favorites.saveNow()
         let favoriteRestore = BrowserStore(preferences: Preferences())
         precondition(favoriteRestore.favoriteTabIDs == [fb, fa])
+        precondition(favoriteRestore.tabs[fb]?.displayTitle == "Current document title")
+        precondition(favoriteRestore.tabs[fb]?.customTitle == nil)
+        precondition(favoriteRestore.tabs[fa]?.customTitle == "常用资料")
         precondition(favoriteRestore.tabs[fa]?.contentColorHex == "1d3557" && favoriteRestore.tabs[fa]?.favoriteID == identity.favoriteID)
         precondition(favoriteRestore.favoriteDefinitions.last?.title == "常用资料" && favoriteRestore.favoriteDefinitions.last?.customIcon == .text("📘"))
         precondition(favoriteRestore.tabs[fa]?.pinnedURL == replacementAddress && favoriteRestore.favoriteDefinitions.last?.url == replacementAddress)
@@ -612,6 +621,7 @@ enum StoreTests {
         noSession.newWindow()
         let lazyFavorite = noSession.tabs[noSession.favoriteTabIDs[0]]!
         precondition(lazyFavorite.url == "https://favorite.example/second" && lazyFavorite.web == nil && lazyFavorite.pinned)
+        precondition(lazyFavorite.customTitle == nil && lazyFavorite.displayTitle == "Previous document title")
         let definition = lazyFavorite.favoriteID
         noSession.windows[0].closing = true
         noSession.removeClosedTab(lazyFavorite.id)
@@ -634,6 +644,19 @@ enum StoreTests {
         let closingView = PBWebView(frame: .zero)
         liveTab.web = closingView
         let retainedDefinition = liveTab.favoriteID, retainedOrder = closingFavorites.residentOrder, retainedLayout = closingWindow.groups
+        liveTab.page(closingView, titleChanged: "Renamed document")
+        precondition(liveTab.displayTitle == "Renamed document" && closingFavorites.favoriteDefinitions.first?.title == "Renamed document")
+        precondition(closingFavorites.editResident(.tab(liveID), title: "Renamed document", icon: .text("📘")))
+        precondition(liveTab.customTitle == nil, "Changing only the icon must preserve automatic titles")
+        liveTab.url += "/unrelated"
+        liveTab.page(closingView, titleChanged: "Another page")
+        precondition(closingFavorites.favoriteDefinitions.first?.title == "Renamed document")
+        liveTab.url = liveTab.pinnedURL!
+        closingFavorites.renameTab(liveID, to: "Reading")
+        liveTab.page(closingView, titleChanged: "Renamed again")
+        precondition(liveTab.displayTitle == "Reading" && closingFavorites.favoriteDefinitions.first?.title == "Reading")
+        closingFavorites.renameTab(liveID, to: "")
+        precondition(liveTab.displayTitle == "Renamed again" && closingFavorites.favoriteDefinitions.first?.title == "Renamed again")
         closingFavorites.closeFromInteraction(liveID)
         precondition(liveTab.pendingResidentClose && liveTab.favoriteID == retainedDefinition && closingFavorites.residentOrder == retainedOrder)
         precondition(closingWindow.groups == retainedLayout && closingFavorites.closedTabs.isEmpty, "A close request cannot remove a favorite before approval")
@@ -1129,9 +1152,18 @@ enum StoreTests {
         splitStore.newWindow(url: "https://example.org/source")
         let splitWindow = splitStore.windows[0]
         let source = splitWindow.active!
-        splitStore.newTab(url: "https://example.org/detail", in: splitWindow)
-        let detail = splitWindow.active!
+        let sourceTab = splitStore.tabs[source]!
+        let sourceView = PBWebView(frame: .zero)
+        sourceTab.web = sourceView
+        let revision = splitWindow.presentationRevision
+        precondition(sourceTab.page(sourceView, openLinkAsTab: "https://example.org/detail", background: true))
+        let detail = splitWindow.ids.first { $0 != source }!
+        precondition(splitWindow.active == source && splitWindow.currentLayout == .page(source))
+        precondition(splitWindow.presentationRevision == revision && sourceTab.web === sourceView,
+                     "Opening a background link must keep the visible page mounted")
+        sourceTab.web = nil
         splitStore.split(detail, beside: source, edge: .right)
+        precondition(splitWindow.presentationRevision != revision, "Changing the visible split must retire its old hosts")
         let layout = splitWindow.currentLayout!
         splitWindow.splitFractions[layout.storageKey] = 0.4
         splitStore.performCommand(.swapSplitPanes, in: splitWindow)

@@ -138,7 +138,8 @@ extension BrowserStore {
             shortcuts[index].isBuiltIn = false
         case .tab(let id):
             guard let tab = tabs[id] else { return false }
-            tab.customTitle = name; tab.customIcon = icon; updateFavoriteMetadata(id)
+            if name != tab.displayTitle { tab.customTitle = name }
+            tab.customIcon = icon; updateFavoriteMetadata(id)
         }
         objectWillChange.send(); scheduleSave(); return true
     }
@@ -264,6 +265,7 @@ extension BrowserStore {
             shortcuts[index].isBuiltIn = false
         }
         if tab.pinned { tab.pinnedURL = tab.url }
+        updateFavoritePageTitle(tab)
         scheduleSave()
     }
     @discardableResult
@@ -536,7 +538,7 @@ extension BrowserStore {
             guard !tabs.values.contains(where: { $0.favoriteID == entry.id && owner(of: $0.id) != nil }) else { continue }
             let tab = BrowserTab(url: entry.url, title: entry.title)
             tab.store = self; tab.pinned = true; tab.pinnedURL = entry.url; tab.favoriteID = entry.id
-            tab.customTitle = entry.title; tab.customIcon = entry.customIcon
+            tab.customTitle = entry.favoriteCustomTitle; tab.customIcon = entry.customIcon
             tabs[tab.id] = tab; window.groups.append(.page(tab.id))
         }
     }
@@ -557,7 +559,8 @@ extension BrowserStore {
         if let current = tab.favoriteID, shortcuts.contains(where: { $0.id == current && $0.favoriteRow == true }) { fid = current }
         else {
             let baseURL = tab.pinnedURL ?? tab.url
-            let definition = BrowserShortcut(title: tab.displayTitle, url: baseURL, mark: "globe", customIcon: tab.customIcon, favoriteRow: true, folderID: folder)
+            let definition = BrowserShortcut(title: tab.displayTitle, url: baseURL, mark: "globe", customIcon: tab.customIcon,
+                                             favoriteRow: true, favoriteTitleIsCustom: tab.customTitle != nil, folderID: folder)
             shortcuts.append(definition); fid = definition.id
         }
         if !tab.pinned { setPinned(id, true) }
@@ -591,7 +594,31 @@ extension BrowserStore {
     }
     func updateFavoriteMetadata(_ id: UUID) {
         guard let tab = tabs[id], let fid = tab.favoriteID, let index = shortcuts.firstIndex(where: { $0.id == fid }) else { return }
-        shortcuts[index].title = tab.displayTitle; shortcuts[index].customIcon = tab.customIcon
+        var entry = shortcuts[index]
+        if let customTitle = tab.customTitle {
+            entry.title = customTitle
+        } else if BrowserTab.sameResidentAddress(tab.url, entry.url) {
+            entry.title = tab.displayTitle
+        } else if entry.favoriteTitleIsCustom == true {
+            entry.title = URL(string: entry.url)?.host ?? entry.url
+        }
+        entry.favoriteTitleIsCustom = tab.customTitle != nil
+        entry.customIcon = tab.customIcon
+        shortcuts[index] = entry
+    }
+    func restoreFavoriteTitle(for tab: BrowserTab) {
+        guard let fid = tab.favoriteID, let entry = shortcuts.first(where: { $0.id == fid && $0.favoriteRow == true }) else { return }
+        // Legacy favorites cached the page title in the same field as hand-edited names.
+        tab.customTitle = entry.favoriteCustomTitle
+        if tab.title.isEmpty, BrowserTab.sameResidentAddress(tab.url, entry.url) { tab.title = entry.title }
+    }
+    func updateFavoritePageTitle(_ tab: BrowserTab) {
+        guard tab.customTitle == nil, !tab.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let fid = tab.favoriteID, let index = shortcuts.firstIndex(where: { $0.id == fid && $0.favoriteRow == true }),
+              BrowserTab.sameResidentAddress(PageTranslationLanguage.addressWithoutFragment(tab.url),
+                                            PageTranslationLanguage.addressWithoutFragment(shortcuts[index].url)),
+              shortcuts[index].title != tab.title else { return }
+        shortcuts[index].title = tab.title
     }
     func closeResidentPage(_ id: UUID, in window: BrowserWindowState) {
         guard let tab = tabs[id], !tab.pendingSuspend else { return }
