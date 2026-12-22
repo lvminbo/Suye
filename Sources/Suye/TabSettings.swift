@@ -3,12 +3,18 @@ import SwiftUI
 struct TabSettings: View {
     @ObservedObject var preferences: Preferences
     @Binding var advanced: Bool
+    var manageSleep: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsSectionHeading(title: "侧栏", symbol: "sidebar.left")
             option(.horizontalTabs, "在网页上方显示标签条")
             option(.tabHoverPreview, "悬停预览标签页")
+            row("久未查看的标签", "普通标签 1 天后淡化，3 天后进一步淡化。收纳会将 7 天未查看的未分组标签折叠在列表末尾，网页仍保持打开。") {
+                Picker(tr("久未查看的标签"), selection: $preferences.values.browsing.inactiveTabMode) {
+                    ForEach(InactiveTabMode.allCases) { Text(tr($0.label)).tag($0) }
+                }.labelsHidden().frame(width: 190)
+            }
             option(.iconSidebar, "折叠时显示图标侧栏", "收起侧栏后保留网站图标，悬停时展开完整侧栏。")
             row("侧栏密度") {
                 Picker(tr("侧栏密度"), selection: density) {
@@ -18,7 +24,8 @@ struct TabSettings: View {
                 }.labelsHidden().frame(width: 190)
             }
             if preferences.values.resolvedSidebarDensity == .custom && !advanced {
-                densityDimensions
+                DisclosureGroup(tr("自定义密度")) { densityDimensions }
+                    .font(.system(size: 13)).padding(.vertical, 6)
             }
             row("始终显示关闭按钮") {
                 Toggle("", isOn: Binding(get: { preferences.values.resolvedCloseButton }, set: { preferences.values.showTabCloseButton = $0 }))
@@ -49,13 +56,14 @@ struct TabSettings: View {
                     }
                 }.labelsHidden().frame(width: 190)
             }
+            Button(tr("管理免休眠网站…"), action: manageSleep).padding(.vertical, 6)
             option(.followSystemLowPowerMode, "跟随 macOS 低电量模式", "低电量模式开启时，空闲五分钟的后台标签可提前休眠。")
 
             SettingsSectionHeading(title: "外部链接", symbol: "link")
             ExternalLinkSettings(preferences: preferences)
 
             SettingsSectionHeading(title: "分屏", symbol: "rectangle.split.2x1")
-            row("拖动创建分屏") {
+            row("拖动创建分屏", "也可按住 ⌥ 点按普通标签加入右侧分屏，或多选 2–4 个独立标签后右键分屏。") {
                 Toggle("", isOn: $preferences.values.dragSplit).labelsHidden().toggleStyle(.switch).controlSize(.small)
                     .accessibilityLabel(tr("拖动创建分屏"))
             }
@@ -139,7 +147,7 @@ struct TabSettings: View {
                 Toggle("", isOn: Binding(get: { preferences.values.websites.resetPinnedOnStartup }, set: { preferences.values.websites.resetPinnedOnStartup = $0 }))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(tr("启动时恢复常驻标签的固定网址"))
             }
-            option(.resetPinnedOnOpen, "切换到常驻标签时重置网址", "单击常驻方块总会打开固定网址。")
+            option(.resetPinnedOnOpen, "切换到常驻标签时重置网址", "通过快捷键等方式切换时生效。单击常驻方块会显示已打开的页面。")
             Text(tr("未打开的标签按需加载。右键可休眠后台标签；重新选中会载入保存的网址，网页表单可阻止休眠。"))
                 .font(.system(size: 12)).settingsSecondaryText().fixedSize(horizontal: false, vertical: true).padding(.top, 12)
         }
@@ -169,6 +177,7 @@ struct TabSettings: View {
 private struct ExternalLinkSettings: View {
     @ObservedObject var preferences: Preferences
     @State private var draftDomain = ""
+    @State private var profiles: [BrowserProfile] = []
     private var rules: [ExternalLinkRule] { preferences.values.browsing.externalLinkRules ?? [] }
     private var newDomain: String? {
         guard let name = ExternalLinkRule.normalizedDomain(draftDomain),
@@ -183,10 +192,17 @@ private struct ExternalLinkSettings: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(tr("来自其他应用和链接预览的链接均可匹配域名及其子域。更具体的规则优先。"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if LocalFiles.namedProfileID == nil {
+                    Text(tr("独立资料仅用于外部链接，窗口方式由目标资料决定。预览仍在当前资料中打开。"))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 ForEach(rules) { rule in
                     HStack(spacing: 10) {
                         Text(rule.domain).lineLimit(1).help(rule.domain)
                         Spacer()
+                        if LocalFiles.namedProfileID == nil {
+                            profilePicker(rule)
+                        }
                         targetPicker(Binding(
                             get: { rules.first(where: { $0.domain == rule.domain })?.destination ?? rule.destination },
                             set: { destination in updateRules { current in
@@ -207,6 +223,23 @@ private struct ExternalLinkSettings: View {
                 }
             }.padding(.vertical, 8)
         }.font(.system(size: 13)).padding(.vertical, 10)
+    }
+    private func profilePicker(_ rule: ExternalLinkRule) -> some View {
+        Picker(tr("外部链接使用的资料"), selection: Binding<UUID?>(
+            get: { rule.profileID },
+            set: { id in updateRules { current in
+                if let index = current.firstIndex(where: { $0.domain == rule.domain }) {
+                    current[index].profileID = id
+                }
+            } }
+        )) {
+            Text(tr("当前资料")).tag(nil as UUID?)
+            if let id = rule.profileID, !profiles.contains(where: { $0.id == id }) {
+                Text(tr("资料不可用")).tag(Optional(id))
+            }
+            ForEach(profiles) { profile in Text(profile.name).tag(Optional(profile.id)) }
+        }.labelsHidden().frame(width: 132)
+            .onAppear { profiles = (try? BrowserProfileRegistry.read()) ?? [] }
     }
     private func targetPicker(_ value: Binding<ExternalLinkDestination>) -> some View {
         Picker(tr("打开方式"), selection: value) {

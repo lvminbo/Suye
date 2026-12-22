@@ -8,6 +8,13 @@ import AppKit
         let image = NSImage(size: NSSize(width: 16, height: 16))
         image.lockFocus(); NSColor.systemBlue.setFill(); NSRect(x: 0, y: 0, width: 16, height: 16).fill(); image.unlockFocus()
         let data = NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+        precondition(TabPlaceholderIcon.initial(for: "https://user:secret@WWW.Example.org:8443/path?q=private") == "E")
+        precondition(TabPlaceholderIcon.initial(for: "https://notes.example.org/") == "N")
+        precondition(TabPlaceholderIcon.initial(for: "https://中文.example/") == "中")
+        for url in ["http://127.0.0.1:8080", "https://[::1]", "about:blank", "file:///tmp/page.html", ""] {
+            precondition(TabPlaceholderIcon.initial(for: url) == nil)
+        }
+        print("PASS: tab placeholders use the website initial or a generic page for IP and non-web addresses")
         precondition(WebsiteIconCache.origin(for: "https://name:secret@EXAMPLE.org:443/path?q=private#top")?.absoluteString == "https://example.org")
         for url in ["file:///tmp/page.html", "about:blank", "javascript:alert(1)", "https:///", ""] {
             precondition(WebsiteIconCache.origin(for: url) == nil)

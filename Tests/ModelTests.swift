@@ -5,6 +5,7 @@ import CoreGraphics
 enum ModelTests {
     static func main() throws {
         try checkSiteTools()
+        checkTabSwitcherGeometry()
         let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: support) }
@@ -61,7 +62,27 @@ enum ModelTests {
         let stackedBounds = CGRect(origin: .zero, size: stacked.minimumSize)
         precondition(TabDropGeometry.fits(.bottom, in: stackedBounds))
         precondition(!TabDropGeometry.fits(.bottom, in: stackedBounds.insetBy(dx: 0, dy: 0.5)), "Reserve the full separator above the lower page")
-        precondition(TabDropGeometry.preview(.top, in: rect).minY == rect.midY)
+        let gap = TabDropGeometry.dividerThickness
+        precondition(four.minimumSize == CGSize(width: 369, height: 289),
+                     "Four minimum-size pages share a single 9 pt divider along each axis")
+        precondition(TabDropGeometry.preview(.top, in: rect).minY - TabDropGeometry.preview(.bottom, in: rect).maxY == gap)
+        precondition(TabDropGeometry.preview(.right, in: rect).minX - TabDropGeometry.preview(.left, in: rect).maxX == gap)
+        let columns = CGRect(origin: .zero, size: dual.minimumSize)
+        precondition(TabDropGeometry.fits(.left, in: columns))
+        precondition(!TabDropGeometry.fits(.right, in: columns.insetBy(dx: 0.5, dy: 0)))
+        precondition(PageLayout.tiled([a, b]) == dual && PageLayout.tiled([a, a]) == nil)
+        precondition(PageLayout.tiled([a, b, c, d, UUID()]) == nil)
+        precondition(four.transposed.transposed == four && four.transposed.ids == four.ids)
+        let three = dual.inserting(c, beside: b, edge: .right)
+        let width = 3 * 300 + 2 * gap
+        let equal = three.evenFractions(in: CGSize(width: width, height: 500))
+        precondition(equal[three.storageKey] == 300 / (width - gap) && equal.count == 1)
+        precondition(PageLayout.tiled([a, b, c])!.evenFractions(in: nil).isEmpty)
+        let minimum = TabDropGeometry.minimumPane.width
+        let nested = dual.minimumSize.width
+        let constrained = SplitProportion.resolve(0.5, length: 600, firstMinimum: nested, secondMinimum: minimum)
+        precondition(constrained == nested / 600 && constrained > 0.5)
+        precondition(SplitProportion.resolve(0.8, length: 300, firstMinimum: nested, secondMinimum: minimum) == nested / (nested + minimum))
         var previousPreferences = PreferencesData()
         previousPreferences.language = "en"; previousPreferences.theme = "dark"; previousPreferences.zoom = 125
         var previousJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(previousPreferences)) as! [String: Any]
@@ -136,12 +157,18 @@ enum ModelTests {
         print("PASS: legacy solid themes, gradient preference persistence, page-follow override and invalid gradient fallback")
         let legacyTab = try JSONDecoder().decode(SavedTab.self, from: Data("{\"id\":\"\(a)\",\"url\":\"https://example.com\",\"title\":\"Original\"}".utf8))
         precondition(legacyTab.customTitle == nil && legacyTab.pinned == nil)
-        precondition(ResidentGridGeometry.columns(for: 160) == 3 && ResidentGridGeometry.columns(for: 186) == 4 && ResidentGridGeometry.columns(for: 228) == 4)
-        precondition(ResidentGridGeometry.columns(for: 186, comfortable: true) == 3)
+        precondition(ResidentGridGeometry(width: 160).columns == 3 && ResidentGridGeometry(width: 186).columns == 4)
+        let defaultGrid = ResidentGridGeometry(width: PreferencesData().resolvedSidebarWidth - 2 * ResidentGridGeometry.sidebarInset)
+        precondition(defaultGrid.columns == 5 && defaultGrid.cellHeight == 32)
+        precondition(ResidentGridGeometry(width: 186, height: 44).columns == 3)
         for sidebarWidth in 210...360 {
-            let available = CGFloat(sidebarWidth - 24), columns = ResidentGridGeometry.columns(for: available)
-            let cell = ResidentGridGeometry.cellSize(for: available)
-            precondition(cell >= 40 && abs(cell * CGFloat(columns) + CGFloat(columns - 1) * ResidentGridGeometry.spacing - available) < 0.001, "Resident tiles must fit every supported sidebar width without overflow")
+            let available = CGFloat(sidebarWidth) - 2 * ResidentGridGeometry.sidebarInset
+            for (height, gap) in [(32.0, 4.0), (32, 6), (34, 6), (40, 8), (56, 12), (32, 2)] {
+                let grid = ResidentGridGeometry(width: available, height: height, spacing: gap)
+                let rowWidth = grid.cellWidth * CGFloat(grid.columns) + CGFloat(grid.columns - 1) * gap
+                precondition(grid.cellWidth >= 40 && abs(rowWidth - available) < 0.001, "Resident tiles must fit every supported sidebar width without overflow")
+                precondition(grid.cellHeight == min(height, grid.cellWidth))
+            }
         }
         let refs: [ResidentReference] = [.shortcut(a), .tab(b), .shortcut(c), .tab(d)]
         let cells: [(ResidentReference, CGRect)] = [
@@ -152,6 +179,14 @@ enum ModelTests {
         precondition(ResidentGridGeometry.insertion(at: CGPoint(x: -40, y: 170), cells: cells)?.before == refs[3], "Dropping after a complete row inserts before the following row")
         precondition(ResidentGridGeometry.insertion(at: CGPoint(x: -130, y: 110), cells: cells)?.before == nil, "Empty cells at the end append the resident item")
         precondition(ResidentGridGeometry.insertion(at: .zero, cells: []) == nil)
+        let gridCells = (0...defaultGrid.columns).map { index in
+            let x = CGFloat(index % defaultGrid.columns) * (defaultGrid.cellWidth + ResidentGridGeometry.spacing)
+            let y = index < defaultGrid.columns ? defaultGrid.cellHeight + ResidentGridGeometry.spacing : 0
+            return (ResidentReference.shortcut(UUID()), CGRect(x: x, y: y, width: defaultGrid.cellWidth, height: defaultGrid.cellHeight))
+        }
+        let lastColumn = gridCells[4].1
+        let afterFifth = CGPoint(x: lastColumn.maxX - 1, y: lastColumn.midY)
+        precondition(ResidentGridGeometry.insertion(at: afterFifth, cells: gridCells)?.before == gridCells[5].0)
         precondition(Set([ResidentReference.shortcut(a), .tab(a)]).count == 2, "Shortcut and tab identity namespaces stay distinct")
         let legacyShortcut = try JSONDecoder().decode(BrowserShortcut.self, from: Data("{\"id\":\"\(a)\",\"title\":\"Legacy\",\"url\":\"https://example.com\",\"mark\":\"W\"}".utf8))
         precondition(legacyShortcut.customIcon == nil && legacyTab.customIcon == nil)
@@ -201,12 +236,22 @@ enum ModelTests {
         browserPrefs.browsing.shortcuts = ["新标签页": .init(key: "y", modifiers: 3)]
         let optionsRoundTrip = try JSONDecoder().decode(PreferencesData.self, from: JSONEncoder().encode(browserPrefs))
         precondition(optionsRoundTrip.browsing == browserPrefs.browsing && upgraded.browsing.engines.isEmpty)
-        precondition(upgraded.resolvedResidentHeight == 40 && upgraded.resolvedResidentSpacing == 8 && upgraded.resolvedTabRowHeight == 32)
+        precondition(upgraded.resolvedResidentHeight == 32 && upgraded.resolvedResidentSpacing == 4 && upgraded.resolvedTabRowHeight == 32)
         precondition(upgraded.sidebarDensity == nil && upgraded.resolvedSidebarDensity == .custom)
+        var legacyCompact = upgraded
+        legacyCompact.residentSpacing = 6
+        legacyCompact.tabRowHeight = 30; legacyCompact.tabSpacing = 1
+        for savedHeight in [32.0, 38.0] {
+            legacyCompact.residentHeight = savedHeight
+            precondition(legacyCompact.resolvedSidebarDensity == .compact && legacyCompact.resolvedResidentHeight == savedHeight)
+            precondition(legacyCompact.resolvedResidentSpacing == 6)
+        }
         for preset in [SidebarDensity.compact, .comfortable] {
             var densityPrefs = upgraded
             densityPrefs.selectSidebarDensity(preset)
             precondition(densityPrefs.resolvedSidebarDensity == preset)
+            precondition(densityPrefs.resolvedResidentHeight == (preset == .compact ? 32 : 40))
+            precondition(densityPrefs.resolvedResidentSpacing == (preset == .compact ? 4 : 8))
             let dimensions = [densityPrefs.resolvedResidentHeight, densityPrefs.resolvedResidentSpacing, densityPrefs.resolvedTabRowHeight, densityPrefs.resolvedTabSpacing]
             densityPrefs.sidebarDensity = nil
             precondition(densityPrefs.resolvedSidebarDensity == preset, "Legacy preset dimensions must still be recognized")
@@ -257,6 +302,15 @@ enum ModelTests {
         let migratedPreview = try JSONDecoder().decode(FloatingPanelStyle.self, from: JSONEncoder().encode(fixedPreview))
         precondition(!migratedPreview.usesAutomaticPreviewSize)
         var previewOptions = BrowsingOptions()
+        precondition(previewOptions.inactiveTabMode == .fold)
+        previewOptions.choices["inactiveTabMode"] = "unsupported"
+        precondition(previewOptions.inactiveTabMode == .fold)
+        for mode in InactiveTabMode.allCases {
+            previewOptions.inactiveTabMode = mode
+            let restored = try JSONDecoder().decode(BrowsingOptions.self, from: JSONEncoder().encode(previewOptions))
+            precondition(restored.inactiveTabMode == mode && restored.archiveInterval == .off)
+        }
+        print("PASS: inactive tab display defaults and preferences round trip separately from archiving")
         precondition(previewOptions.previewModifier == "shift")
         previewOptions.choices["previewModifier"] = "alt"
         precondition(previewOptions.previewModifier == "alt")
@@ -349,7 +403,20 @@ enum ModelTests {
         precondition(SettingsSearchEntry.all.contains { $0.matches("摄像头", localizedTitle: $0.title, localizedCategory: $0.category) && $0.category == "网站设置" })
         precondition(SettingsSearchEntry.all.contains { $0.matches("WEBSITE Language", localizedTitle: "Website languages", localizedCategory: "Languages") && $0.category == "语言" })
         precondition(!SettingsSearchEntry.all.contains { $0.matches("   ", localizedTitle: $0.title, localizedCategory: $0.category) })
-        let panelCategories = Set(["输入弹层", "链接预览"])
+        var routing = BrowsingOptions()
+        let identity = UUID()
+        routing.externalLinkRules = [.init(domain: "example.org", destination: .newWindow, profileID: identity),
+                                     .init(domain: "local.example.org", destination: .currentWindow)]
+        precondition(ExternalLinkRule.matchingRule(for: URL(string: "https://www.example.org/")!, options: routing)?.profileID == identity)
+        precondition(ExternalLinkRule.matchingRule(for: URL(string: "https://local.example.org/")!, options: routing)?.profileID == nil)
+        precondition(ExternalLinkRule.matchingRule(for: URL(string: "https://notexample.org/")!, options: routing) == nil)
+        for (word, title) in [("Arc", "从其他浏览器导入"), ("地址栏", "命令栏"), ("输入弹层", "命令栏"),
+                              ("画中画", "切换标签时自动画中画"), ("免休眠", "始终保持此网站的标签活跃")] {
+            let matches = SettingsSearchEntry.all.filter { $0.matches(word, localizedTitle: $0.title, localizedCategory: $0.category) }
+            precondition(matches.contains(where: { $0.title == title }))
+            if word == "Arc" { precondition(matches.count == 1) }
+        }
+        let panelCategories = Set(["命令栏", "链接预览"])
         let panelAppearance = SettingsSearchEntry.all.filter {
             $0.matches("opacity", localizedTitle: $0.title, localizedCategory: $0.category) && panelCategories.contains($0.category)
         }
@@ -361,7 +428,7 @@ enum ModelTests {
         print("PASS: optional sidebar button legacy default, persistence, free movement, left snap, fullscreen inset and resize bounds")
         print("PASS: resident density defaults and saved overrides, fractional zero-gap settings, panel persistence, five positions, viewport bounds and invalid-value fallback")
         print("PASS: browser options legacy compatibility, local sources, custom engine escaping/defaults and shortcut conflicts")
-        print("PASS: responsive 3/4-column bounds, grid row insertion, negative coordinates and distinct resident identities")
+        print("PASS: adaptive resident grid bounds, five-column row insertion, negative coordinates and distinct resident identities")
         print("PASS: legacy shortcut/tab icon compatibility")
         print("PASS: split identity, move, collapse, restore, URL/search normalization")
         print("PASS: four edges, center cancellation, hysteresis, minimum sizes, negative screen coordinates")
@@ -473,6 +540,30 @@ private func checkSettingsBackup(in directory: URL) throws {
     let defaultSettings = missingFolder.restoredPreferences(over: current, installedExtensions: [])
     precondition(defaultSettings.downloadDirectory == current.downloadDirectory && defaultSettings.websites.blockThirdPartyCookies == nil)
     print("PASS: settings backup round trip, validation, extension matching and local data preservation")
+}
+
+private func checkTabSwitcherGeometry() {
+    for window in [CGSize(width: 460, height: 350), CGSize(width: 820, height: 550), CGSize(width: 1160, height: 780)] {
+        for count in 2...7 {
+            let layout = TabSwitcherGeometry(count: count, window: window)
+            let grid = CGRect(origin: .zero, size: layout.grid)
+            precondition(grid.width + 2 * TabSwitcherGeometry.padding <= window.width)
+            precondition(grid.height + 2 * TabSwitcherGeometry.padding <= window.height)
+            var cards = [CGRect]()
+            for index in 0..<count {
+                let center = layout.center(at: index)
+                let width = layout.thumbnail.width, height = layout.thumbnail.height + TabSwitcherGeometry.captionHeight
+                let frame = CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
+                precondition(grid.contains(frame) && !cards.contains(where: { $0.intersects(frame) }))
+                cards.append(frame)
+            }
+            if count == 5 {
+                if window.width == 820 { precondition(cards[3].minY > cards[2].maxY) }
+                if window.width == 1160 { precondition(cards[0].midY == cards[4].midY) }
+            }
+        }
+    }
+    print("PASS: Control-Tab thumbnails fit compact, minimum and default windows without overlap")
 }
 
 private func checkSiteTools() throws {

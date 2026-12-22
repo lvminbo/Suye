@@ -524,7 +524,26 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
         queueURLs.removeAll()
         NSApp.activate(ignoringOtherApps: true)
         var seen = Set<URL>()
-        for url in urls where seen.insert(url).inserted { store.openExternalURL(url, in: normalWindow) }
+        var deliveries: [UUID: [URL]] = [:]
+        for url in urls where seen.insert(url).inserted {
+            // Only the default profile delegates. Named profiles always consume their own URLs.
+            if LocalFiles.namedProfileID == nil,
+               let id = ExternalLinkRule.matchingRule(for: url, options: preferences.values.browsing)?.profileID {
+                deliveries[id, default: []].append(url)
+            } else { store.openExternalURL(url, in: normalWindow) }
+        }
+        for (id, links) in deliveries {
+            Task { @MainActor in
+                do {
+                    guard let profile = try BrowserProfileRegistry.read().first(where: { $0.id == id }) else {
+                        throw CocoaError(.fileNoSuchFile)
+                    }
+                    try await BrowserProfileRegistry.open(profile, urls: links)
+                } catch {
+                    self.store.message = BrowserStore.Notice(title: tr("无法在指定资料中打开链接，请检查站点规则"), symbol: "person.crop.circle.badge.exclamationmark")
+                }
+            }
+        }
     }
     @objc private func engineRelaunched(_ notification: Notification) {
         guard !store.isQuitting else { return }
@@ -785,10 +804,22 @@ final class SuyeAppDelegate: NSObject, NSApplicationDelegate {
                     window.webAppsRequest = WebAppsRequest(candidate: app)
                 }
             },
-            commandItem(.focusNextPane, key: KeyboardAction.focusNextPane.key, modifiers: [.command, .option]),
-            commandItem(.swapSplitPanes), commandItem(.equalizeSplit), commandItem(.toggleSplitLinks),
-            commandItem(.saveSplit), commandItem(.savedSplits),
-            ActionMenuItem(tr("整理为四宫格")) { [weak self] in if let self, let window = self.activeWindow { self.activeStore.grid(window) } },
+            {
+                let item = NSMenuItem(title: tr("分屏"), action: nil, keyEquivalent: "")
+                let menu = NSMenu(title: item.title)
+                menu.items = [
+                    commandItem(.splitRight), commandItem(.splitBottom), commandItem(.splitSelection), .separator(),
+                    commandItem(.focusPreviousPane, key: KeyboardAction.focusPreviousPane.key, modifiers: [.command, .option]),
+                    commandItem(.focusNextPane, key: KeyboardAction.focusNextPane.key, modifiers: [.command, .option]),
+                    commandItem(.swapSplitPanes), commandItem(.flipSplit), commandItem(.equalizeSplit), commandItem(.gridSplit),
+                    commandItem(.togglePaneZoom), commandItem(.splitPrevious),
+                    commandItem(.toggleSplitLinks), commandItem(.reverseSplitLinks), .separator(),
+                    commandItem(.saveSplit), commandItem(.savedSplits), commandItem(.copySplitLinks), .separator(),
+                    commandItem(.unsplit), commandItem(.separateSplit)
+                ]
+                item.submenu = menu
+                return item
+            }(),
             ActionMenuItem(tr("撤销布局更改"), key: "z", modifiers: [.command, .option]) { [weak self] in self?.activeStore.undoLayout() }
         ])
         let renameWindow = ActionMenuItem(tr("重命名窗口…")) { [weak self] in

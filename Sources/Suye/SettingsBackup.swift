@@ -32,6 +32,8 @@ struct SettingsBackup: Codable {
         self.preferences = preferences
         self.preferences.onboardingCompleted = nil
         self.preferences.browserOptions?.recentSearches = nil
+        // Profile identifiers belong to this installation and must never redirect links on another.
+        self.preferences.browserOptions?.externalLinkRules = preferences.browserOptions?.externalLinkRules?.filter { $0.profileID == nil }
         self.preferences.browserOptions?.shortcuts = KeyboardAction.supportedOverrides(preferences.browserOptions?.shortcuts)
         self.preferences.extensionSettings = nil
         extensions = Dictionary(installedExtensions.map { ($0.id, ExtensionSettings($0)) }, uniquingKeysWith: { first, _ in first })
@@ -68,6 +70,13 @@ struct SettingsBackup: Codable {
     func restoredPreferences(over current: PreferencesData, installedExtensions: [ImportedExtension]) -> PreferencesData {
         var restored = preferences
         restored.onboardingCompleted = current.onboardingCompleted
+        let local = current.browsing.externalLinkRules?.filter { $0.profileID != nil } ?? []
+        if restored.browsing.externalLinkRules != nil || !local.isEmpty {
+            let domains = Set(local.map(\.domain))
+            restored.browsing.externalLinkRules = local + (preferences.browsing.externalLinkRules ?? []).filter {
+                $0.profileID == nil && !domains.contains($0.domain)
+            }
+        }
         if let searches = current.browserOptions?.recentSearches {
             restored.browsing.recentSearches = searches
         } else {

@@ -169,31 +169,33 @@ struct SettingsView: View {
                         .disabled(changingDefaultBrowser)
                 }
             }
-            SettingsControlRow(title: "浏览器资料", symbol: "tray.and.arrow.down") {
+            SettingsControlRow(title: "从其他浏览器导入", symbol: "tray.and.arrow.down") {
                 Button(tr("导入…")) { importing = true }
             }
             SettingsControlRow(title: "独立浏览资料", symbol: "person.crop.rectangle.stack") {
                 Button(tr("管理资料…")) { managingProfiles = true }
             }
-            SettingsControlRow(title: "iCloud 书签同步",
-                               detail: bookmarkCloudSync.status == .off
-                                   ? "在使用同一 Apple 账号的 Mac 之间同步 Suye 书签和文件夹。"
-                                   : bookmarkCloudSync.status.rawValue,
-                               symbol: "icloud") {
-                HStack(spacing: 8) {
-                    if bookmarkCloudSync.status == .otherAccount {
-                        Button(tr("使用当前账号…")) { confirmBookmarkAccount = true }
-                    } else if bookmarkCloudSync.enabled {
-                        Button(tr("立即同步")) { bookmarkCloudSync.syncNow() }
-                            .disabled(bookmarkCloudSync.status == .syncing)
+            if bookmarkCloudSync.available {
+                SettingsControlRow(title: "iCloud 书签同步",
+                                   detail: bookmarkCloudSync.status == .off
+                                       ? "在使用同一 Apple 账号的 Mac 之间同步 Suye 书签和文件夹。"
+                                       : bookmarkCloudSync.status.rawValue,
+                                   symbol: "icloud") {
+                    HStack(spacing: 8) {
+                        if bookmarkCloudSync.status == .otherAccount {
+                            Button(tr("使用当前账号…")) { confirmBookmarkAccount = true }
+                        } else if bookmarkCloudSync.enabled {
+                            Button(tr("立即同步")) { bookmarkCloudSync.syncNow() }
+                                .disabled(bookmarkCloudSync.status == .syncing)
+                        }
+                        Toggle(tr("iCloud 书签同步"), isOn: Binding(get: { bookmarkCloudSync.enabled },
+                            set: { bookmarkCloudSync.setEnabled($0) }))
+                            .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                            .disabled(!bookmarkCloudSync.available)
                     }
-                    Toggle(tr("iCloud 书签同步"), isOn: Binding(get: { bookmarkCloudSync.enabled },
-                        set: { bookmarkCloudSync.setEnabled($0) }))
-                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                        .disabled(!bookmarkCloudSync.available)
                 }
             }
-            TabCloudSettings(sync: tabCloudSync).id("iCloud 标签页同步")
+            if tabCloudSync.available { TabCloudSettings(sync: tabCloudSync).id("iCloud 标签页同步") }
             SettingsControlRow(title: "设置备份", detail: "将 Suye 设置保存为 JSON 文件，或从备份恢复。", symbol: "doc.badge.arrow.up") {
                 HStack(spacing: 8) {
                     Button(tr("导出设置…"), action: exportSettings)
@@ -237,9 +239,14 @@ struct SettingsView: View {
                 }.labelsHidden().frame(width: 120)
             }
         case "标签":
-            TabSettings(preferences: preferences, advanced: $tabAdvanced)
-        case "输入弹层":
+            TabSettings(preferences: preferences, advanced: $tabAdvanced, manageSleep: openWebsiteManager)
+        case "命令栏":
             FloatingPanelSettings(preferences: preferences, kind: .addressInput)
+            Button(tr("管理搜索来源…")) {
+                searchSection = "搜索来源"
+                focusID = "search-sections"
+                selection = "搜索"
+            }.padding(.top, 12)
         case "链接预览":
             FloatingPanelSettings(preferences: preferences, kind: .linkPreview)
         case "搜索":
@@ -278,6 +285,7 @@ struct SettingsView: View {
                 Button(tr("管理联系地址…")) { managingAddresses = true }
                     .sheet(isPresented: $managingAddresses) { BrowserAddressPanel() }
             }
+            Button(tr("按网站管理权限和数据…"), action: openWebsiteManager).padding(.vertical, 8)
             row("记录访问历史", "关闭后不再添加访问记录；已有历史保留。会话恢复与 Cookie 仍独立保存。") {
                 Toggle("", isOn: Binding(get: { preferences.values.websites.recordHistory }, set: { preferences.values.websites.recordHistory = $0 }))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(tr("记录访问历史"))
@@ -427,9 +435,17 @@ struct SettingsView: View {
             }
         }
     }
+    private func openWebsiteManager() {
+        focusID = "按网站管理"
+        selection = "网站设置"
+    }
     private var searchResults: some View {
         let entries = SettingsSearchEntry.all + (updates.available ? SettingsSearchEntry.updates : [])
-        let results = entries.filter { $0.matches(query, localizedTitle: tr($0.title), localizedCategory: tr($0.category)) }
+        let results = entries.filter { entry in
+            if entry.title == "iCloud 书签同步" && !bookmarkCloudSync.available { return false }
+            if entry.title == "iCloud 标签页同步" && !tabCloudSync.available { return false }
+            return entry.matches(query, localizedTitle: tr(entry.title), localizedCategory: tr(entry.category))
+        }
         return VStack(alignment: .leading, spacing: 0) {
             if results.isEmpty { Text(tr("没有找到设置")).font(.system(size: 13)).settingsSecondaryText() }
             ForEach(results) { entry in
@@ -646,7 +662,7 @@ struct ImportPanel: View {
                     Text(tr(kind == "bookmarks" ? "支持书签 HTML、Chromium JSON、Safari Bookmarks.plist 和 Firefox／Zen places.sqlite。" : "支持 Chromium History、Firefox／Zen places.sqlite 和 Safari History.db。")) .font(.system(size: 12)).settingsSecondaryText()
                 }
                 if kind == "bookmarks" {
-                    Text(tr("支持 Arc Data Export.md 和 StorableSidebar.json。Arc 常用网站会导入侧栏的常驻方块。"))
+                    Text(tr("支持 Arc Data Export.md 和 StorableSidebar.json。仅导入链接，不包含访问历史和登录状态。"))
                         .font(.system(size: 12)).settingsSecondaryText()
                 }
                 HStack { Button(tr("选择文件…")) { chooseFile() }.disabled(busy); Text(path.isEmpty ? tr("尚未选择文件") : URL(fileURLWithPath: path).lastPathComponent).font(.system(size: 12)).lineLimit(1) }

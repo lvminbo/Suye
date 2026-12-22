@@ -311,14 +311,18 @@ final class TabDragCoordinator {
             return openAsTab(in: empty)
         }
         for region in candidates {
-            guard case .pane(let target) = region.kind, opensResidentCopy || target != id, state.currentLayout?.ids.contains(target) == true,
+            guard case .pane(let target) = region.kind, opensResidentCopy || target != id, state.presentedLayout?.ids.contains(target) == true,
                   let frame = region.screenRect, frame.contains(point) else { continue }
             let previous = proposal.pane == target ? proposal.edge : nil
             let ordinary = !opensResidentCopy && !store.isResidentTab(id)
             guard let edge = TabDropGeometry.pageSplitEdge(at: point, in: frame, retaining: previous, allowCenter: ordinary) else { return openAsTab(in: frame) }
             let action = TabDropAction.split(target: target, edge: edge)
             let allowed = store.preferences.values.dragSplit && canDrop(action) && TabDropGeometry.fits(edge, in: frame)
-            if allowed { return Proposal(action: action, window: window, rect: TabDropGeometry.preview(edge, in: frame).insetBy(dx: 5, dy: 5), pane: target, edge: edge) }
+            if allowed {
+                let center = ordinary && TabDropGeometry.edge(at: point, in: frame, retaining: previous) == nil
+                return Proposal(action: action, window: window, rect: TabDropGeometry.preview(edge, in: frame).insetBy(dx: 5, dy: 5),
+                                label: center ? tr("松开后在右侧并排") : "", pane: target, edge: edge)
+            }
             let label = !store.preferences.values.dragSplit ? tr("拖动分屏已关闭") : !canDrop(action) ? tr("同一窗口的分屏最多四页") : tr("空间不足，请放大窗口或调整分屏")
             return Proposal(window: window, rect: NSRect(x: frame.midX - min(150,frame.width/2-8), y: frame.midY - 24, width: min(300,frame.width-16), height: 48), label: label, style: "unavailable", pane: target, edge: edge)
         }
@@ -435,7 +439,7 @@ private struct DropHighlight: View {
                 RoundedRectangle(cornerRadius: 9).fill(SuyeStyle.accent.opacity(0.19))
                 RoundedRectangle(cornerRadius: 9).strokeBorder(SuyeStyle.accent.opacity(0.85), lineWidth: 1.5)
                 if style == "window" { Label(label, systemImage: "macwindow").font(.system(size: 12)).padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }
-                if style == "folder" {
+                if style == "folder" || (style == "split" && !label.isEmpty) {
                     Text(label).font(.system(size: 11, weight: .medium)).lineLimit(1)
                         .padding(.horizontal, 8).padding(.vertical, 3).background(.regularMaterial, in: Capsule())
                 }

@@ -83,7 +83,7 @@ struct NativeTabDrag: NSViewRepresentable {
         override func mouseUp(with event: NSEvent) {
             if dragged { TabDragCoordinator.shared.finish(at: screenPoint(event)) }
             else if let start, bounds.contains(convert(event.locationInWindow, from: nil)) {
-                if let selectWithModifiers, !start.modifierFlags.intersection([.shift, .command]).isEmpty {
+                if let selectWithModifiers, !start.modifierFlags.intersection([.shift, .command, .option]).isEmpty {
                     selectWithModifiers(start.modifierFlags)
                 } else if event.clickCount == 2, let doubleClick { doubleClick() }
                 else { onSelect?() }

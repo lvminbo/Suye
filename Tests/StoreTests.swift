@@ -10,6 +10,10 @@ enum StoreTests {
         precondition(firstLaunch.values.onboardingCompleted == false)
         precondition(Preferences().values.onboardingCompleted == false, "An unfinished first launch must remain eligible after restarting preferences")
         _ = NSApplication.shared
+        // These tests run the main loop while verifying on-disk recovery. Earlier
+        // stores can still have delayed saves queued, so use isolated processes.
+        if CommandLine.arguments.contains("--test-clear-tabs") { testClearTabs(); return }
+        if CommandLine.arguments.contains("--test-deduplicate-tabs") { testDeduplicateTabs(); return }
         let prefs = Preferences(), store = BrowserStore(preferences: Preferences())
         let permission = ExternalAppPermission(origin: "https://meego.larkoffice.com", scheme: "lark", application: "com.bytedance.macos.lark")
         precondition(prefs.updateExternalAppPermissions([permission]))
@@ -28,7 +32,10 @@ enum StoreTests {
         precondition(Preferences().selectedAppIcon == .dusk)
         precondition(store.windows.isEmpty)
         testCommandRanking()
+        testSwitcherThumbnails()
+        testInactiveTabRows()
         testSplitCommands(preferences: prefs)
+        testSplitSelection(preferences: prefs)
         testMergeWindows(preferences: prefs)
         store.newWindow()
         let first = store.windows[0]
@@ -258,7 +265,7 @@ enum StoreTests {
         precondition(residentWindow.active == otherID, "Reordering an existing resident item must not switch away from the page being read")
         residentTab.navigate("https://resident.example/detail")
         residentStore.openResidentTab(residentTabID)
-        precondition(residentWindow.active == residentTabID && residentTab.url == residentTab.pinnedURL)
+        precondition(residentWindow.active == residentTabID && residentTab.url == "https://resident.example/detail")
         precondition(residentWindow.groups == residentLayout && residentStore.tabs[residentTabID] === residentTab)
         let stableResidentOrder = residentStore.residentOrder
         precondition(!residentStore.dropResident(.tab(residentTabID), in: residentWindow.id, before: .tab(residentTabID)))
@@ -329,17 +336,23 @@ enum StoreTests {
         shortcutStore.windows = []; shortcutStore.tabs = [:]; shortcutStore.shortcuts = BrowserShortcut.defaults; shortcutStore.residentOrder = []
         shortcutStore.newWindow()
         let shortcutWindow = shortcutStore.windows[0], shortcut = shortcutStore.shortcuts[0]
+        let shortcutItem = ResidentReference.shortcut(shortcut.id)
+        shortcutStore.openResidentAddressInNewTab(shortcutItem, in: shortcutWindow)
+        let coldCopyID = shortcutWindow.active!
+        precondition(shortcutStore.tabs[coldCopyID]?.url == shortcut.url && shortcutStore.shortcutTab(shortcut) == nil)
         shortcutStore.openShortcut(shortcut, in: shortcutWindow)
         let shortcutID = shortcutWindow.active!, shortcutPage = shortcutStore.tabs[shortcutID]!
+        precondition(shortcutID != coldCopyID && !shortcutStore.isResidentTab(coldCopyID),
+                     "A separate opening of the saved address stays an ordinary tab even when the tile is opened later")
+        shortcutStore.close(coldCopyID)
         precondition(shortcutStore.shortcutTab(shortcutStore.shortcuts[0]) === shortcutPage && shortcutStore.isResidentTab(shortcutID))
         precondition(shortcutStore.residentItems.count == 4 && shortcutWindow.ids.count == 1,
                      "Opening a shortcut has one tile and no ordinary tab row")
         let shortcutSubpage = "https://www.wikipedia.org/wiki/Suye"
         shortcutPage.navigate(shortcutSubpage)
         shortcutStore.openShortcut(shortcut, in: shortcutWindow)
-        precondition(shortcutWindow.ids == [shortcutID] && shortcutStore.tabs[shortcutID] === shortcutPage && shortcutPage.url == shortcut.url,
-                     "Clicking the shortcut returns to its saved address in the same browser tab")
-        shortcutPage.navigate(shortcutSubpage)
+        precondition(shortcutWindow.ids == [shortcutID] && shortcutStore.tabs[shortcutID] === shortcutPage && shortcutPage.url == shortcutSubpage,
+                     "Clicking an open shortcut keeps the current URL in the same browser tab")
         precondition(!shortcutStore.openResidentLink(shortcutSubpage + "#section", from: shortcutID, newContext: false),
                      "Page anchors stay in the existing page")
         let sameSiteLink = "https://wikipedia.org/wiki/example"
@@ -348,12 +361,18 @@ enum StoreTests {
         precondition(sameSiteID != shortcutID && shortcutStore.tabs[sameSiteID]?.url == sameSiteLink &&
                      !shortcutStore.isResidentTab(sameSiteID) && shortcutPage.url == shortcutSubpage,
                      "Same-site links open an ordinary tab and leave the shortcut on its current page")
+        shortcutStore.preferences.values.browsing.set(.resetPinnedOnOpen, true)
         shortcutStore.openShortcut(shortcut, in: shortcutWindow)
-        precondition(shortcutWindow.active == shortcutID && shortcutPage.url == shortcut.url &&
+        shortcutStore.preferences.values.browsing.set(.resetPinnedOnOpen, false)
+        precondition(shortcutWindow.active == shortcutID && shortcutPage.url == shortcutSubpage &&
                      shortcutStore.tabs[sameSiteID]?.url == sameSiteLink && !shortcutStore.isResidentTab(sameSiteID),
-                     "Clicking the shortcut restores the entry and keeps the opened page in the ordinary list")
+                     "Clicking the tile keeps the current URL even with reset-on-switch enabled")
         shortcutStore.close(sameSiteID)
-        shortcutPage.navigate(shortcutSubpage)
+        shortcutStore.openResidentAddressInNewTab(shortcutItem, in: shortcutWindow)
+        let warmCopyID = shortcutWindow.active!
+        precondition(warmCopyID != shortcutID && shortcutStore.tabs[warmCopyID]?.url == shortcut.url &&
+                     !shortcutStore.isResidentTab(warmCopyID) && shortcutPage.url == shortcutSubpage)
+        shortcutStore.close(warmCopyID)
         let externalLink = "https://elsewhere.example/page"
         shortcutStore.preferences.values.peek = true
         precondition(!BrowsingOptions().enabled(.previewPinnedLinks))
@@ -437,8 +456,17 @@ enum StoreTests {
         shortcutStore.close(editedAddressID)
         pinnedPage.navigate("https://pinned.example/subpage")
         shortcutStore.openResidentTab(pinnedID)
-        precondition(pinnedPage.url == pinnedAddress && shortcutStore.tabs[pinnedID] === pinnedPage,
-                     "Clicking a pinned tile restores its saved address and preserves tab identity")
+        precondition(pinnedPage.url == "https://pinned.example/subpage" && shortcutStore.tabs[pinnedID] === pinnedPage,
+                     "Clicking a pinned tile preserves its current URL and tab identity")
+        shortcutStore.openResidentAddressInNewTab(.tab(pinnedID), in: shortcutWindow)
+        let pinnedCopyID = shortcutWindow.active!
+        precondition(pinnedCopyID != pinnedID && shortcutStore.tabs[pinnedCopyID]?.url == pinnedAddress &&
+                     !shortcutStore.isResidentTab(pinnedCopyID) && pinnedPage.url == "https://pinned.example/subpage")
+        shortcutStore.close(pinnedCopyID)
+        shortcutStore.close(pinnedID)
+        shortcutStore.openResidentTab(pinnedID)
+        precondition(pinnedPage.url == pinnedAddress && !pinnedPage.suspended,
+                     "After closing the page, the tile opens its saved URL again")
         shortcutStore.close(pinnedID)
         print("PASS: resident links isolate cross-site, new-window and address-bar destinations")
         shortcutStore.newWindow()
@@ -472,6 +500,55 @@ enum StoreTests {
         precondition(!shortcutStore.isResidentTab(independentShortcutID) && shortcutStore.tabs[independentShortcutID] != nil,
                      "Removing the shortcut reveals the original page in the ordinary list without closing it")
         print("PASS: shortcut open identity, single sidebar entry, cross-window reuse, navigation/session persistence, legacy migration and close/removal")
+
+        let entryStore = BrowserStore(preferences: Preferences())
+        entryStore.windows = []; entryStore.tabs = [:]; entryStore.shortcuts = [shortcut]; entryStore.residentOrder = []
+        entryStore.newWindow()
+        let entryWindow = entryStore.windows[0]
+        entryStore.openShortcut(shortcut, in: entryWindow, returnToEntry: true)
+        let previousID = entryWindow.active!, previousPage = entryStore.tabs[previousID]!
+        entryStore.openShortcut(shortcut, in: entryWindow, returnToEntry: true)
+        precondition(entryWindow.ids == [previousID], "Command-clicking an unopened tile or a page at its entry opens only one page")
+        previousPage.navigate("https://other.example/redirect-target")
+        previousPage.back = true
+        entryStore.newWindow()
+        let otherEntryWindow = entryStore.windows.last!
+        entryStore.openShortcut(shortcut, in: otherEntryWindow, returnToEntry: true)
+        let reopenedID = entryWindow.active!
+        precondition(otherEntryWindow.ids.isEmpty && reopenedID != previousID && entryStore.tabs[reopenedID]?.url == shortcut.url)
+        precondition(entryStore.shortcutTab(entryStore.shortcuts[0])?.id == reopenedID && entryStore.tabs[previousID] === previousPage &&
+                     entryStore.ordinaryTabIDs(in: entryWindow) == [previousID] && previousPage.back &&
+                     previousPage.url == "https://other.example/redirect-target",
+                     "Command-clicking a shared shortcut reopens the entry in its owning window and keeps the previous page and its history")
+        entryStore.openShortcut(shortcut, in: entryWindow)
+        precondition(entryWindow.active == reopenedID && entryWindow.ids.count == 2)
+
+        entryStore.newTab(url: "https://pinned.example/entry", in: entryWindow)
+        let previousPinnedID = entryWindow.active!, previousPinned = entryStore.tabs[previousPinnedID]!
+        entryStore.setPinned(previousPinnedID, true)
+        previousPinned.customTitle = "Pinned entry"
+        previousPinned.customIcon = .text("P")
+        previousPinned.navigate("https://pinned.example/redirect-target")
+        entryStore.split(previousPinnedID, beside: previousID, edge: .left)
+        let previousSplit = entryWindow.groups.first { $0.ids.contains(previousPinnedID) }!
+        let tileOrder = entryStore.residentItems
+        entryStore.openResidentTab(previousPinnedID, in: entryWindow, returnToEntry: true)
+        let newPinnedID = entryWindow.active!, newPinned = entryStore.tabs[newPinnedID]!
+        precondition(newPinnedID != previousPinnedID && newPinned.pinnedURL == "https://pinned.example/entry" && newPinned.url == newPinned.pinnedURL &&
+                     newPinned.customTitle == "Pinned entry" && newPinned.customIcon == .text("P"))
+        precondition(entryStore.residentItems == tileOrder.map { $0 == .tab(previousPinnedID) ? .tab(newPinnedID) : $0 })
+        precondition(entryWindow.groups.contains(previousSplit) && entryStore.tabs[previousPinnedID] === previousPinned &&
+                     !entryStore.isResidentTab(previousPinnedID) && previousPinned.url == "https://pinned.example/redirect-target",
+                     "Resetting a pinned tile keeps its order and leaves the old page in its original split")
+        entryStore.close(reopenedID)
+        previousPage.navigate(shortcut.url)
+        entryStore.saveNow()
+        let restoredEntries = BrowserStore(preferences: Preferences())
+        precondition(restoredEntries.shortcutTab(restoredEntries.shortcuts[0]) == nil && !restoredEntries.isResidentTab(previousID) &&
+                     restoredEntries.residentItems.contains(.tab(newPinnedID)),
+                     "A previous page kept by Command-click stays independent after restoring the session")
+        print("PASS: Command-click reopens resident entries while preserving the previous page, split, metadata and tile order")
+
         let zen = BrowserStore(preferences: Preferences())
         zen.windows = []; zen.tabs = [:]; zen.newWindow(url: "https://example.org/pin")
         let zenWindow = zen.windows[0], a = zenWindow.active!
@@ -621,7 +698,15 @@ enum StoreTests {
         noSession.newWindow()
         let lazyFavorite = noSession.tabs[noSession.favoriteTabIDs[0]]!
         precondition(lazyFavorite.url == "https://favorite.example/second" && lazyFavorite.web == nil && lazyFavorite.pinned)
+        precondition(noSession.tabRowCloseAction(for: lazyFavorite) == .removeFavorite)
         precondition(lazyFavorite.customTitle == nil && lazyFavorite.displayTitle == "Previous document title")
+        noSession.newTab(url: "https://favorite.example/only-open", in: noSession.windows[0])
+        let onlyOpen = noSession.tabs[noSession.windows[0].active!]!
+        noSession.dropFavorite(onlyOpen.id, in: noSession.windows[0].id, before: nil)
+        noSession.performTabRowClose(.closePage, for: onlyOpen)
+        precondition(noSession.windows[0].active == nil, "Closing a pin must not open another saved URL")
+        noSession.performTabRowClose(.removeFavorite, for: onlyOpen)
+        precondition(noSession.favoriteTabIDs == [lazyFavorite.id] && noSession.tabs[onlyOpen.id] == nil)
         let definition = lazyFavorite.favoriteID
         noSession.windows[0].closing = true
         noSession.removeClosedTab(lazyFavorite.id)
@@ -635,7 +720,9 @@ enum StoreTests {
         closingFavorites.newWindow(url: "https://close-favorite.example/live")
         let closingWindow = closingFavorites.windows[0], liveID = closingWindow.active!, liveTab = closingFavorites.tabs[liveID]!
         closingFavorites.bookmarks = [Bookmark(title: "Independent", url: liveTab.url, folder: "Keep")]
-        closingFavorites.dropFavorite(liveID, in: closingWindow.id, before: nil)
+        let savedFolder = FavoriteFolder(title: "Reading")
+        closingFavorites.favoriteFolders = [savedFolder]
+        closingFavorites.dropFavorite(liveID, in: closingWindow.id, before: nil, folder: savedFolder.id)
         closingFavorites.newTab(url: "https://close-favorite.example/sibling", in: closingWindow)
         let siblingID = closingWindow.active!, siblingTab = closingFavorites.tabs[siblingID]!
         closingFavorites.split(liveID, beside: siblingID, edge: .left)
@@ -657,14 +744,21 @@ enum StoreTests {
         precondition(liveTab.displayTitle == "Reading" && closingFavorites.favoriteDefinitions.first?.title == "Reading")
         closingFavorites.renameTab(liveID, to: "")
         precondition(liveTab.displayTitle == "Renamed again" && closingFavorites.favoriteDefinitions.first?.title == "Renamed again")
-        closingFavorites.closeFromInteraction(liveID)
+        precondition(closingFavorites.tabRowCloseAction(for: siblingTab) == .closeTab)
+        precondition(closingFavorites.tabRowCloseAction(for: liveTab) == .closePage)
+        closingFavorites.performTabRowClose(.closePage, for: liveTab)
         precondition(liveTab.pendingResidentClose && liveTab.favoriteID == retainedDefinition && closingFavorites.residentOrder == retainedOrder)
+        closingFavorites.performTabRowClose(.removeFavorite, for: liveTab)
         precondition(closingWindow.groups == retainedLayout && closingFavorites.closedTabs.isEmpty, "A close request cannot remove a favorite before approval")
         liveTab.pageCloseCancelled(closingView)
+        precondition(closingFavorites.tabRowCloseAction(for: liveTab) == .closePage)
         precondition(!liveTab.pendingResidentClose && liveTab.favoriteID == retainedDefinition && closingFavorites.residentOrder == retainedOrder)
         precondition(closingWindow.groups == retainedLayout && liveTab.web === closingView, "Cancelled close keeps the favorite, page and split")
-        closingFavorites.closeFromInteraction(liveID)
+        liveTab.url += "/subpage"
+        closingFavorites.performTabRowClose(.closePage, for: liveTab)
         liveTab.pageClosed(closingView)
+        precondition(closingFavorites.tabRowCloseAction(for: liveTab) == .removeFavorite)
+        closingFavorites.performTabRowClose(.closePage, for: liveTab)
         precondition(closingFavorites.tabs[liveID] === liveTab && liveTab.suspended && liveTab.web == nil)
         precondition(liveTab.favoriteID == retainedDefinition && closingFavorites.residentOrder == retainedOrder)
         precondition(closingWindow.currentLayout == .page(siblingID) && closingFavorites.tabs[siblingID] === siblingTab)
@@ -679,6 +773,26 @@ enum StoreTests {
         let restartedWindow = restartedFavorites.windows.first { $0.id == closingWindow.id }!
         precondition(restartedWindow.active == nil && restartedWindow.currentLayout == nil)
         precondition(restartedFavorites.tabs[liveID]?.suspended == true && restartedFavorites.favoriteTabIDs.count == 2)
+        let closedPin = restartedFavorites.tabs[liveID]!
+        precondition(restartedFavorites.tabRowCloseAction(for: closedPin) == .removeFavorite)
+        restartedFavorites.performTabRowClose(.removeFavorite, for: closedPin)
+        precondition(restartedFavorites.tabs[liveID] == nil && !restartedWindow.ids.contains(liveID))
+        precondition(restartedFavorites.favoriteTabIDs == [siblingID] && restartedFavorites.ordinaryTabIDs(in: restartedWindow).isEmpty)
+        precondition(restartedFavorites.closedTabs.count == 1 && restartedFavorites.closedTabs.last?.tab.url == liveTab.pinnedURL)
+        precondition(restartedFavorites.archivedTabs.last?.recoveryID == restartedFavorites.closedTabs.last?.id)
+        precondition(restartedWindow.active == nil && restartedFavorites.bookmarks.contains { $0.url == liveTab.pinnedURL })
+        precondition(restartedFavorites.saveNow())
+        let recoveryStore = BrowserStore(preferences: Preferences())
+        precondition(recoveryStore.favoriteTabIDs == [siblingID])
+        recoveryStore.restoreClosedTab(in: recoveryStore.windows.first)
+        let restoredPin = recoveryStore.tabs[recoveryStore.favoriteTabIDs[0]]!
+        precondition(restoredPin.favoriteID == retainedDefinition && restoredPin.url == liveTab.pinnedURL)
+        precondition(recoveryStore.favoriteFolderID(for: restoredPin.id) == savedFolder.id && restoredPin.customIcon == .text("📘"))
+        precondition(recoveryStore.residentOrder == closingFavorites.residentOrder && recoveryStore.closedTabs.isEmpty)
+        precondition(recoveryStore.tabRowCloseAction(for: restoredPin) == .closePage)
+        recoveryStore.performTabRowClose(.removeFavorite, for: restoredPin)
+        precondition(recoveryStore.tabs[restoredPin.id] === restoredPin, "A stale X cannot remove a reopened page")
+        print("PASS: pinned rows close with minus, remove with X, and restore the pin and folder after restart")
         closingFavorites.openResidentTab(liveID)
         precondition(closingWindow.active == liveID && closingWindow.currentLayout == .page(liveID))
         closingFavorites.removeFromFixedArea(liveID, in: closingWindow)
@@ -923,8 +1037,6 @@ enum StoreTests {
         precondition(!BrowserShortcut.suggestions.contains { deselectedRestored.hasSuggestedShortcut($0) }, "Deselecting all suggestions stays empty after restart")
         precondition(deselectedRestored.shortcuts == [custom, favorite])
         print("PASS: onboarding site multi-selection, canonical URL deduplication, custom metadata, existing page reuse, deselection and restart persistence")
-        testClearTabs()
-        testDeduplicateTabs()
         testBrowsingShelf()
         testSpaces()
         testWindowTabCount()
@@ -967,6 +1079,7 @@ enum StoreTests {
         let store = BrowserStore(preferences: prefs)
         store.windows = []
         store.tabs = [:]
+        store.shortcuts = [] // The onboarding fixture includes a favorite that would also open on launch.
         prefs.values.setLaunchMode(.websites)
         let first = "https://example.test/first", second = "https://example.test/second"
         prefs.values.launchPages = [first, second]
@@ -1062,6 +1175,51 @@ enum StoreTests {
         print("PASS: per-window tab counts include split and sleeping ordinary tabs and track fixed pages as they open and close")
     }
 
+    private static func testSwitcherThumbnails() {
+        final class Page: PBWebView {
+            var completions: [(NSImage?) -> Void] = []
+            override func captureThumbnail(_ completion: @escaping (NSImage?) -> Void) {
+                completions.append(completion)
+            }
+        }
+        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+                            styleMask: .borderless, backing: .buffered, defer: false)
+        for isPrivate in [false, true] {
+            let store = BrowserStore(preferences: Preferences(), isPrivate: isPrivate)
+            let first = BrowserTab(url: "https://example.org/1"), second = BrowserTab(url: "https://example.org/2")
+            let page = Page(frame: .zero)
+            host.contentView = page
+            first.web = page
+            first.store = store
+            store.tabs = [first.id: first, second.id: second]
+            let window = BrowserWindowState(groups: [.page(first.id), .page(second.id)], active: first.id)
+            store.windows = [window]
+            store.cycleRecentTab(in: window)
+            store.finishTabCycle(activate: false)
+            precondition(second.web == nil && page.completions.isEmpty, "Browsing candidates must leave unloaded pages alone")
+            window.active = second.id
+            if isPrivate {
+                precondition(page.completions.isEmpty, "Never cache a private page on deactivation")
+                continue
+            }
+            let image = NSImage(size: NSSize(width: 40, height: 30))
+            page.completions.removeFirst()(image)
+            precondition(first.switcherThumbnail === image)
+            window.active = first.id
+            precondition(first.switcherThumbnail == nil)
+            window.active = second.id
+            first.url = "https://example.org/other"
+            page.completions.removeFirst()(image)
+            precondition(first.switcherThumbnail == nil, "A late callback must not expose the previous document")
+            window.active = first.id
+            window.active = second.id
+            page.completions.removeFirst()(image)
+            first.web = nil
+            precondition(first.switcherThumbnail == nil)
+        }
+        print("PASS: tab switcher reuses the last visible frame, drops stale captures and skips private and unloaded pages")
+    }
+
     private static func testCommandRanking() {
         let active = UUID(), other = UUID()
         let settings = CommandResult(id: "settings", title: "Settings", source: .command, target: .command(.settings))
@@ -1086,7 +1244,23 @@ enum StoreTests {
                                       address: "https://example.org/docs?page=2&utm_source=copy", target: .url("https://example.org/docs?page=2"))
         precondition(CommandResult.distinctAddressDetails(in: [current, background, sameTitle]) ==
                      ["current": "/", "same-title": "/docs?page=2"])
-        precondition(CommandResult.Source.bookmark.showsWebsiteIcon)
+        var grouped = sameTitle
+        grouped.hasRelatedHistory = true
+        precondition(CommandResult.distinctAddressDetails(in: [background, grouped]) == ["same-title": "example.org/docs?page=2"],
+                     "A single history representative still identifies the selected destination without tracking parameters")
+        grouped.title = "example.org"
+        precondition(CommandResult.distinctAddressDetails(in: [grouped]) == ["same-title": "/docs?page=2"])
+        for source in [CommandResult.Source.tab, .favorite, .residentSite, .bookmark, .address] {
+            precondition(source.showsWebsiteIcon)
+        }
+        for source in [CommandResult.Source.webSearch, .recentSearch, .history, .clipboard, .folder, .command] {
+            precondition(!source.showsWebsiteIcon)
+        }
+        precondition(CommandResult.Source.webSearch.symbol == "magnifyingglass")
+        let typed = CommandResult(id: "navigate", title: current.title, source: .address,
+                                  address: "https://example.org/other", target: .navigate("example.org/other"))
+        precondition(typed.displaySite == nil && CommandResult.distinctAddressDetails(in: [current, typed]).isEmpty)
+        print("PASS: command-bar website icons preserve action symbols and keep typed URLs out of page grouping")
         var options = BrowsingOptions()
         precondition(BrowserCommand.find.keyboardShortcut(in: options)?.label == "⌘F")
         let custom = BrowserShortcutKey(key: "k", modifiers: 3)
@@ -1110,6 +1284,71 @@ enum StoreTests {
         let authenticated = CommandResult(id: "auth", title: "GitHub", source: .history, address: quotedURL, target: .url(quotedURL))
         precondition(authenticated.inlineCompletion(for: "git") == nil)
         print("PASS: command-bar ranking prioritizes clear tab, site and command matches while preserving explicit navigation and searches")
+    }
+
+    private static func testInactiveTabRows() {
+        let prefs = Preferences(), original = prefs.values
+        defer { prefs.values = original }
+        let store = BrowserStore(preferences: prefs, isPrivate: true)
+        let window = store.newWindow(url: "https://example.test/active")
+        let active = window.active!
+        let now = Date(), day: TimeInterval = 86_400
+        func add(_ age: TimeInterval) -> UUID {
+            let tab = BrowserTab(url: "https://example.test/\(window.ids.count)")
+            tab.store = store
+            tab.lastUsedAt = now.addingTimeInterval(-age)
+            store.tabs[tab.id] = tab
+            window.groups.append(.page(tab.id))
+            return tab.id
+        }
+        let old = add(7 * day), recent = add(day - 1), light = add(day), deep = add(3 * day)
+        let older = add(15 * day), pinned = add(9 * day), favorite = add(8 * day)
+        let groupMember = add(8 * day), left = add(8 * day), right = add(9 * day)
+        store.tabs[active]?.lastUsedAt = now.addingTimeInterval(-10 * day)
+        store.tabs[pinned]?.pinned = true
+        store.tabs[favorite]?.favoriteID = UUID()
+        window.groups.removeLast(2)
+        window.groups.append(.split(vertical: false, first: .page(left), second: .page(right)))
+        window.tabCollections = [TabCollection(appearance: .init(title: "Manual"), members: [groupMember])]
+        let tab = store.tabs[old]!, page = PBWebView(frame: .zero)
+        tab.web = page
+        let originalGroups = window.groups
+        func rows() -> [SidebarTabRow] { store.sidebarTabRows(in: window, now: now) }
+        func collected() -> [UUID] {
+            for case .inactive(let ids) in rows() { return ids }
+            return []
+        }
+        func status(_ id: UUID) -> TabInactivity? {
+            for case .page(let layout, let inactivity) in rows() where layout.ids.contains(id) { return inactivity }
+            return nil
+        }
+        precondition(collected() == [old, older] && !rows().flatMap(\.pageIDs).contains(old))
+        precondition(status(recent) == nil && status(light)?.deeplyFaded == false && status(deep)?.deeplyFaded == true)
+        precondition(status(groupMember)?.collected == false && [active, pinned, favorite, left, right].allSatisfy { status($0) == nil })
+        precondition(store.commandSwitchTabs(in: window).contains { $0 === tab })
+        store.selectSidebarTab(recent, in: window, modifiers: .shift)
+        precondition(window.selectedSidebarTabs == [active, recent], "Shift selection must skip hidden rows")
+        window.selectedSidebarTabs = []
+        tab.page(page, mediaPlayingChanged: true)
+        precondition(collected() == [older] && status(old) == nil)
+        tab.page(page, mediaPlayingChanged: false)
+        page.capturingMedia = true
+        precondition(collected() == [older])
+        page.capturingMedia = false
+        prefs.values.browsing.inactiveTabMode = .fade
+        precondition(collected().isEmpty && status(old)?.deeplyFaded == true)
+        prefs.values.browsing.inactiveTabMode = .off
+        precondition(collected().isEmpty && status(old) == nil && rows().flatMap(\.pageIDs) == window.ids)
+        prefs.values.browsing.inactiveTabMode = .fold
+        window.inactiveTabsExpanded = true
+        precondition(rows().flatMap(\.pageIDs).suffix(2) == [old, older] && status(old)?.collected == true)
+        store.selectTab(old)
+        precondition(window.active == old && status(old) == nil && collected() == [older])
+        precondition(store.tabs[old] === tab && tab.web === page && tab.snapshot.lastUsedAt! >= now)
+        store.selectTab(older)
+        precondition(collected().isEmpty && window.groups == originalGroups && rows().flatMap(\.pageIDs) == window.ids)
+        precondition(store.archivedTabs.isEmpty && store.closedTabs.isEmpty)
+        print("PASS: inactive tab fading, folding, exceptions, search, range selection and in-place return")
     }
 
     private static func testMergeWindows(preferences: Preferences) {
@@ -1176,6 +1415,23 @@ enum StoreTests {
         precondition(splitStore.routeLinkedSplit("https://example.org/article", from: detail))
         RunLoop.current.run(until: Date().addingTimeInterval(0.02))
         precondition(splitStore.tabs[source]?.url == "https://example.org/article")
+        splitStore.performCommand(.reverseSplitLinks, in: splitWindow)
+        precondition(splitWindow.linkedSource == source && !splitStore.routeLinkedSplit("https://example.org/test", from: detail))
+        splitStore.performCommand(.togglePaneZoom, in: splitWindow)
+        precondition(splitWindow.presentedLayout == .page(source) && splitWindow.currentLayout == swapped)
+        precondition(!splitWindow.canShowSitePermission(for: detail) && splitWindow.linkedSource == nil)
+        splitStore.performCommand(.togglePaneZoom, in: splitWindow)
+        precondition(splitWindow.presentedLayout == swapped && splitWindow.linkedSource == source)
+        precondition(splitWindow.splitFractions[swapped.storageKey] == 0.6)
+        splitStore.performCommand(.reverseSplitLinks, in: splitWindow)
+        splitStore.performCommand(.flipSplit, in: splitWindow)
+        precondition(splitWindow.currentLayout == swapped.transposed && splitWindow.linkedSplit == swapped.transposed)
+        precondition(splitWindow.splitFractions[swapped.transposed.storageKey] == 0.6 && splitWindow.active == source)
+        splitStore.undoLayout()
+        precondition(splitWindow.currentLayout == swapped && splitWindow.linkedSplit == swapped)
+        splitStore.performCommand(.flipSplit, in: splitWindow)
+        splitStore.performCommand(.flipSplit, in: splitWindow)
+        precondition(splitWindow.currentLayout == swapped && splitWindow.linkedSplit == swapped)
         splitStore.performCommand(.equalizeSplit, in: splitWindow)
         precondition(splitWindow.splitFractions[swapped.storageKey] == nil)
         splitWindow.splitFractions[swapped.storageKey] = 0.38
@@ -1187,6 +1443,75 @@ enum StoreTests {
         precondition(restored.groups == [swapped] && restored.active == source && restored.splitFractions[swapped.storageKey] == 0.38)
         precondition(restored.linkedSplit == nil && splitStore.closedTabs.isEmpty)
         print("PASS: linked split routing, keyboard focus, swap, equalize, and closed-window recovery")
+    }
+
+    private static func testSplitSelection(preferences: Preferences) {
+        let store = BrowserStore(preferences: preferences)
+        let window = store.newWindow(url: "https://example.org/one")
+        for i in 2...5 { store.newTab(url: "https://example.org/\(i)", in: window) }
+        let original = window.groups, ids = window.ids
+        let first = ids[0], second = ids[1], third = ids[2]
+        let tab = store.tabs[first]!
+        let web = PBWebView(frame: .zero)
+        tab.web = web
+        store.selectTab(first)
+        store.selectSidebarTab(second, in: window, modifiers: .option)
+        let dual = window.currentLayout!
+        precondition(dual.ids == [first, second] && window.active == second)
+        let revision = window.presentationRevision
+        store.resizeSplit(dual.storageKey, to: 0.37, in: window)
+        store.resizeSplit(dual.storageKey, to: .nan, in: window)
+        store.resizeSplit("expired", to: 0.8, in: window)
+        precondition(window.splitFractions == [dual.storageKey: 0.37] && window.presentationRevision == revision)
+        store.undoLayout()
+        precondition(window.splitFractions.isEmpty && window.currentLayout == dual)
+        store.selectSidebarTab(second, in: window, modifiers: .option)
+        precondition(window.currentLayout == .page(second) && window.groups.contains(.page(first)))
+        store.undoLayout()
+        store.undoLayout()
+        precondition(window.groups == original)
+        store.selectTab(first)
+        store.selectSidebarTab(third, in: window, modifiers: .shift)
+        window.pageAreaSize = CGSize(width: 300, height: 400)
+        store.performCommand(.splitRight, in: window)
+        precondition(window.pendingSplit == nil && !window.showCommand)
+        store.performCommand(.splitSelection, in: window)
+        precondition(window.groups == original && window.transientNotice != nil)
+        window.pageAreaSize = CGSize(width: 900, height: 600)
+        store.performCommand(.splitSelection, in: window)
+        let layout = PageLayout.tiled([first, second, third])!
+        precondition(window.currentLayout == layout && window.ids == ids && window.selectedSidebarTabs.isEmpty)
+        precondition(!store.commandAvailable(.gridSplit, in: window))
+        store.performCommand(.focusPreviousPane, in: window)
+        precondition(window.active == third)
+        window.splitFractions = [layout.dividerKeys[0]: 0.43, layout.dividerKeys[1]: 0.6]
+        store.performCommand(.flipSplit, in: window)
+        precondition(window.currentLayout == layout.transposed && window.active == third)
+        precondition(layout.transposed.dividerKeys.compactMap { window.splitFractions[$0] } == [0.43, 0.6])
+        store.performCommand(.separateSplit, in: window)
+        precondition(window.groups == original && window.active == third && window.splitFractions.isEmpty)
+        store.undoLayout()
+        precondition(window.currentLayout == layout.transposed && window.splitFractions.count == 2)
+        window.selectedSidebarTabs = [first, ids[3]]
+        precondition(!store.commandAvailable(.splitSelection, in: window), "Never break an existing split by partial selection")
+        store.performCommand(.separateSplit, in: window)
+        window.selectedSidebarTabs = Set(ids)
+        precondition(!store.commandAvailable(.splitSelection, in: window))
+        window.selectedSidebarTabs = Set(ids.prefix(4))
+        store.performCommand(.splitSelection, in: window)
+        precondition(window.currentLayout == PageLayout.tiled(Array(ids.prefix(4))) && window.ids == ids)
+        precondition(store.tabs[first] === tab && tab.web === web && store.closedTabs.isEmpty)
+        tab.page(web, mediaPlayingChanged: true)
+        precondition(store.backgroundMediaTab(in: window) == nil, "Visible split panes do not need a second player")
+        store.selectTab(ids[4])
+        precondition(store.backgroundMediaTab(in: window) === tab)
+        window.sidebarPausedTab = first
+        tab.page(web, mediaPlayingChanged: false)
+        precondition(store.backgroundMediaTab(in: window) === tab, "Allow resuming a track paused from the sidebar")
+        store.selectTab(first)
+        precondition(window.sidebarPausedTab == nil && store.backgroundMediaTab(in: window) == nil)
+        tab.web = nil
+        print("PASS: split selection, Option-click, minimum sizes, resize undo, transposition and separation preserve live pages")
     }
 
     private static func testBrowsingShelf() {
@@ -1215,9 +1540,33 @@ enum StoreTests {
         second.splitFractions[group.storageKey] = 0.63
         restored.openSavedSplit(restored.savedSplits[0], in: second)
         precondition(second.ids.count == 2 && second.splitFractions[group.storageKey] == 0.41)
+        let savedID = restored.savedSplits[0].id
+        restored.renameSavedSplit(savedID, to: "Renamed")
+        precondition(restored.savedSplits[0].title == "Renamed")
+        restored.saveSplit(in: second, title: "Updated", replacing: savedID)
+        precondition(restored.savedSplits.count == 1 && restored.savedSplits[0].id == savedID)
+        let review = ["https://example.com/a", "https://example.com/b", "https://example.com/c"]
+        second.pageAreaSize = CGSize(width: 100, height: 100)
+        precondition(restored.openHistorySplit(review, in: second) == .tooSmall && second.ids.count == 2)
+        second.pageAreaSize = CGSize(width: 1500, height: 950)
+        let count = restored.tabs.count
+        precondition(restored.openHistorySplit([review[0], existing.url], in: second) == .needsCopies)
+        precondition(restored.tabs.count == count && second.currentLayout == group)
+        restored.newTab(url: review[1], in: second)
+        let reused = second.active!
+        restored.newTab(url: review[0], in: second)
+        let latest = second.active!
+        restored.performCommand(.splitPrevious, in: second)
+        precondition(second.currentLayout?.ids == [latest, reused] && second.active == latest)
+        restored.undoLayout()
+        precondition(restored.openHistorySplit(review, in: second) == .opened)
+        precondition(second.currentLayout!.ids.map { restored.tabs[$0]!.url } == review && second.currentLayout!.ids[1] == reused)
+        restored.undoLayout()
+        precondition(second.groups.contains(group) && second.groups.contains(.page(reused)) && second.ids.count == 5)
         let privateStore = BrowserStore(preferences: preferences, isPrivate: true)
         privateStore.newWindow(url: "https://example.com/private")
         let privateWindow = privateStore.windows[0]
+        precondition(privateStore.openHistorySplit(review, in: privateWindow) == .unavailable)
         privateStore.saveToReadingList(privateStore.tabs[privateWindow.active!]!)
         precondition(privateStore.readingList.isEmpty && !privateStore.commandAvailable(.savedSplits, in: privateWindow))
         print("PASS: saved split restoration reuses existing tabs, retains ratios, and excludes private browsing with persistent reading state")

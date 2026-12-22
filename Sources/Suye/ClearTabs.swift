@@ -58,8 +58,8 @@ extension BrowserStore {
         tab.pendingArchive = true
         close(tab.id)
     }
-    func recordArchive(_ tab: BrowserTab, date: Date, recoveryID: UUID) {
-        archivedTabs.append(ArchivedTab(tab: tab.snapshot, date: date, recoveryID: recoveryID))
+    func recordArchive(_ tab: SavedTab, date: Date, recoveryID: UUID) {
+        archivedTabs.append(ArchivedTab(tab: tab, date: date, recoveryID: recoveryID))
         if archivedTabs.count > 500 { archivedTabs.removeFirst(archivedTabs.count - 500) }
     }
     func archiveInactiveTabs(now: Date = Date()) {
@@ -92,7 +92,7 @@ extension BrowserStore {
             tab.customTitle = saved.customTitle
             tab.customIcon = saved.customIcon
             tab.contentColorHex = saved.contentColorHex
-            tab.openedFromResidentDrag = saved.openedFromResidentDrag == true
+            tab.isResidentCopy = saved.openedFromResidentDrag == true
         }
         scheduleSave()
     }
@@ -121,10 +121,18 @@ extension BrowserStore {
         }
         return matches
     }
-    func deduplicateTabs(in window: BrowserWindowState) {
+    func deduplicateTabs(in window: BrowserWindowState, confirmed: [UUID: DuplicateTabMatch]? = nil) {
         guard !isQuitting, !window.closing, windows.contains(where: { $0 === window }),
               pendingTabClears[window.id] == nil, draggingID == nil, draggingShortcutID == nil else { return }
-        let matches = duplicateTabMatches(in: window)
+        let matches = confirmed ?? duplicateTabMatches(in: window)
+        let closing = Set(matches.keys)
+        guard matches.values.allSatisfy({ !closing.contains($0.keeper) }) else { return }
+        if let active = window.active, let match = matches[active] {
+            let eligible = Set(deduplicationTabIDs(in: window))
+            guard eligible.contains(active), eligible.contains(match.keeper), tabs[active]?.url == match.url,
+                  tabs[match.keeper]?.url == match.url else { return }
+            selectTab(match.keeper, resetResidentOnOpen: false)
+        }
         guard !matches.isEmpty else { window.showTransientNotice(tr("没有重复标签")); return }
         window.transientNoticeTask?.cancel(); window.transientNotice = nil
         window.clearConfirmationTask?.cancel(); window.clearConfirmationBatchID = nil
@@ -223,7 +231,7 @@ extension BrowserStore {
         var replacements: [UUID: UUID] = [:]
         for entry in batch.entries {
             let saved = entry.tab, tab = BrowserTab(url: saved.url, title: saved.title)
-            tab.openedFromResidentDrag = saved.openedFromResidentDrag == true
+            tab.isResidentCopy = saved.openedFromResidentDrag == true
             tab.store = self; tab.customTitle = saved.customTitle; tab.customIcon = saved.customIcon; tab.contentColorHex = saved.contentColorHex
             tabs[tab.id] = tab; replacements[saved.id] = tab.id
         }

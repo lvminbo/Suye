@@ -71,8 +71,12 @@ struct WebsitePermissionPopover: View {
         case [.location]: return ("允许获取你的位置？", "location", nil)
         case [.notifications]: return ("允许发送通知？", "bell", nil)
         case [.clipboard]: return ("允许读取剪贴板？", "clipboard", nil)
-        case [.localNetwork]: return ("允许访问本地网络？", "network", "此网站想连接同一网络中的设备或服务。")
-        case [.loopbackNetwork]: return ("允许连接此 Mac 上的服务？", "desktopcomputer", "此网站想连接此 Mac 上运行的应用或服务。")
+        case [.localNetwork]:
+            return ("允许访问本地网络？", "network", "此网站想连接同一网络上的设备，例如打印机或电视。")
+        case [.loopbackNetwork]:
+            return ("允许连接此 Mac 上的服务？", "desktopcomputer", "此网站想与这台 Mac 上运行的应用通信。")
+        case [.localNetwork, .loopbackNetwork], [.loopbackNetwork, .localNetwork]:
+            return ("允许访问本机和本地网络？", "network", "此网站想连接这台 Mac 上的应用和同一网络上的设备。")
         default:
             return ("允许此网站使用以下功能？", "hand.raised",
                     ListFormatter.localizedString(byJoining: kinds.map { tr($0.title) }))
@@ -81,43 +85,49 @@ struct WebsitePermissionPopover: View {
 
     var body: some View {
         let prompt = prompt
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 11) {
                 Image(systemName: prompt.symbol)
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(SuyeStyle.accent)
+                    .foregroundStyle(.blue)
                     .frame(width: 36, height: 36)
-                    .background(SuyeStyle.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 9))
+                    .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr(prompt.title)).font(.system(size: 15, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: request.origin).font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .truncationMode(.middle)
-                        .lineLimit(2)
-                        .help(request.origin)
+                    // Keep the entire requesting origin visible, including any non-default port.
+                    Text(verbatim: request.origin).font(.system(size: 13, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if let detail = prompt.detail {
-                Text(tr(detail)).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(tr(detail)).font(.system(size: 13)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 7) {
-                Spacer(minLength: 0)
-                Button(tr("暂不允许")) { request.resolve(.dismiss) }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("website-permission-dismiss")
-                if request.allowsOnce && !request.privateBrowsing {
-                    Button(tr("仅允许一次")) { request.resolve(.allowOnce) }
-                        .accessibilityIdentifier("website-permission-once")
+            // A site can request permission while the user is typing. Never bind Return to a grant.
+            VStack(spacing: 7) {
+                if request.allowsOnce {
+                    choice("仅允许一次", detail: "下次请求时，Suye 会再次询问。", symbol: "clock", decision: .allowOnce)
+                        .accessibilityIdentifier(request.privateBrowsing ? "website-permission-private" : "website-permission-once")
                 }
-                Button(tr(primaryTitle)) { request.resolve(primaryDecision) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(SuyeStyle.accent)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier(request.privateBrowsing ? "website-permission-private" : "website-permission-remember")
+                if !request.privateBrowsing {
+                    choice("始终允许此网站", detail: "以后自动允许，可在“网站设置”中撤销。", symbol: "checkmark.shield", decision: .allowAndRemember)
+                        .accessibilityIdentifier("website-permission-remember")
+                } else if !request.allowsOnce {
+                    Button { request.resolve(.allowSession) } label: {
+                        Text(tr("在此无痕会话中允许")).frame(maxWidth: .infinity)
+                    }
+                    .accessibilityIdentifier("website-permission-private")
+                }
+                Button { request.resolve(.dismiss) } label: {
+                    Text(tr("暂不允许")).frame(maxWidth: .infinity, minHeight: 22)
+                }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("website-permission-dismiss")
             }
+            .buttonStyle(.bordered)
             .controlSize(.regular)
         }
         .padding(16)
@@ -126,13 +136,40 @@ struct WebsitePermissionPopover: View {
         .accessibilityIdentifier("website-permission-prompt")
     }
 
-    private var primaryTitle: String {
-        if !request.privateBrowsing { return "允许并记住" }
-        return request.allowsOnce ? "仅允许一次" : "在此无痕会话中允许"
+    private func choice(_ title: String, detail: String, symbol: String, decision: PBSitePermissionDecision) -> some View {
+        Button { request.resolve(decision) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(width: 20)
+                    .foregroundStyle(decision == .allowOnce ? Color.blue : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tr(title)).font(.system(size: 13, weight: .semibold))
+                    Text(tr(detail)).font(.system(size: 12)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(PermissionChoiceStyle(once: decision == .allowOnce))
+        .accessibilityLabel(tr(title))
+        .accessibilityHint(tr(detail))
     }
+}
 
-    private var primaryDecision: PBSitePermissionDecision {
-        if !request.privateBrowsing { return .allowAndRemember }
-        return request.allowsOnce ? .allowOnce : .allowSession
+private struct PermissionChoiceStyle: ButtonStyle {
+    let once: Bool
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let tint = once ? Color.blue : Color.primary
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return configuration.label
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(tint.opacity((once ? 0.10 : 0.05) + (configuration.isPressed ? 0.14 : hovered ? 0.07 : 0)), in: shape)
+            .overlay(shape.strokeBorder(tint.opacity(once ? 0.40 : 0.09)))
+            .contentShape(shape)
+            .onHover { hovered = $0 }
     }
 }

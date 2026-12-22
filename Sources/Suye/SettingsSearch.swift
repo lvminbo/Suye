@@ -17,7 +17,10 @@ struct SettingsSearchEntry: Identifiable {
     func matches(_ query: String, localizedTitle: String, localizedCategory: String) -> Bool {
         let haystack = [title, category, terms, localizedTitle, localizedCategory].joined(separator: " ").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
         let words = query.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current).split(whereSeparator: \.isWhitespace)
-        return !words.isEmpty && words.allSatisfy { haystack.contains($0) }
+        return !words.isEmpty && words.allSatisfy { word in
+            if word == "arc" { return haystack.split(whereSeparator: { !$0.isLetter }).contains(word) }
+            return haystack.contains(word)
+        }
     }
     static let updates: [SettingsSearchEntry] = [
         .init(category: "通用", title: "自动检查更新", terms: "software update check app 版本"),
@@ -27,14 +30,18 @@ struct SettingsSearchEntry: Identifiable {
     static let all: [SettingsSearchEntry] = [
         .init(category: "语言", title: "界面语言", terms: "language 中文 English"),
         .init(category: "通用", title: "启动时", terms: "startup restore session 恢复"),
+        .init(category: "通用", title: "独立浏览资料", terms: "profile 账号 身份"),
+        .init(category: "标签", title: "切换标签时自动画中画", terms: "pip picture in picture video 视频"),
+        .init(category: "网站设置", title: "安全 DNS", terms: "secure dns doh 加密"),
+        .init(category: "网站设置", title: "始终保持此网站的标签活跃", terms: "不休眠 免休眠 例外 keep active sleep exception", anchor: "按网站管理"),
         .init(category: "通用", title: "主页", terms: "home homepage 启动网址"),
         .init(category: "通用", title: "默认浏览器", terms: "default browser"),
-        .init(category: "通用", title: "浏览器资料", terms: "import 导入 迁移 书签 历史"),
+        .init(category: "通用", title: "从其他浏览器导入", terms: "import Arc Chrome Safari Zen Edge Firefox 浏览器资料 迁移 书签 历史"),
         .init(category: "通用", title: "iCloud 书签同步", terms: "cloud sync bookmarks apple account 云同步 收藏夹"),
         .init(category: "通用", title: "iCloud 标签页同步", terms: "cloud sync tabs other devices apple account 跨设备 云同步"),
         .init(category: "通用", title: "设置备份", terms: "settings backup import export restore preferences json 导出设置 导入设置 恢复 迁移"),
         .init(category: "隐私与安全", title: "网站密码", terms: "password keychain login csv 钥匙串 导入 登录"),
-        .init(category: "隐私与安全", title: "安全检查", terms: "safety check security update DNS extensions 权限 扩展 更新"),
+        .init(category: "隐私与安全", title: "安全检查", terms: "safety check security update extensions 权限 扩展 更新"),
         .init(category: "隐私与安全", title: "联系地址", terms: "address autofill contact form 自动填充 表单 地址"),
         .init(category: "外观", title: "外观模式", terms: "appearance mode light dark system 浅色 深色 夜间"),
         .init(category: "外观", title: "侧栏主题", terms: "theme color grain opacity 颜色 颗粒 透明度"),
@@ -47,6 +54,7 @@ struct SettingsSearchEntry: Identifiable {
         .init(category: "外观", title: "默认网页缩放", terms: "zoom 字号 放大"),
         .init(category: "外观", title: "应用图标", terms: "app icon"),
         .init(category: "标签", title: "悬停预览标签页", terms: "hover thumbnail 缩略图"),
+        .init(category: "标签", title: "久未查看的标签", terms: "inactive idle fade fold collapse 不活跃 闲置 未使用 淡化 收纳 折叠"),
         .init(category: "标签", title: "侧栏密度", terms: "density compact 紧凑"),
         .init(category: "标签", title: "新标签位置", terms: "new tab position 相邻 顶部"),
         .init(category: "标签", title: "始终显示关闭按钮", terms: "close button 叉号"),
@@ -60,18 +68,18 @@ struct SettingsSearchEntry: Identifiable {
         .init(category: "网站设置", title: "外部链接协议", terms: "mailto tel"),
         .init(category: "下载", title: "按文件类型打开下载", terms: "file type download"),
         .init(category: "快捷键", title: "全局浏览快捷键", terms: "global hotkeys"),
-        .init(category: "标签", title: "从其他应用打开链接", terms: "external link destination 站点规则"),
-        .init(category: "标签", title: "拖动创建分屏", terms: "drag split"),
+        .init(category: "标签", title: "从其他应用打开链接", terms: "external link destination 外部链接 链接规则 站点规则"),
+        .init(category: "标签", title: "拖动创建分屏", terms: "drag split 双页 多页 并排 四宫格"),
         .init(category: "标签", title: "高级设置", terms: "advanced width spacing 常驻 尺寸 间距"),
-        .init(category: "输入弹层", title: "输入弹层", terms: "new tab address input popup size position color opacity 新标签 地址 输入框 输入弹层外观 大小 位置 背景 透明度", anchor: "浮层外观"),
+        .init(category: "命令栏", title: "命令栏", terms: "command bar ⌘T ⌘L new tab address bar input popup size position color opacity 新标签 地址栏 输入框 输入弹层外观 大小 位置 背景 透明度", anchor: "浮层外观"),
         .init(category: "链接预览", title: "链接预览", terms: "peek glance preview popup size position color opacity 浮窗外观 大小 位置 背景 透明度", anchor: "浮层外观"),
         .init(category: "链接预览", title: "启用链接预览", terms: "peek glance 浮窗"),
         .init(category: "链接预览", title: "预览链接修饰键", terms: "modifier option control shift command"),
         .init(category: "链接预览", title: "常驻标签的站外链接使用预览", terms: "pinned links external 站外"),
         .init(category: "搜索", title: "默认搜索引擎", terms: "search engine Google Bing 百度", searchSection: "搜索引擎"),
         .init(category: "搜索", title: "搜索引擎候选", terms: "autocomplete search engine 网页搜索 在线建议 联想", searchSection: "搜索引擎", anchor: "搜索引擎候选"),
-        .init(category: "搜索", title: "地址框里的建议", terms: "suggestions clipboard history bookmarks tabs 剪贴板 历史 书签", searchSection: "搜索来源", anchor: "search-sections"),
-        .init(category: "搜索", title: "展示完整链接", terms: "full URL 草稿 address", searchSection: "地址显示"),
+        .init(category: "搜索", title: "地址框里的建议", terms: "address bar suggestions clipboard history bookmarks tabs 地址栏 命令栏 剪贴板 历史 书签", searchSection: "搜索来源", anchor: "search-sections"),
+        .init(category: "搜索", title: "展示完整链接", terms: "full URL 草稿 address bar 地址栏", searchSection: "地址显示"),
         .init(category: "网站设置", title: "网站权限", terms: "permissions camera microphone location notifications clipboard 摄像头 麦克风 位置 通知 剪贴板 弹窗 popups 本地网络 局域网 回环 localhost local network loopback"),
         .init(category: "网站设置", title: "Cookie", terms: "third party 第三方 cookie"),
         .init(category: "网站设置", title: "按网站管理", terms: "site data storage localStorage indexedDB 单站点 数据 清理 缓存 权限"),
@@ -89,7 +97,7 @@ struct SettingsSearchEntry: Identifiable {
         .init(category: "标签", title: "标签之间的间隔", advancedTabSettings: true),
         .init(category: "标签", title: "标签栏宽度", advancedTabSettings: true),
         .init(category: "标签", title: "标签颜色跟随网页", advancedTabSettings: true),
-        .init(category: "标签", title: "侧栏显示", advancedTabSettings: true),
+        .init(category: "标签", title: "侧栏显示", terms: "专注 focus", advancedTabSettings: true),
         .init(category: "标签", title: "显示浮动侧栏按钮", advancedTabSettings: true),
         .init(category: "标签", title: "隐藏侧栏时移到左边缘临时显示", advancedTabSettings: true),
         .init(category: "标签", title: "隐藏侧栏时切换标签短暂显示侧栏", advancedTabSettings: true),

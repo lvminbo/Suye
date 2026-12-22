@@ -22,13 +22,15 @@ struct ResidentGrid: View {
         }
         return result
     }
-    private var columns: Int { ResidentGridGeometry.columns(for: width, comfortable: preferences.values.resolvedResidentHeight > 42) }
-    private var gap: CGFloat { preferences.values.resolvedResidentSpacing }
-    private var size: CGFloat { min(preferences.values.resolvedResidentHeight, ResidentGridGeometry.cellSize(for: width, spacing: gap, comfortable: preferences.values.resolvedResidentHeight > 42)) }
-    private var height: CGFloat { CGFloat(max(1, (items.count + columns - 1) / columns)) * (size + gap) - gap }
     var body: some View {
+        let items = self.items
+        let gap = preferences.values.resolvedResidentSpacing
+        let grid = ResidentGridGeometry(width: width, height: preferences.values.resolvedResidentHeight, spacing: gap)
+        let size = grid.cellHeight
+        let rows = max(1, (items.count + grid.columns - 1) / grid.columns)
+        let height = CGFloat(rows) * (size + gap) - gap
         ScrollView(.vertical, showsIndicators: height > maximumHeight) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: columns), spacing: gap) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: grid.columns), spacing: gap) {
                 ForEach(items) { item in
                     switch item {
                     case .shortcut(let id):
@@ -36,7 +38,7 @@ struct ResidentGrid: View {
                             if let tab = store.shortcutTab(shortcut) {
                                 ResidentShortcutTile(shortcut: shortcut, tab: tab, store: store, window: window, size: size, menu: { menu(item) })
                             } else {
-                                tile(item, title: shortcut.title + " — " + tr("未打开"), selected: false) {
+                                tile(item, title: shortcut.title + " — " + tr("未打开"), size: size, selected: false) {
                                     ResidentShortcutIcon(shortcut: shortcut, size: min(20, size * 0.44))
                                 } open: { store.openShortcut(shortcut, in: window) }
                             }
@@ -47,13 +49,13 @@ struct ResidentGrid: View {
                         }
                     }
                 }
-            }.padding(.vertical, 2)
-        }.frame(height: min(height + 4, maximumHeight))
+            }
+        }.frame(height: min(height, maximumHeight))
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.87), value: items)
             .background { TabDropAnchor(kind: .residentArea, windowID: window.id) }
             .sheet(item: $editing) { item in ResidentEditor(store: store, item: item) }
     }
-    private func tile<Icon: View>(_ item: ResidentReference, title: String, selected: Bool, @ViewBuilder icon: () -> Icon, open: @escaping () -> Void) -> some View {
+    private func tile<Icon: View>(_ item: ResidentReference, title: String, size: CGFloat, selected: Bool, @ViewBuilder icon: () -> Icon, open: @escaping () -> Void) -> some View {
         let visual = AnyView(icon().frame(maxWidth: .infinity).frame(height: size).modifier(ShortcutSurface(selected: selected, hoveredOverride: hoveredItem == item, pressed: pressedItem == item)))
         return visual.opacity(store.draggingShortcutID == item.value ? 0 : 1)
             .overlay {
@@ -80,6 +82,7 @@ struct ResidentGrid: View {
         let later = ActionMenuItem(tr("向后移动")) { store.moveResident(item, by: 1, in: window) }
         later.isEnabled = index.map { $0 + 1 < items.count } ?? false; menu.addItem(later)
         menu.addItem(.separator())
+        menu.addItem(ActionMenuItem(tr("在新标签页打开固定网址")) { store.openResidentAddressInNewTab(item, in: window) })
         if case .tab(let id) = item, let tab = store.tabs[id] {
             TabActions.appendPinnedAddressItems(to: menu, tab: tab, store: store)
             TabActions.appendFavoriteFolderItems(to: menu, tab: tab, store: store, window: window)
@@ -120,6 +123,7 @@ private struct ResidentShortcutTile: View {
                 NativeTabDrag(id: shortcut.id, title: label, store: store, isShortcut: true, allowsHoverPreview: true, hoverPreviewActive: hovered, preview: visual,
                               middleClick: { if store.preferences.values.browsing.enabled(.middleClickClose) { store.close(tab.id) } },
                               menuProvider: menu, hoverChanged: { hovered = $0 }, pressChanged: { pressed = $0 },
+                              selectWithModifiers: { store.openShortcut(shortcut, in: window, returnToEntry: $0.contains(.command)) },
                               onSelect: { store.openShortcut(shortcut, in: window) }).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background { if store.draggingShortcutID == shortcut.id { DragPlaceholder(radius: 8) } }
@@ -159,6 +163,7 @@ private struct ResidentTabTile: View {
                               allowsHoverPreview: true, hoverPreviewActive: hovered, preview: visual,
                               middleClick: { if !tab.suspended { store.closeFromInteraction(tab.id, middle: true) } },
                               menuProvider: menu, hoverChanged: { hovered = $0 }, pressChanged: { pressed = $0 },
+                              selectWithModifiers: { store.openResidentTab(tab.id, in: window, returnToEntry: $0.contains(.command)) },
                               accessibilityValue: tab.mediaStatus,
                               onSelect: { store.openResidentTab(tab.id, in: window) }).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -176,7 +181,7 @@ struct ResidentShortcutIcon: View {
         Group {
             if let custom = shortcut.customIcon { ResidentIconView(icon: custom, size: size) }
             else if let pageIcon { Image(nsImage: pageIcon).renderingMode(.original).resizable().scaledToFit().frame(width: size, height: size) }
-            else { WebsiteIcon(url: shortcut.url, size: size) }
+            else { WebsiteIcon(url: shortcut.url, size: size, fallback: .tab(shortcut.url)) }
         }.frame(width: size * 1.35, height: size * 1.35)
     }
 }
@@ -261,7 +266,7 @@ struct ResidentEditor: View {
         if let icon { ResidentIconView(icon: icon, size: 32) }
         else if case .tab(let id) = item, let tab = store.tabs[id] { TabIcon(tab: tab, size: 32) }
         else if case .shortcut(let id) = item, let shortcut = store.shortcuts.first(where: { $0.id == id }) {
-            WebsiteIcon(url: shortcut.url, size: 32)
+            WebsiteIcon(url: shortcut.url, size: 32, fallback: .tab(shortcut.url))
         }
     }
     private func chooseImage() {

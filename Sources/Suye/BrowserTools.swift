@@ -85,36 +85,107 @@ struct BrowserLibraryPanel: View {
     @State private var limit = 200
     @State private var searchTask: DispatchWorkItem?
     @State private var searchToken = UUID()
+    @State private var selection: [String] = []
+    @State private var site: String?
+    @State private var problem: String?
+    @State private var confirmCopies = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack { Text(tr(window.library ?? "")).font(.title2); Spacer(); Button(tr("完成")) { dismiss() }.keyboardShortcut(.cancelAction) }
-            TextField(tr("搜索标题或网址"), text: $query).textFieldStyle(.roundedBorder)
+            HStack {
+                TextField(tr("搜索标题或网址"), text: $query).textFieldStyle(.roundedBorder)
+                if let site { Button { self.site = nil } label: { Label(site, systemImage: "xmark.circle") } }
+            }
             if searching && rows.isEmpty { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
             else if rows.isEmpty { Text(tr("暂无资料")).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
             else {
-                List(rows, id: \.id) { row in
-                    Button { store.newTab(url: row.url, in: window); dismiss() } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(row.title.isEmpty ? row.url : row.title).lineLimit(1)
-                            Text(row.url).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            if let date = row.date { Text(date.formatted(date: .abbreviated, time: .shortened)).font(.caption2).foregroundStyle(.secondary) }
-                            else if !row.folder.isEmpty { Text(row.folder).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
-                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                List {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        if let date = row.date, startsDay(index, date) {
+                            Text(date.formatted(date: .complete, time: .omitted)).font(.headline).padding(.top, 5)
+                        }
+                        result(row)
+                    }
+                    if hasMore { Button(tr("加载更多")) { limit += 200; search() }.disabled(searching) }
                 }
             }
-            if hasMore { Button(tr("加载更多")) { limit += 200; search() }.disabled(searching) }
-        }.padding(24).frame(width: 610, height: 470)
+            if isHistory && !window.isQuickLink {
+                HStack {
+                    Text(problem.map(tr) ?? tr("按勾选顺序并排打开 2–4 个网页")).font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    if !selection.isEmpty { Button(tr("清空选择")) { selection = []; problem = nil } }
+                    Button(tr("并排打开") + " (\(selection.count))") { openSplit() }
+                        .disabled(selection.count < 2).buttonStyle(.borderedProminent)
+                }
+            }
+        }.padding(24).frame(width: 640, height: 490)
             .onAppear(perform: search)
             .onChange(of: query) { _, _ in limit = 200; rows = []; search() }
-            .onChange(of: isHistory ? store.searchRevision.history : store.searchRevision.bookmarks) { _, _ in search() }
+            .onChange(of: site) { _, _ in limit = 200; rows = []; search() }
+            .onChange(of: isHistory ? store.searchRevision.history : store.searchRevision.bookmarks) { _, _ in
+                if isHistory { selection.removeAll { url in !store.history.contains(where: { $0.url == url }) } }
+                search()
+            }
             .onDisappear { searchToken = UUID(); searchTask?.cancel() }
+            .confirmationDialog(tr("部分网页已在分屏、标签组或固定区中，将保留原页。"), isPresented: $confirmCopies, titleVisibility: .visible) {
+                Button(tr("另开副本并排")) { openSplit(allowCopies: true) }
+                Button(tr("定位到现有页面")) {
+                    if let id = store.protectedSplitPage(for: selection, in: window) {
+                        dismiss()
+                        store.selectTab(id, resetResidentOnOpen: false)
+                    }
+                }
+                Button(tr("取消"), role: .cancel) {}
+            }
+    }
+    private func startsDay(_ index: Int, _ date: Date) -> Bool {
+        guard index > 0, index <= rows.count, let previous = rows[index - 1].date else { return true }
+        return !Calendar.current.isDate(date, inSameDayAs: previous)
+    }
+    private func result(_ row: LibrarySearchRow) -> some View {
+        HStack(spacing: 10) {
+            if isHistory && !window.isQuickLink {
+                let index = selection.firstIndex(of: row.url)
+                Button {
+                    if selection.contains(row.url) { selection.removeAll { $0 == row.url } }
+                    else if selection.count < 4 { selection.append(row.url) }
+                    problem = nil
+                } label: {
+                    Image(systemName: index.map { "\($0 + 1).circle.fill" } ?? "circle")
+                        .foregroundStyle(index == nil ? Color.secondary : Color.accentColor).font(.title3)
+                }.buttonStyle(.plain).disabled((selection.count == 4 && index == nil) || !AddressCopyText.isWebLink(row.url))
+                    .accessibilityLabel(tr(index == nil ? "选择网页" : "取消选择网页") + " " + row.title)
+            }
+            WebsiteIcon(url: row.url, size: 16, cacheOnly: true)
+            Button { store.newTab(url: row.url, in: window); dismiss() } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.title.isEmpty ? row.url : row.title).lineLimit(1)
+                    Text(row.url).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    if !row.folder.isEmpty { Text(row.folder).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if let date = row.date {
+                Text(date.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                if let host = URL(string: row.url)?.host?.lowercased(), site == nil {
+                    iconButton("line.3.horizontal.decrease.circle", "只看此网站") { site = host }
+                }
+            }
+        }
+    }
+    private func openSplit(allowCopies: Bool = false) {
+        switch store.openHistorySplit(selection, in: window, allowCopies: allowCopies) {
+        case .opened: dismiss()
+        case .needsCopies: confirmCopies = true
+        case .tooSmall: problem = "请放大窗口后再分屏"
+        case .unavailable: problem = "当前无法分屏，请稍后再试"
+        }
     }
     private func search() {
         searchTask?.cancel(); searching = true
         let token = UUID(); searchToken = token
         searchTask = store.librarySearch.search(query, revision: store.searchRevision, bookmarks: store.bookmarks, history: store.history,
-            includeBookmarks: !isHistory, includeHistory: isHistory, limit: limit) { page in
+            includeBookmarks: !isHistory, includeHistory: isHistory, limit: limit, host: site) { page in
                 guard token == searchToken else { return }
                 rows = page.rows; hasMore = page.hasMore; searching = false
             }

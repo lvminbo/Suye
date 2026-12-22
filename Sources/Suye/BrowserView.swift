@@ -44,6 +44,7 @@ struct BrowserView: View {
     private var showsHorizontalTabs: Bool { horizontalTabs && !window.sidebarHidden }
     var showsIconSidebar: Bool { !window.isQuickLink && !sidebarVisible && !horizontalTabs && preferences.values.browsing.enabled(.iconSidebar) }
     static let iconSidebarWidth: CGFloat = 42
+    private static let sidebarPadding: CGFloat = 8
     private var hasTopWindowDrag: Bool {
         preferences.values.enablesFullWidthWindowDrag && !window.isQuickLink && !window.isFullScreen
     }
@@ -96,11 +97,14 @@ struct BrowserView: View {
                 .padding(.top, max(0, topChrome - inset))
                 .overlayPreferenceValue(PageLoadingAnchors.self) { anchors in
                     GeometryReader { geometry in
+                        let top = anchors.values.map { geometry[$0.bounds].minY }.min() ?? 0
                         ForEach(window.currentLayout?.ids ?? [], id: \.self) { id in
                             if let pane = anchors[id] {
                                 let bounds = geometry[pane.bounds]
-                                let halfHeight = TabDropGeometry.stackedDividerHeight / 2
+                                let halfHeight = PageLoadingIndicator.trackHeight / 2
                                 PageLoadingIndicator(isLoading: pane.isLoading)
+                                    // Keep lower-row loading bars in the bottom 3 pt of the divider.
+                                    .scaleEffect(x: 1, y: bounds.minY > top ? 0.5 : 1, anchor: .bottom)
                                     .position(x: bounds.midX, y: max(halfHeight, bounds.minY - halfHeight))
                             }
                         }
@@ -163,8 +167,7 @@ struct BrowserView: View {
             }
             if !window.cycleIDs.isEmpty {
                 RecentTabSwitcher(tabs: window.visibleCycleIDs.compactMap { store.tabs[$0] },
-                                  selection: window.cycleCandidate.flatMap { store.tabs[$0] })
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                  selection: window.cycleCandidate)
                     .allowsHitTesting(false)
             }
         }
@@ -272,6 +275,7 @@ struct BrowserView: View {
         content
         .sheet(isPresented: Binding(get: { window.library != nil }, set: { if !$0 { window.library = nil } })) {
             if window.library == BrowserCommand.archive.titleKey { ArchivedTabsPanel(store: store, window: window) }
+            else if window.library == BrowserCommand.deduplicateTabs.titleKey { DuplicateTabsPanel(store: store, window: window) }
             else { BrowserLibraryPanel(store: store, window: window) }
         }
         .sheet(item: $renameTarget) { tab in RenameTabPanel(tab: tab) { store.renameTab(tab.id, to: $0) } }
@@ -333,10 +337,20 @@ struct BrowserView: View {
             Divider()
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 3) {
-                        ForEach(window.ids, id: \.self) { id in
-                            if let tab = store.tabs[id] {
-                                CompactSidebarTab(tab: tab, window: window, store: store).id(id)
+                    TimelineView(.everyMinute) { _ in
+                        LazyVStack(spacing: 3) {
+                            ForEach(store.sidebarTabRows(in: window, iconsOnly: true)) { row in
+                                switch row {
+                                case .inactive(let ids):
+                                    InactiveTabsHeader(ids: ids, store: store, window: window, iconsOnly: true)
+                                case .page(let layout, let inactivity):
+                                    ForEach(layout.ids, id: \.self) { id in
+                                        if let tab = store.tabs[id] {
+                                            CompactSidebarTab(tab: tab, window: window, store: store, inactivity: inactivity).id(id)
+                                        }
+                                    }
+                                case .collection: EmptyView()
+                                }
                             }
                         }
                     }
@@ -416,10 +430,14 @@ struct BrowserView: View {
         }
     }
     private func windowSwitcher(floating: Bool = false) -> some View {
-        Button { showWindowSwitcher.toggle() } label: {
+        let count = store.switchableWindows.count
+        let number = window.number.formatted(.number.grouping(.never))
+        let total = count == 1 ? tr("共 1 个窗口") : String(format: tr("共 %lld 个窗口"), Int64(count))
+        let detail = store.windowLabel(window) + " · " + total
+        return Button { showWindowSwitcher.toggle() } label: {
             HStack(spacing: 4) {
                 WindowColorIcon(number: window.number)
-                Text(window.number.formatted(.number.grouping(.never)))
+                Text(number + "/" + count.formatted(.number.grouping(.never)))
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 if let name = window.customName {
                     Text(name).font(.system(size: 11, weight: .medium))
@@ -431,8 +449,8 @@ struct BrowserView: View {
         }
         .buttonStyle(ChromeIconButtonStyle())
         .background { if floating { RoundedRectangle(cornerRadius: 7).fill(.regularMaterial) } }
-        .help(tr("切换窗口") + " · " + store.windowLabel(window))
-        .accessibilityLabel(tr("切换窗口")).accessibilityValue(store.windowLabel(window))
+        .help(tr("切换窗口") + " · " + detail)
+        .accessibilityLabel(tr("切换窗口")).accessibilityValue(detail)
         .accessibilityIdentifier("browser-window-switcher")
         .popover(isPresented: $showWindowSwitcher, arrowEdge: .bottom) {
             WindowSwitcherPanel(store: store, current: window, activate: { destination in
@@ -456,29 +474,11 @@ struct BrowserView: View {
         groups.insert(.page(id), at: index)
         return groups
     }
-    private var sidebarTabRows: [SidebarTabRow] {
-        var memberships: [UUID: TabCollection] = [:]
-        for group in store.tabCollections(in: window) {
-            for id in group.members { memberships[id] = group }
-        }
-        var seen = Set<UUID>()
-        return sidebarGroups.flatMap { layout in
-            guard let group = layout.ids.first.flatMap({ memberships[$0] }),
-                  layout.ids.allSatisfy({ memberships[$0]?.id == group.id }) else {
-                return [SidebarTabRow.page(layout)]
-            }
-            var rows: [SidebarTabRow] = []
-            if seen.insert(group.id).inserted { rows.append(.collection(group)) }
-            if !group.collapsed { rows.append(.page(layout)) }
-            return rows
-        }
-    }
-
     private func tabRevealTarget(in rows: [SidebarTabRow]) -> UUID? {
         guard let id = window.active, !store.isResidentTab(id) else { return nil }
         for row in rows {
             switch row {
-            case .page(let layout) where layout.ids.contains(id): return id
+            case .page(let layout, _) where layout.ids.contains(id): return id
             case .collection(let group) where group.collapsed && group.members.contains(id): return group.id
             default: continue
             }
@@ -487,15 +487,17 @@ struct BrowserView: View {
     }
 
     private func horizontalTabStrip(_ palette: SidebarPalette) -> some View {
-        let rows = sidebarTabRows
-        let target = tabRevealTarget(in: rows)
-        return HStack(spacing: 4) {
+        HStack(spacing: 4) {
             if !sidebarVisible && !window.isFullScreen { WindowControlsAnchor().frame(width: 66, height: 32) }
-            TabListScroll(axis: .horizontal, indicators: .never, target: target, active: window.active,
-                          request: window.tabRevealRequest, dragging: store.draggingID != nil) { _, _ in
-                HStack(spacing: 4) {
-                    ForEach(rows) { sidebarTabRow($0, revealTarget: target, horizontal: true) }
-                }.padding(.horizontal, 2)
+            TimelineView(.everyMinute) { _ in
+                let rows = store.sidebarTabRows(in: window, layouts: sidebarGroups)
+                let target = tabRevealTarget(in: rows)
+                TabListScroll(axis: .horizontal, indicators: .never, target: target, active: window.active,
+                              request: window.tabRevealRequest, dragging: store.draggingID != nil) { _, _ in
+                    HStack(spacing: 4) {
+                        ForEach(rows) { sidebarTabRow($0, revealTarget: target, horizontal: true) }
+                    }.padding(.horizontal, 2)
+                }
             }.frame(maxWidth: .infinity)
                 .background { TabDropAnchor(kind: .horizontalStrip, windowID: window.id) }
             iconButton("plus", "新标签页", size: 14) { store.openAddress(in: window, newTab: true) }
@@ -509,11 +511,14 @@ struct BrowserView: View {
 
     @ViewBuilder private func sidebarTabRow(_ row: SidebarTabRow, revealTarget: UUID?, horizontal: Bool = false) -> some View {
         switch row {
+        case .inactive(let ids):
+            InactiveTabsHeader(ids: ids, store: store, window: window, horizontal: horizontal)
+                .frame(width: horizontal ? 154 : nil)
         case .collection(let group):
             TabCollectionHeader(collection: group, store: store, window: window)
                 .frame(width: horizontal ? 130 : nil)
                 .tabRevealAnchor(revealTarget == group.id).id(group.id)
-        case .page(let group):
+        case .page(let group, let inactivity):
             let visible = group.ids.filter { id in
                 if !store.isResidentTab(id) { return true }
                 if let preview = store.dragPreview, case .tab(let windowID, _) = preview.action {
@@ -522,10 +527,12 @@ struct BrowserView: View {
                 return false
             }
             if !visible.isEmpty {
-                HStack(spacing: 2) {
+                let stack = !horizontal && (visible.count > 2 || (visible.count == 2 && sidebarWidth < 252))
+                let arrangement = stack ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
+                arrangement {
                     ForEach(visible, id: \.self) { id in
                         if let tab = store.tabs[id] {
-                            TabRow(tab: tab, store: store, window: window, compact: visible.count > 1, rename: { renameTarget = tab })
+                            TabRow(tab: tab, store: store, window: window, compact: visible.count > 1, inactivity: inactivity, rename: { renameTarget = tab })
                                 .frame(width: horizontal ? (visible.count > 1 ? 102 : 154) : nil)
                                 .tabRevealAnchor(revealTarget == id).id(id)
                         }
@@ -533,7 +540,16 @@ struct BrowserView: View {
                 }
                 .padding(visible.count > 1 ? 2 : 0)
                 .background(visible.count > 1 ? SuyeStyle.selected.opacity(0.65) : .clear, in: RoundedRectangle(cornerRadius: 9))
-                .background { if let first = group.ids.first { TabDropAnchor(kind: horizontal ? .horizontalGroup(first) : .group(first), windowID: window.id) } }
+                .overlay {
+                    if visible.count > 1 {
+                        RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false)
+                    }
+                }
+                .background {
+                    if inactivity?.collected != true, let first = group.ids.first {
+                        TabDropAnchor(kind: horizontal ? .horizontalGroup(first) : .group(first), windowID: window.id)
+                    }
+                }
             }
         }
     }
@@ -541,6 +557,12 @@ struct BrowserView: View {
         if let layout = window.presentedLayout {
             LayoutView(layout: layout, revision: window.presentationRevision, store: store, window: window)
                 .id(window.presentationRevision)
+                .background {
+                    if layout.ids.count > 1 { palette.base.mixed(with: palette.accent, amount: 0.24).color }
+                }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                    if size.width > 0 && size.height > 0 { window.pageAreaSize = size }
+                }
         } else {
             BrowserEmptyState(store: store, window: window, text: palette.emptyText)
                 .background { TabDropAnchor(kind: .emptyPage, windowID: window.id) }
@@ -550,9 +572,7 @@ struct BrowserView: View {
     }
     private func sidebar(_ palette: SidebarPalette) -> some View {
         let ordinaryCount = store.ordinaryTabIDs(in: window).count
-        let rows = horizontalTabs ? [] : sidebarTabRows
-        let target = tabRevealTarget(in: rows)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
                 if !window.isFullScreen { WindowControlsAnchor().frame(width: 62, height: 32) }
                 iconButton("sidebar.left", sidebarVisible ? "收起侧栏" : "显示侧栏", size: 16, width: 28, height: 32) { store.performCommand(.toggleSidebar, in: window) }
@@ -568,28 +588,11 @@ struct BrowserView: View {
                 if let tab = store.focusedTab(in: window) { NavigationButtons(tab: tab) }
                 else { NavigationButtons.placeholder }
             }.frame(height: 32).padding(.top, 6)
-            let hasResidents = !store.residentItems.isEmpty
-            addressBar(palette)
-            Group {
-                if hasResidents {
-                    ResidentGrid(store: store, window: window, width: max(1, sidebarWidth - 16),
-                                 maximumHeight: sectionBudget.residents, importData: { importing = true })
-                } else {
-                    let canPin = store.dragPreview?.action == .resident(window: window.id, before: nil)
-                    Label(tr(canPin ? "松开以常驻" : "拖动标签到这里"), systemImage: "pin")
-                        .font(.system(size: 11, weight: .medium)).lineLimit(1)
-                        .foregroundStyle(palette.text.secondary.color)
-                        .frame(maxWidth: .infinity).frame(height: 32)
-                        .overlay(RoundedRectangle(cornerRadius: 7)
-                            .strokeBorder(palette.text.secondary.color.opacity(canPin ? 0.65 : 0.32), style: StrokeStyle(dash: [4, 3])))
-                        .background { TabDropAnchor(kind: .residentArea, windowID: window.id) }
-                        .allowsHitTesting(false)
-                }
+            VStack(spacing: 0) {
+                sidebarHeader(palette)
+                FavoriteTabRows(store: store, window: window, maximumHeight: favoriteHeightLimit, rename: { renameTarget = $0 })
+                    .onGeometryChange(for: Double.self, of: { $0.size.height }) { favoriteHeight = $0 }
             }
-            .padding(.top, 4).padding(.bottom, 6)
-            .onGeometryChange(for: Double.self, of: { $0.size.height }) { residentSectionHeight = $0 }
-            FavoriteTabRows(store: store, window: window, maximumHeight: favoriteHeightLimit, rename: { renameTarget = $0 })
-                .onGeometryChange(for: Double.self, of: { $0.size.height }) { favoriteHeight = $0 }
             if !store.isPrivate && (!store.savedSplits.isEmpty || !store.feeds.isEmpty) {
                 Menu {
                     ForEach(store.savedSplits.prefix(15)) { item in
@@ -612,13 +615,13 @@ struct BrowserView: View {
                         Spacer(minLength: 0)
                     }.font(.system(size: 13))
                         .foregroundStyle(enteringNewTab ? palette.selectionText.primary.color : palette.text.secondary.color)
-                        .padding(.horizontal, 10).frame(height: 34)
+                        .padding(.horizontal, 10).frame(height: 32)
                         .background(enteringNewTab ? palette.selection.color : .clear, in: RoundedRectangle(cornerRadius: 8))
                         .contentShape(Rectangle())
                 }.buttonStyle(ChromeIconButtonStyle())
                     .accessibilityHint((preferences.values.browsing.shortcuts?["新标签页"] ?? BrowserShortcutKey(key: "t", modifiers: 1)).label)
                 if ordinaryCount > 1 {
-                    iconButton("square.on.square", "去重标签页", width: 24) { store.deduplicateTabs(in: window) }
+                    iconButton("square.on.square", "去重标签页", width: 24) { store.performCommand(.deduplicateTabs, in: window) }
                         .disabled(!store.commandAvailable(.deduplicateTabs, in: window))
                         .help(tr("关闭当前窗口网址完全相同的普通标签，保留当前页或最近使用的一份；跳过常驻、收藏和分屏"))
                         .modifier(SidebarHoverAction(visible: window.sidebarHovered))
@@ -636,25 +639,31 @@ struct BrowserView: View {
                         .modifier(SidebarHoverAction(visible: window.sidebarHovered))
                 }
             }.foregroundStyle(palette.text.secondary.color)
-            TabListScroll(target: target, active: horizontalTabs ? nil : window.active,
-                          request: window.tabRevealRequest, dragging: store.draggingID != nil) { size, _ in
-                VStack(spacing: preferences.values.resolvedTabSpacing) {
-                    ForEach(rows) { sidebarTabRow($0, revealTarget: target) }
+            TimelineView(.everyMinute) { _ in
+                let layouts = sidebarGroups
+                let rows = horizontalTabs ? [] : store.sidebarTabRows(in: window, layouts: layouts)
+                let target = tabRevealTarget(in: rows)
+                TabListScroll(target: target, active: horizontalTabs ? nil : window.active,
+                              request: window.tabRevealRequest, dragging: store.draggingID != nil) { size, _ in
+                    VStack(spacing: preferences.values.resolvedTabSpacing) {
+                        ForEach(rows) { sidebarTabRow($0, revealTarget: target) }
+                    }
+                    .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.87), value: layouts)
+                    .frame(maxWidth: .infinity, minHeight: size.height, alignment: .top)
+                    .background { emptySidebarArea }
                 }
-                .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.87), value: sidebarGroups)
-                .frame(maxWidth: .infinity, minHeight: size.height, alignment: .top)
-                .background { emptySidebarArea }
             }.background { if !horizontalTabs { TabDropAnchor(kind: .sidebar, windowID: window.id) } }
+            if let media = store.backgroundMediaTab(in: window) {
+                SidebarMediaControls(tab: media, window: window, store: store).id(media.id).padding(.top, 4)
+            }
             HStack(spacing: 4) {
                 DownloadButton(store: store, window: window).frame(width: 24)
                 Spacer(minLength: 0)
-                if !store.isPrivate || store.switchableWindows.count > 1 || window.customName != nil {
-                    HStack(spacing: 3) {
-                        if !store.isPrivate { spaceMenu(palette) }
-                        if store.switchableWindows.count > 1 || window.customName != nil { windowSwitcher() }
-                    }
-                    Spacer(minLength: 0)
+                HStack(spacing: 3) {
+                    if !store.isPrivate { spaceMenu(palette) }
+                    windowSwitcher()
                 }
+                Spacer(minLength: 0)
                 Menu {
                     Button(tr("新建窗口")) { store.newWindow(spaceID: window.spaceID) }
                     if !store.isPrivate {
@@ -676,11 +685,13 @@ struct BrowserView: View {
                     }
                     Divider()
                     clearTabsMenu
-                    Button(tr("去重标签页")) { store.deduplicateTabs(in: window) }.disabled(!store.commandAvailable(.deduplicateTabs, in: window))
+                    Button(tr("去重标签页")) { store.performCommand(.deduplicateTabs, in: window) }.disabled(!store.commandAvailable(.deduplicateTabs, in: window))
                     Button(tr("恢复上次去重关闭的标签")) { store.restoreClearedTabs(in: window, deduplicated: true) }.disabled(!store.canRestoreClearedTabs(in: window, deduplicated: true))
                     Button(tr("恢复上次清理的标签")) { store.restoreClearedTabs(in: window) }.disabled(!store.canRestoreClearedTabs(in: window))
                     Button(tr("撤销布局更改")) { store.undoLayout() }
-                    Button(tr("整理为四宫格")) { store.grid(window) }.disabled(window.currentLayout?.ids.count != 4)
+                    if store.commandAvailable(.flipSplit, in: window) {
+                        Menu(tr("分屏")) { SplitMenuItems(store: store, window: window) }
+                    }
                     Button(tr("收起侧栏")) { window.sidebarHidden = true }
                     Divider()
                     Button(tr("自定义侧栏背景…")) { store.showAppearanceSettings?() }
@@ -688,8 +699,8 @@ struct BrowserView: View {
                 } label: {
                     Image(systemName: "ellipsis").frame(width: 24, height: 24).contentShape(Rectangle())
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(tr("浏览器菜单"))
-            }.padding(.horizontal, 4)
-        }.padding(.horizontal, 8).padding(.bottom, 14)
+            }.padding(.horizontal, 4).padding(.top, 4)
+        }.padding(.horizontal, Self.sidebarPadding).padding(.bottom, 14)
             .contentShape(Rectangle())
             .onHover { window.sidebarHovered = $0 }
             .contextMenu {
@@ -699,7 +710,7 @@ struct BrowserView: View {
                     Button(tr("新建动态文件夹…")) { window.favoriteFolderEditor = FavoriteFolderEditorRequest(isLive: true) }
                 }
                 clearTabsMenu
-                Button(tr("去重标签页")) { store.deduplicateTabs(in: window) }.disabled(!store.commandAvailable(.deduplicateTabs, in: window))
+                Button(tr("去重标签页")) { store.performCommand(.deduplicateTabs, in: window) }.disabled(!store.commandAvailable(.deduplicateTabs, in: window))
                 Button(tr("恢复上次去重关闭的标签")) { store.restoreClearedTabs(in: window, deduplicated: true) }.disabled(!store.canRestoreClearedTabs(in: window, deduplicated: true))
                 Button(tr("恢复上次清理的标签")) { store.restoreClearedTabs(in: window) }.disabled(!store.canRestoreClearedTabs(in: window))
                 Button(tr("设置标签栏…")) { store.showTabSettings?() }
@@ -742,8 +753,11 @@ struct BrowserView: View {
     }
     private var clearTabsChoices: some View {
         ForEach(TabClearAge.allCases, id: \.self) { age in
-            Button(tr(age.title)) { store.clearOrdinaryTabs(in: window, olderThan: age) }
-                .disabled(store.ordinaryTabIDs(in: window, olderThan: age).isEmpty)
+            let ids = store.ordinaryTabIDs(in: window, olderThan: age)
+            let visible = !Set(window.currentLayout?.ids ?? []).isDisjoint(with: ids)
+            Button(tr(age.title) + " (\(ids.count))" + (visible ? " · " + tr("含当前可见页") : "")) {
+                store.clearOrdinaryTabs(in: window, olderThan: age)
+            }.disabled(ids.isEmpty)
         }
     }
     @ViewBuilder private var emptySidebarArea: some View {
@@ -762,44 +776,72 @@ struct BrowserView: View {
         }
     }
 
-    private func addressBar(_ palette: SidebarPalette) -> some View {
+    private func sidebarHeader(_ palette: SidebarPalette) -> some View {
+        let width = sidebarWidth - 2 * ResidentGridGeometry.sidebarInset
+        return VStack(spacing: 4) {
+            addressBar(palette, width: width)
+            Group {
+                if !store.residentItems.isEmpty {
+                    ResidentGrid(store: store, window: window, width: width,
+                                 maximumHeight: sectionBudget.residents, importData: { importing = true })
+                } else {
+                    let canPin = store.dragPreview?.action == .resident(window: window.id, before: nil)
+                    Label(tr(canPin ? "松开以常驻" : "拖动标签到这里"), systemImage: "pin")
+                        .font(.system(size: 11, weight: .medium)).lineLimit(1)
+                        .foregroundStyle(palette.text.secondary.color)
+                        .frame(maxWidth: .infinity).frame(height: 32)
+                        .overlay(RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(palette.text.secondary.color.opacity(canPin ? 0.65 : 0.32), style: StrokeStyle(dash: [4, 3])))
+                        .background { TabDropAnchor(kind: .residentArea, windowID: window.id) }
+                        .allowsHitTesting(false)
+                }
+            }
+            .onGeometryChange(for: Double.self, of: { $0.size.height }) { residentSectionHeight = $0 }
+        }.padding(.horizontal, ResidentGridGeometry.sidebarInset - Self.sidebarPadding)
+    }
+
+    private func addressBar(_ palette: SidebarPalette, width: CGFloat) -> some View {
         let tab = store.focusedTab(in: window)
         let address = tab?.url
         let hasAddress = address.map { $0 != "about:blank" && !$0.isEmpty } ?? false
         let showsFullAddress = preferences.values.browsing.enabled(.fullAddress)
         let addressText = SidebarAddress.displayText(for: address, showsFullAddress: showsFullAddress) ?? tr("搜索或输入网址")
         let showActions = window.sidebarHovered || extensionsOpen || window.showBookmarks
-        return HStack(spacing: 2) {
+        let actionSize: CGFloat = 26
+        return HStack(spacing: 0) {
             Button {
                 store.openAddress(in: window)
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     if !hasAddress {
-                        Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium))
+                        Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium))
                             .foregroundStyle(palette.text.secondary.color).accessibilityHidden(true)
                     }
                     Text(addressText)
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(hasAddress ? palette.text.primary.color : palette.text.secondary.color).lineLimit(showsFullAddress ? nil : 1).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(hasAddress ? palette.text.primary.color : palette.text.secondary.color)
+                        .lineLimit(showsFullAddress ? nil : 1).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                }.padding(.leading, 12).padding(.vertical, 10).frame(minHeight: 38).contentShape(Rectangle())
+                }.padding(.leading, 9).padding(.vertical, 5).frame(minHeight: 30).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(tr("地址栏")).accessibilityValue(address ?? "").help(address ?? "")
-            if #available(macOS 15, *), let tab { AddressTranslationButton(tab: tab) }
+            if #available(macOS 15, *), let tab { AddressTranslationButton(tab: tab, size: actionSize) }
             if hasAddress && !store.pinnedExtensions.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 0) {
                         ForEach(store.pinnedExtensions) { item in
                             Button { openExtensions(store, url: extensionURL) } label: {
-                                ExtensionIcon(item: item, size: 17).frame(width: 28, height: 28).contentShape(Rectangle())
+                                ExtensionIcon(item: item, size: 15).frame(width: actionSize, height: actionSize).contentShape(Rectangle())
                             }.buttonStyle(ChromeIconButtonStyle()).help(item.name + " · " + tr("在独立窗口中使用扩展"))
                                 .accessibilityLabel(item.name)
                                 .disabled(!store.loadedExtensionIDs.contains(item.id) || store.extensionRestartNeeded)
                                 .contextMenu { Button(tr("从网址栏取消固定")) { store.setExtensionPinned(item.id, pinned: false) } }
                         }
                     }
-                }.frame(width: min(CGFloat(store.pinnedExtensions.count) * 28, CGFloat(sidebarWidth - 16) * 0.35), height: 28)
+                }.frame(minWidth: actionSize, maxWidth: min(CGFloat(store.pinnedExtensions.count) * actionSize, width * 0.35))
+                    .frame(height: actionSize)
             }
             if showActions, hasAddress, let address {
-                iconButton("link", "复制网址", size: 14, width: 26, height: 28, weight: .bold) {
+                iconButton("link", "复制网址", size: 12, width: actionSize, height: actionSize, weight: .semibold) {
                     AddressCopy.copy(address, windowID: window.id)
                 }
                     .contextMenu {
@@ -812,13 +854,13 @@ struct BrowserView: View {
                     }
             }
             if showActions && hasAddress && !store.isPrivate && preferences.values.showsBookmarkAddressBarIcon {
-                iconButton(tab.map { store.isBookmarked($0.id) } == true ? "star.fill" : "star", "书签", size: 15, width: 28, height: 28) { window.showBookmarks.toggle() }
+                iconButton(tab.map { store.isBookmarked($0.id) } == true ? "star.fill" : "star", "书签", size: 13, width: actionSize, height: actionSize) { window.showBookmarks.toggle() }
                     .contextMenu { Button(tr("隐藏书签图标")) { store.setBookmarkAddressBarIconVisible(false) } }
             }
             if showActions && tab?.offersLoginFill == true && store.commandAvailable(.fillPassword, in: window) {
-                iconButton("key", "填写网站密码…", size: 14, width: 27, height: 28) { store.performCommand(.fillPassword, in: window) }
+                iconButton("key", "填写网站密码…", size: 12, width: actionSize, height: actionSize) { store.performCommand(.fillPassword, in: window) }
             }
-            if showActions && hasAddress && !store.isPrivate { iconButton("slider.horizontal.3", "网站菜单", size: 15, width: 28, height: 28) { extensionsOpen.toggle() }
+            if showActions && hasAddress && !store.isPrivate { iconButton("slider.horizontal.3", "网站菜单", size: 13, width: actionSize, height: actionSize) { extensionsOpen.toggle() }
                 .popover(isPresented: $extensionsOpen, arrowEdge: .trailing) {
                     ExtensionPicker(store: store, url: extensionURL, showBookmarks: {
                         extensionsOpen = false
@@ -827,8 +869,8 @@ struct BrowserView: View {
                     .preferredColorScheme(palette.text.scheme)
                 }
             }
-        }.background(.primary.opacity(addressHovered ? 0.085 : 0.055), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .padding(.trailing, 3)
+        }.padding(.trailing, 3)
+            .background(.primary.opacity(addressHovered ? 0.085 : 0.055), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .popover(isPresented: $window.showBookmarks, arrowEdge: .trailing) {
                 BookmarksPopover(store: store, service: store.bookmarkService, window: window, close: { window.showBookmarks = false })
                     .environmentObject(preferences)
@@ -887,17 +929,22 @@ private struct CompactSidebarTab: View {
     @ObservedObject var tab: BrowserTab
     @ObservedObject var window: BrowserWindowState
     let store: BrowserStore
+    let inactivity: TabInactivity?
+    @State private var hovered = false
 
     var body: some View {
         Button { store.selectTab(tab.id) } label: {
-            WebsiteIcon(url: store.isPrivate ? nil : tab.url, size: 17, cacheOnly: true, liveImage: tab.currentSiteIcon)
+            TabIcon(tab: tab, size: 17, cacheOnly: true)
+                .modifier(InactiveTabIcon(inactivity: inactivity, highlighted: hovered))
                 .frame(width: 30, height: 30)
                 .background(window.active == tab.id ? Color.primary.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(alignment: .bottomTrailing) { TabMediaIcon(tab: tab, badge: true) }
                 .contentShape(Rectangle())
         }.buttonStyle(ChromeIconButtonStyle())
-            .help(tab.displayTitle).accessibilityLabel(tab.displayTitle)
-            .accessibilityValue(tab.mediaStatus ?? "")
+            .onHover { hovered = $0 }
+            .help([tab.displayTitle, inactivity?.lastViewed].compactMap { $0 }.joined(separator: " · "))
+            .accessibilityLabel(tab.displayTitle)
+            .accessibilityValue(tab.mediaStatus ?? inactivity?.lastViewed ?? "")
             .accessibilityAddTraits(window.active == tab.id ? .isSelected : [])
     }
 }
@@ -1043,27 +1090,56 @@ private struct NavigationHistoryButton: View {
         }
     }
 }
+private struct InactiveTabIcon: ViewModifier {
+    let inactivity: TabInactivity?
+    let highlighted: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let fade = !highlighted && inactivity?.collected == false
+        let deep = inactivity?.deeplyFaded == true
+        content.saturation(fade ? (deep ? 0 : 0.45) : 1)
+            .opacity(fade && contrast != .increased ? (deep ? 0.62 : 0.8) : 1)
+    }
+}
+
 struct TabRow: View {
     @ObservedObject var tab: BrowserTab
     @ObservedObject var store: BrowserStore
     @ObservedObject var window: BrowserWindowState
     var compact: Bool
+    var inactivity: TabInactivity? = nil
     var rename: () -> Void
     @EnvironmentObject private var preferences: Preferences
+    @Environment(\.sidebarPalette) private var palette
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var hovered = false
     private var selected: Bool {
         window.selectedSidebarTabs.isEmpty ? window.active == tab.id : window.selectedSidebarTabs.contains(tab.id)
+    }
+    private var pageColor: String? { preferences.values.browsing.enabled(.tabPageColor) ? tab.contentColorHex : nil }
+    private var fadedTitle: Color? {
+        guard let inactivity, !inactivity.collected, !hovered, !selected, contrast != .increased else { return nil }
+        let text = ThemeRGB(hex: pageColor).map { ThemeTextPalette(background: $0) } ?? palette?.text
+        return text.map { $0.primary.mixed(with: $0.secondary, amount: inactivity.deeplyFaded ? 1 : 0.55).color }
     }
     var body: some View {
         HStack(spacing: 2) {
             HStack(spacing: 8) {
                 if tab.suspended { Image(systemName: "moon.zzz").font(.system(size: 12)).foregroundStyle(.secondary) }
                 else if tab.loading { ProgressView().controlSize(.mini).frame(width: 16) }
-                else { TabIcon(tab: tab, size: 16) }
+                else {
+                    TabIcon(tab: tab, size: 16)
+                        .modifier(InactiveTabIcon(inactivity: inactivity, highlighted: hovered || selected))
+                }
                 Text(tab.displayTitle).font(.system(size: 13, weight: window.active == tab.id ? .medium : .regular)).lineLimit(1).truncationMode(.tail)
+                    .foregroundColor(fadedTitle)
                 Spacer(minLength: 0)
-                TabMediaIcon(tab: tab)
-            }.padding(.leading, 10).padding(.trailing, tab.mediaStatus == nil ? 0 : 5)
+                if let inactivity, hovered || inactivity.collected || contrast == .increased {
+                    Text(inactivity.age).font(.system(size: 11)).monospacedDigit().lineLimit(1)
+                        .layoutPriority(1).accessibilityHidden(true)
+                }
+            }.padding(.leading, 10)
                 .frame(height: preferences.values.resolvedTabRowHeight).opacity(store.draggingID == tab.id ? 0 : 1).overlay {
                 NativeTabDrag(id: tab.id, title: tab.displayTitle, store: store, allowsHoverPreview: true,
                               hoverPreviewActive: hovered, preview: AnyView(TabDragRowPreview(tab: tab, selected: selected)),
@@ -1071,16 +1147,24 @@ struct TabRow: View {
                               doubleClick: { if store.preferences.values.browsing.doubleClickCloses { store.closeFromInteraction(tab.id) } else { store.selectTab(tab.id) } },
                               menuProvider: { TabActions.menu(tab: tab, store: store, window: window, rename: rename) },
                               selectWithModifiers: { store.selectSidebarTab(tab.id, in: window, modifiers: $0) },
-                              selectedForAccessibility: selected, accessibilityValue: tab.mediaStatus,
+                              selectedForAccessibility: selected, accessibilityValue: tab.mediaStatus ?? inactivity?.lastViewed,
                               onSelect: { store.selectTab(tab.id) })
             }
-            if store.draggingID != tab.id && (hovered || preferences.values.resolvedCloseButton) {
-                Button { store.closeFromInteraction(tab.id) } label: {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .medium))
-                        .frame(width: 20, height: 28).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel(tr("关闭标签页") + ": " + tab.displayTitle)
+            if store.draggingID != tab.id, tab.mediaStatus != nil {
+                let action = tr(tab.muted ? "取消静音" : "静音标签")
+                Button { tab.toggleMute() } label: {
+                    TabMediaIcon(tab: tab).frame(width: 22, height: 24).contentShape(Rectangle())
+                }.buttonStyle(ChromeIconButtonStyle()).help(action).accessibilityLabel(action + " · " + tab.displayTitle)
             }
-        }.padding(.trailing, 5).modifier(TabRowSurface(hex: preferences.values.browsing.enabled(.tabPageColor) ? tab.contentColorHex : nil, selected: selected, hovered: hovered, dragging: store.draggingID == tab.id))
+            if store.draggingID != tab.id && (hovered || preferences.values.resolvedCloseButton) {
+                let action = store.tabRowCloseAction(for: tab)
+                let label = tr(action.rawValue)
+                Button { store.performTabRowClose(action, for: tab) } label: {
+                    Image(systemName: action.symbol).font(.system(size: 10, weight: .medium))
+                        .frame(width: 20, height: 28).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(label).accessibilityLabel(label + ": " + tab.displayTitle)
+            }
+        }.padding(.trailing, 5).modifier(TabRowSurface(hex: pageColor, selected: selected, hovered: hovered, dragging: store.draggingID == tab.id))
             .background { TabDropAnchor(kind: .tabRow(tab.id), windowID: window.id) }
             .overlay { if store.draggingID == tab.id { DragPlaceholder() } }
             .onHover { hovered = $0 }
@@ -1088,29 +1172,56 @@ struct TabRow: View {
 }
 private struct RecentTabSwitcher: View {
     let tabs: [BrowserTab]
-    let selection: BrowserTab?
+    let selection: UUID?
+
     var body: some View {
-        VStack(spacing: 9) {
-            HStack(spacing: 8) {
-                ForEach(tabs) { tab in
-                    TabIcon(tab: tab, size: 27)
-                        .frame(width: 46, height: 46)
-                        .background(selection?.id == tab.id ? Color.accentColor.opacity(0.23) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 10))
-                        .accessibilityLabel(tab.displayTitle)
-                        .accessibilityAddTraits(selection?.id == tab.id ? .isSelected : [])
+        GeometryReader { proxy in
+            let layout = TabSwitcherGeometry(count: tabs.count, window: proxy.size)
+            ZStack {
+                // Keep the same card (and capture) when the visible slice slides across rows.
+                ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                    TabSwitcherCard(tab: tab, selected: selection == tab.id, size: layout.thumbnail)
+                        .position(layout.center(at: index))
                 }
             }
-            Text(selection?.displayTitle ?? "").font(.system(size: 13, weight: .medium)).lineLimit(1)
-                .frame(maxWidth: 380)
+            .frame(width: layout.grid.width, height: layout.grid.height)
+            .padding(TabSwitcherGeometry.padding)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+            .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(.primary.opacity(0.12)) }
+            .shadow(color: .black.opacity(0.20), radius: 18, y: 5)
+            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
         }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.primary.opacity(0.12)) }
-        .shadow(color: .black.opacity(0.18), radius: 18, y: 5)
-        .fixedSize()
+        .onAppear { TabHoverPreview.shared.dismiss() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("最近标签"))
+    }
+}
+private struct TabSwitcherCard: View {
+    @ObservedObject var tab: BrowserTab
+    let selected: Bool
+    let size: CGSize
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        VStack(spacing: 0) {
+            TabThumbnail(tab: tab, size: size, useLastVisibleFrame: true)
+            HStack(spacing: 6) {
+                TabIcon(tab: tab, size: 15, cacheOnly: true).accessibilityHidden(true)
+                Text(tab.displayTitle).font(.system(size: 12, weight: selected ? .semibold : .medium))
+                    .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 9)
+            .frame(width: size.width, height: TabSwitcherGeometry.captionHeight)
+        }
+        .background(selected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05))
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: selected ? 2.5 : 0.5) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 struct TabMediaIcon: View {
@@ -1134,14 +1245,15 @@ struct TabIcon: View {
     @ObservedObject var tab: BrowserTab
     var size: CGFloat
     var usesResidentAddress = false
+    var cacheOnly = false
     var body: some View {
         Group {
             let url = usesResidentAddress ? tab.residentAddress ?? tab.url : tab.url
             if let custom = tab.customIcon { ResidentIconView(icon: custom, size: size / 1.35) }
-            else if let icon = usesResidentAddress ? tab.residentSiteIcon : tab.icon { Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit() }
+            else if let icon = usesResidentAddress ? tab.residentSiteIcon : tab.currentSiteIcon { Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit() }
             else if url == "about:blank" { Image(systemName: "plus").resizable().scaledToFit().foregroundStyle(.secondary) }
-            else if tab.store?.isPrivate == true { Image(systemName: "globe").resizable().scaledToFit().foregroundStyle(.secondary) }
-            else { WebsiteIcon(url: url, size: size) }
+            else if tab.store?.isPrivate == true { TabPlaceholderIcon(address: url, size: size) }
+            else { WebsiteIcon(url: url, size: size, cacheOnly: cacheOnly, fallback: .tab(url)) }
         }.frame(width: size, height: size)
     }
 }
@@ -1152,7 +1264,17 @@ struct LayoutView: View {
     let revision: UInt64
     @ObservedObject var store: BrowserStore
     @ObservedObject var window: BrowserWindowState
-    var body: some View { content(layout) }
+    var body: some View {
+        HStack(spacing: 0) {
+            if window.maximizedPane != nil {
+                Button { store.performCommand(.togglePaneZoom, in: window) } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left").font(.system(size: 11))
+                        .frame(width: 18).frame(maxHeight: .infinity).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(tr("还原分屏")).accessibilityLabel(tr("还原分屏"))
+            }
+            content(layout)
+        }
+    }
     func content(_ node: PageLayout) -> AnyView {
         switch node {
         case .page(let id):
@@ -1163,16 +1285,19 @@ struct LayoutView: View {
                     Color(nsColor: .textBackgroundColor)
                         .overlay { Text(tr("选择要分屏的网页")).foregroundStyle(.secondary) }
                 }
-            }.frame(minWidth: 180, minHeight: 140).ignoresSafeArea())
+            }.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity).ignoresSafeArea())
         case .split(let vertical, let first, let second):
             let original = window.pendingSplit.map { node.removing($0.placeholder) ?? node } ?? node
             let fraction: Binding<Double> = original.ids.count < 2 ? .constant(0.5) :
                 Binding(get: { window.splitFractions[original.storageKey] ?? 0.5 },
-                        set: { window.splitFractions[original.storageKey] = $0; store.scheduleSave() })
+                        set: { store.resizeSplit(original.storageKey, to: $0, in: window) })
             return AnyView(PersistentSplitView(vertical: vertical,
                 fraction: fraction,
                 firstMinimum: first.minimumSize, secondMinimum: second.minimumSize,
-                first: content(first), second: content(second)).ignoresSafeArea())
+                first: content(first), second: content(second),
+                firstID: first.ids.count == 1 ? first.ids.first : nil,
+                secondID: second.ids.count == 1 ? second.ids.first : nil,
+                store: store, window: window).ignoresSafeArea())
         }
     }
 }
@@ -1192,8 +1317,12 @@ struct BrowserPane: View {
     let revision: UInt64
     @ObservedObject var store: BrowserStore
     @ObservedObject var window: BrowserWindowState
-    @State private var hovered = false
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
+        let split = (window.presentedLayout?.ids.count ?? 0) > 1
+        let active = window.active == tab.id
+        let shape = RoundedRectangle(cornerRadius: split ? 9 : 0, style: .continuous)
         ZStack(alignment: .topTrailing) {
             if tab.url == "about:blank" { Color(nsColor: .textBackgroundColor).frame(maxWidth: .infinity, maxHeight: .infinity) }
             else {
@@ -1209,16 +1338,13 @@ struct BrowserPane: View {
                     ReaderView(article: article) { tab.readerArticle = nil; tab.requestPageFocus() }
                 }
             }
-            if (hovered || store.draggingID == tab.id) && (window.currentLayout?.ids.count ?? 1) > 1 {
-                HStack(spacing: 2) {
-                    if store.commandAvailable(.toggleSplitLinks, in: window), window.currentLayout?.ids.first == tab.id {
-                        iconButton(window.linkedSplit == window.currentLayout ? "link.circle.fill" : "link", "切换分屏链接联动") {
-                            store.performCommand(.toggleSplitLinks, in: window)
-                        }.accessibilityValue(tr(window.linkedSplit == window.currentLayout ? "已开启" : "已关闭"))
-                    }
-                    Image(systemName: "line.3.horizontal").font(.system(size: 11)).frame(width: 22, height: 24).overlay { NativeTabDrag(id: tab.id, title: tab.displayTitle, store: store, preview: AnyView(TabDragRowPreview(tab: tab, selected: true)), previewExtraWidth: 188, onSelect: { window.active = tab.id }) }
-                    iconButton("minus", "移出分屏") { store.unsplit(tab.id) }
-                }.padding(3).background(SuyeStyle.sidebar, in: RoundedRectangle(cornerRadius: 6)).padding(5)
+        }
+        .clipShape(shape)
+        .overlay {
+            if split {
+                shape.strokeBorder(active ? Color.accentColor.opacity(0.8) : .primary.opacity(0.15),
+                                   lineWidth: active ? (contrast == .increased ? 3 : 1.5) : (contrast == .increased ? 1 : 0.5))
+                    .allowsHitTesting(false)
             }
         }.anchorPreference(key: PageLoadingAnchors.self, value: .bounds) { bounds in
             [tab.id: .init(bounds: bounds, isLoading: tab.loading && tab.failure == nil)]
@@ -1230,7 +1356,6 @@ struct BrowserPane: View {
             }
         }
         .background { TabDropAnchor(kind: .pane(tab.id), windowID: window.id) }
-            .onHover { hovered = $0 }
     }
 }
 
@@ -1259,6 +1384,7 @@ private struct OpenLinkListPanel: View {
 @available(macOS 15, *)
 private struct AddressTranslationButton: View {
     @ObservedObject var tab: BrowserTab
+    let size: CGFloat
 
     var body: some View {
         if tab.offersPageTranslation {
@@ -1270,9 +1396,9 @@ private struct AddressTranslationButton: View {
                     if tab.pageTranslation.isBusy {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: "character.bubble").font(.system(size: 14, weight: .medium))
+                        Image(systemName: "character.bubble").font(.system(size: 12, weight: .medium))
                     }
-                }.frame(width: 27, height: 28)
+                }.frame(width: size, height: size)
             }
             .buttonStyle(ChromeIconButtonStyle())
             .disabled(tab.pageTranslation.buttonTitle == nil)
@@ -1299,7 +1425,7 @@ struct WebPage: NSViewRepresentable {
             guard let tab, let owner = tab.store?.windows.first(where: { $0.id == windowID }) else { return nil }
             // A retiring preview must never acquire the page after promotion.
             if let revision {
-                guard owner.presentationRevision == revision, owner.currentLayout?.ids.contains(tab.id) == true else { return nil }
+                guard owner.presentationRevision == revision, owner.presentedLayout?.ids.contains(tab.id) == true else { return nil }
             } else {
                 guard owner.preview === tab else { return nil }
             }
@@ -1368,6 +1494,14 @@ struct CommandPanel: View {
     private var query: String { window.commandText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var commandsOnly: Bool { window.commandMode || query.hasPrefix(">") }
     private var commandQuery: String { query.hasPrefix(">") ? String(query.dropFirst()) : query }
+    private var localScope: LocalSearchScope? {
+        guard !commandsOnly, siteSearch == nil, window.pendingSplit == nil else { return nil }
+        guard let prefix = query.split(whereSeparator: \.isWhitespace).first, !isSiteKeyword(String(prefix)) else { return nil }
+        return LocalSearchScope(query)
+    }
+    private func isSiteKeyword(_ prefix: String) -> Bool {
+        preferences.values.browsing.engines.contains { $0.valid && $0.keyword.caseInsensitiveCompare(prefix) == .orderedSame }
+    }
     private var siteShortcut: SearchProvider? {
         guard siteSearch == nil, !commandsOnly, !query.isEmpty, window.pendingSplit == nil else { return nil }
         return preferences.values.browsing.engines.first { $0.valid && $0.keyword.caseInsensitiveCompare(query) == .orderedSame }
@@ -1384,7 +1518,7 @@ struct CommandPanel: View {
     }
 
     private func completion(for result: CommandResult) -> AddressCompletion? {
-        guard !commandsOnly, siteSearch == nil, siteShortcut == nil, window.pendingSplit == nil,
+        guard localScope == nil, !commandsOnly, siteSearch == nil, siteShortcut == nil, window.pendingSplit == nil,
               suppressedCompletionInput != window.commandText,
               textSelection == NSRange(location: window.commandText.utf16.count, length: 0) else { return nil }
         return result.inlineCompletion(for: window.commandText)
@@ -1420,6 +1554,25 @@ struct CommandPanel: View {
             return commands
         }
 
+        if let scope = localScope {
+            if scope.source == .tabs {
+                let matcher = LibrarySearchQuery(scope.term, matchAllWords: true)
+                return store.windows.filter { !$0.closing && !$0.isQuickLink }.flatMap { owner -> [CommandResult] in
+                    let location = store.windowLabel(owner)
+                    return owner.ids.compactMap { id -> CommandResult? in
+                        guard let tab = store.tabs[id], matcher.matches(tab.displayTitle + "\n" + tab.url + "\n" + location) else { return nil }
+                        let path = [location] + store.favoriteFolderPath(store.favoriteFolderID(for: id))
+                        return CommandResult(id: id.uuidString, title: tab.displayTitle, source: .tab, address: tab.url,
+                                             location: path.joined(separator: " › "), target: .tab(id))
+                    }
+                }
+            }
+            guard !store.isPrivate else { return [] }
+            return suggestions.rows(for: lookup.query).map { item in
+                CommandResult(id: item.id, title: item.title, source: item.date == nil ? .bookmark : .history,
+                              address: item.url, location: item.folder.isEmpty ? nil : item.folder, target: .url(item.url))
+            }
+        }
         let matcher = LibrarySearchQuery(query)
         let options = preferences.values.browsing
         let selectingSplit = window.pendingSplit != nil
@@ -1454,7 +1607,7 @@ struct CommandPanel: View {
                 appendTab(tab)
             } else if seenURLs.insert(key).inserted {
                 rows.append(CommandResult(id: "url:" + item.url, title: item.title, source: item.date == nil ? .bookmark : .history,
-                                          address: item.url, target: .url(item.url)))
+                                          address: item.url, target: .url(item.url), hasRelatedHistory: item.hasRelatedHistory))
             }
         }
         if query.isEmpty {
@@ -1526,6 +1679,7 @@ struct CommandPanel: View {
         let tab = store.focusedTab(in: window)
         let title: String
         switch command {
+        case .togglePaneZoom: title = window.maximizedPane == nil ? "放大当前分屏" : "还原分屏"
         case .toggleFavorite: title = tab?.favoriteID == nil ? "移入固定区" : "移出固定区"
         case .pin: title = tab?.pinned == true && tab?.favoriteID == nil ? "移出常驻方块" : "加入常驻方块"
         default: title = command.titleKey
@@ -1542,7 +1696,7 @@ struct CommandPanel: View {
             let inlineCompletion = selected.flatMap { completion(for: $0) }
             let headerHeight: CGFloat = 62
             let rowHeight: CGFloat = 42
-            let showsEmptyMessage = siteSearch == nil && commandsOnly && !commandQuery.isEmpty && rows.isEmpty
+            let showsEmptyMessage = rows.isEmpty && (localScope != nil || (siteSearch == nil && commandsOnly && !commandQuery.isEmpty))
             let details = CommandResult.distinctAddressDetails(in: rows)
             let listHeight = showsEmptyMessage ? rowHeight + 1 : (rows.isEmpty ? 0 : CGFloat(rows.count) * rowHeight + 15)
             let panelRect = style.commandFrame(in: geometry.size, contentHeight: headerHeight + listHeight)
@@ -1552,15 +1706,8 @@ struct CommandPanel: View {
                     .padding(.leading, sidebarInset).padding(.top, topInset).accessibilityHidden(true)
                 VStack(spacing: 0) {
                     HStack(spacing: 8) {
-                        Group {
-                            if !store.isPrivate, inlineCompletion != nil, let address = selected?.address {
-                                WebsiteIcon(url: address, size: 17, cacheOnly: true, fallbackColor: palette.surface.text.secondary.color,
-                                            artworkBackground: palette.dark ? Color(white: 0.55) : nil)
-                            } else {
-                                Image(systemName: headerSymbol(selected)).font(.system(size: 18, weight: .medium))
-                                    .foregroundStyle(palette.surface.text.secondary.color)
-                            }
-                        }.frame(width: 24).accessibilityHidden(true)
+                        resultIcon(query.isEmpty && !commandsOnly ? nil : selected, text: palette.surface.text,
+                                   inHeader: true, completing: inlineCompletion != nil)
                         if let mode = siteSearch?.name ?? (commandsOnly ? tr("命令") : nil) {
                             Text(mode).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                                 .frame(maxWidth: 100, alignment: .leading)
@@ -1575,6 +1722,9 @@ struct CommandPanel: View {
                             .id(window.commandFocusRequest)
                             .frame(height: 32)
                             .accessibilityHint(addressInputHint)
+                        if siteSearch == nil && !commandsOnly && window.pendingSplit == nil && (query.isEmpty || query.hasPrefix("@")) {
+                            scopeMenu
+                        }
                         if let shortcut = siteShortcut {
                             modeHint(String(format: tr("搜索 %@"), shortcut.name), key: "Tab", palette: palette)
                         } else if query.isEmpty && (siteSearch != nil || window.commandMode) {
@@ -1592,7 +1742,7 @@ struct CommandPanel: View {
                         Rectangle().fill(palette.foreground.opacity(0.09)).frame(height: 1).padding(.horizontal, 12)
                     }
                     if showsEmptyMessage {
-                        Text(tr("没有匹配的命令")).font(.system(size: 13))
+                        Text(tr(localScope == nil ? "没有匹配的命令" : "没有匹配的本地结果")).font(.system(size: 13))
                             .foregroundStyle(palette.surface.text.secondary.color)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 20).frame(height: rowHeight)
@@ -1636,7 +1786,7 @@ struct CommandPanel: View {
             if suppressedCompletionInput != text { suppressedCompletionInput = nil }
         }
         .onChange(of: lookup) { previous, next in
-            if previous.query.text != next.query.text || previous.commandsOnly != next.commandsOnly || previous.siteSearch != next.siteSearch {
+            if previous.query.text != next.query.text || previous.scope != next.scope || previous.commandsOnly != next.commandsOnly || previous.siteSearch != next.siteSearch {
                 initialSuggestionsReady = true
                 copied = false; selectedIndex = 0; selectionWasMoved = false
             }
@@ -1656,12 +1806,44 @@ struct CommandPanel: View {
         if siteSearch != nil || window.commandMode { return tr("返回搜索") + " · ⌫" }
         return commandsOnly ? "" : tr("空输入时按 Tab 搜索命令")
     }
-    private func headerSymbol(_ selected: CommandResult?) -> String {
-        if siteSearch != nil { return "magnifyingglass" }
-        if commandsOnly { return selected?.symbol ?? "command" }
-        return query.isEmpty ? "magnifyingglass" : selected?.symbol ?? "magnifyingglass"
+    private func resultIcon(_ row: CommandResult?, text: ThemeTextPalette, inHeader: Bool = false,
+                            completing: Bool = false) -> some View {
+        // A neutral backing keeps both dark and light favicon artwork legible on dark rows.
+        let background = text.usesLightText ? Color(white: 0.55) : nil
+        return Group {
+            if let row, case .tab(let id) = row.target, let tab = store.tabs[id] {
+                CommandTabIcon(tab: tab, fallbackColor: text.secondary.color, artworkBackground: background,
+                               isPrivate: store.isPrivate)
+            } else if let row, row.source.showsWebsiteIcon || completing, let address = row.address {
+                WebsiteIcon(url: store.isPrivate ? nil : address, size: 18, cacheOnly: true,
+                            fallbackColor: text.secondary.color, artworkBackground: background, fallback: .tab(address))
+            } else {
+                Image(systemName: row?.symbol ?? (commandsOnly ? "command" : "magnifyingglass"))
+                    .font(.system(size: inHeader ? 18 : 15, weight: .medium))
+                    .foregroundStyle(text.secondary.color)
+            }
+        }.frame(width: 24).accessibilityHidden(true)
+    }
+    private var scopeMenu: some View {
+        Menu {
+            scopeOption("@tabs", "@标签", "打开的标签页")
+            if !store.isPrivate {
+                scopeOption("@history", "@历史", "访问历史记录")
+                scopeOption("@bookmarks", "@书签", "书签")
+            }
+        } label: { Image(systemName: "at").frame(width: 20) }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(tr("限定本地搜索范围"))
+    }
+    @ViewBuilder private func scopeOption(_ primary: String, _ alternate: String, _ title: String) -> some View {
+        if let prefix = [primary, alternate].first(where: { !isSiteKeyword($0) }) {
+            Button(prefix + " · " + tr(title)) {
+                window.commandText = prefix + " " + (localScope?.term ?? "")
+                textSelection = NSRange(location: window.commandText.utf16.count, length: 0)
+            }
+        }
     }
     private struct Lookup: Equatable {
+        var scope: LocalSearchScope?
         var query: CommandSuggestionState.Query
         var revision: LibrarySearchRevision
         var commandsOnly: Bool
@@ -1671,13 +1853,14 @@ struct CommandPanel: View {
     private var lookup: Lookup {
         let options = preferences.values.browsing
         let searchPages = siteSearch == nil && !commandsOnly && !store.isPrivate
-        let includeBookmarks = searchPages && options.enabled(.suggestBookmarks)
-        let includeHistory = searchPages && options.enabled(.suggestHistory)
-        return Lookup(query: .init(text: query, includeBookmarks: includeBookmarks, includeHistory: includeHistory),
+        let scope = localScope
+        let includeBookmarks = searchPages && (scope.map { $0.source == .bookmarks } ?? options.enabled(.suggestBookmarks))
+        let includeHistory = searchPages && (scope.map { $0.source == .history } ?? options.enabled(.suggestHistory))
+        return Lookup(scope: scope, query: .init(text: scope?.term ?? query, includeBookmarks: includeBookmarks, includeHistory: includeHistory),
                       revision: .init(bookmarks: includeBookmarks ? store.searchRevision.bookmarks : 0,
                                       history: includeHistory ? store.searchRevision.history : 0),
                       commandsOnly: commandsOnly, siteSearch: siteSearch,
-                      web: searchPages && options.enabled(.searchEngineSuggestions)
+                      web: searchPages && !query.hasPrefix("@") && options.enabled(.searchEngineSuggestions)
                         ? SearchSuggestionRequest(engine: preferences.values.searchEngine, query: query, customEngines: options.engines) : nil)
     }
     private func actionTitle(_ row: CommandResult) -> String {
@@ -1715,13 +1898,11 @@ struct CommandPanel: View {
     }
     private func resultRow(_ row: CommandResult, addressDetail: String?, selected: Bool, compact: Bool, height: CGFloat, palette: FloatingPanelPalette) -> some View {
         let text = selected ? palette.selectionText : palette.surface.text
-        // A neutral backing keeps both dark and light favicon artwork legible on dark rows.
-        let iconBackground = text.usesLightText ? Color(white: 0.55) : nil
         let source = tr(row.source.rawValue)
         let action = tr(actionTitle(row))
         let title = row.displayTitle
         let detail = [source, row.location, row.address].compactMap { $0 }.joined(separator: " · ")
-        let subtitle = [row.source == .bookmark && addressDetail == nil ? source : nil, addressDetail ?? row.displaySite, row.location]
+        let subtitle = [row.source == .bookmark && addressDetail == nil ? source : nil, row.location, addressDetail ?? row.displaySite]
             .compactMap { $0 }.joined(separator: " · ")
         let switchesTab = window.pendingSplit == nil && (row.source == .tab || row.source == .favorite)
         let shortcut: String?
@@ -1730,23 +1911,14 @@ struct CommandPanel: View {
         } else { shortcut = nil }
         return Button { execute(row) } label: {
             HStack(spacing: 10) {
-                Group {
-                    if case .tab(let id) = row.target, let tab = store.tabs[id] {
-                        CommandTabIcon(tab: tab, fallbackColor: text.secondary.color, artworkBackground: iconBackground, isPrivate: store.isPrivate)
-                    } else if row.source.showsWebsiteIcon {
-                        WebsiteIcon(url: row.address, size: 18, cacheOnly: true, fallbackColor: text.secondary.color, artworkBackground: iconBackground)
-                    } else {
-                        Image(systemName: row.symbol).font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(text.secondary.color)
-                    }
-                }.frame(width: 24).accessibilityHidden(true)
+                resultIcon(row, text: text)
                 HStack(spacing: 6) {
                     Text(title).font(.system(size: 14, weight: selected ? .semibold : .medium)).lineLimit(1)
                         .layoutPriority(1)
                     if !subtitle.isEmpty {
                         Text("· " + subtitle).font(.system(size: 12)).foregroundStyle(text.secondary.color)
                             .lineLimit(1).truncationMode(addressDetail == nil ? .tail : .middle)
-                            .frame(maxWidth: compact ? 96 : 148).fixedSize(horizontal: true, vertical: false)
+                            .frame(maxWidth: compact ? 115 : (selected ? 162 : 235)).fixedSize(horizontal: true, vertical: false)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if let shortcut {
@@ -1755,7 +1927,7 @@ struct CommandPanel: View {
                         .padding(.horizontal, 5).padding(.vertical, 3)
                         .background(text.primary.color.opacity(selected ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 4))
                         .fixedSize().accessibilityHidden(true)
-                } else if selected || switchesTab {
+                } else if selected {
                     HStack(spacing: 6) {
                         if row.source != .command {
                             Text(switchesTab && compact ? tr("切换标签") : action)
@@ -1809,8 +1981,8 @@ struct CommandPanel: View {
         }
         libraryTask = store.librarySearch.search(query, revision: store.searchRevision, bookmarks: store.bookmarks, history: store.history,
             includeBookmarks: input.includeBookmarks, includeHistory: includeHistory, limit: 40,
-            uniqueURLs: true, recommendSites: query.isEmpty && includeHistory,
-            debounce: initialSuggestionsReady, commandBar: true) { page in
+            uniqueURLs: true, recommendSites: request.scope == nil && query.isEmpty && includeHistory,
+            debounce: initialSuggestionsReady, commandBar: request.scope == nil) { page in
                 guard window.showCommand, suggestions.isCurrent(token), lookup == request else { return }
                 let selectedID = results.indices.contains(selectedIndex) ? results[selectedIndex].id : nil
                 var transaction = Transaction()
@@ -1883,7 +2055,7 @@ struct CommandPanel: View {
         case .tab(let id):
             if window.pendingSplit != nil { store.chooseTabForSplit(id, in: window); return }
             if store.owner(of: id) !== window { store.dismissAddress(in: window, refocusPage: false) }
-            store.selectTab(id)
+            store.selectTab(id, resetResidentOnOpen: localScope == nil)
             if let owner = store.owner(of: id), let folder = store.favoriteFolderID(for: id) {
                 store.revealFavoriteFolder(folder, in: owner, tabID: id)
             }
@@ -1906,7 +2078,8 @@ private struct CommandTabIcon: View {
 
     var body: some View {
         WebsiteIcon(url: isPrivate ? nil : tab.url, size: 18, cacheOnly: true,
-                    liveImage: tab.currentSiteIcon, fallbackColor: fallbackColor, artworkBackground: artworkBackground)
+                    liveImage: tab.currentSiteIcon, fallbackColor: fallbackColor, artworkBackground: artworkBackground,
+                    fallback: .tab(tab.url))
     }
 }
 struct LibraryList: View {

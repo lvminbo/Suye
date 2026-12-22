@@ -49,6 +49,7 @@ final class TabHoverPreview {
         guard let store = source.store, store.preferences.values.browsing.enabled(.tabHoverPreview),
               store.draggingID == nil, store.draggingShortcutID == nil,
               let window = source.window, window.isVisible, !window.isMiniaturized, source.hoverPreviewActive,
+              !store.windows.contains(where: { $0.id.uuidString == window.identifier?.rawValue && !$0.cycleIDs.isEmpty }),
               window.attachedSheet == nil, NSEvent.pressedMouseButtons == 0 else { return nil }
         if source.isShortcut {
             return store.shortcuts.first(where: { $0.id == source.tabID }).flatMap { store.shortcutTab($0) }
@@ -66,7 +67,7 @@ final class TabHoverPreview {
         panel.appearance = window.effectiveAppearance
         self.panel = panel
         presentedAddress = tab.url
-        render(tab, image: nil)
+        panel.contentView = NSHostingView(rootView: TabHoverCard(tab: tab))
         let anchor = window.convertToScreen(source.convert(source.bounds, to: nil))
         let visible = screen.visibleFrame.insetBy(dx: 8, dy: 8)
         let right = anchor.maxX + 12
@@ -74,37 +75,88 @@ final class TabHoverPreview {
         panel.setFrameOrigin(NSPoint(x: min(max(x, visible.minX), visible.maxX - panel.frame.width),
                                      y: min(max(anchor.maxY - panel.frame.height, visible.minY), visible.maxY - panel.frame.height)))
         window.addChildWindow(panel, ordered: .above); panel.orderFront(nil)
-        guard !tab.suspended, let web = tab.web else { return }
-        let generation = generation, address = tab.url
-        web.captureThumbnail { [weak self, weak tab, weak web] image in
-            guard let self, let tab, let web, self.generation == generation,
-                  tab.web === web, tab.url == address, !tab.suspended else { return }
-            self.render(tab, image: image)
+    }
+}
+
+// Hover always requests a fresh frame. The switcher can reuse the frame
+// captured when the user left a page, even if its compositor is now idle.
+struct TabThumbnail: View {
+    @ObservedObject var tab: BrowserTab
+    let size: CGSize
+    var useLastVisibleFrame = false
+    private struct Source: Equatable {
+        let page: ObjectIdentifier
+        let address: String
+    }
+    @State private var result: (source: Source, image: NSImage?)?
+
+    private var source: Source? {
+        guard !tab.suspended, !tab.loading, tab.failure == nil, tab.url != "about:blank", let web = tab.web else { return nil }
+        return Source(page: ObjectIdentifier(web), address: tab.url)
+    }
+
+    var body: some View {
+        ZStack {
+            Color(nsColor: .textBackgroundColor)
+            if let image {
+                Image(nsImage: image).resizable().scaledToFill()
+                    .frame(width: size.width, height: size.height, alignment: .top).clipped()
+                    .accessibilityHidden(true)
+            } else {
+                placeholder
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .task(id: source) {
+            result = nil
+            guard let source, let web = tab.web else { return }
+            if let cachedImage {
+                result = (source, cachedImage)
+                return
+            }
+            let image: NSImage? = await withCheckedContinuation { reply in
+                web.captureThumbnail { reply.resume(returning: $0) }
+            }
+            guard !Task.isCancelled, self.source == source else { return }
+            result = (source, image)
         }
     }
 
-    private func render(_ tab: BrowserTab, image: NSImage?) {
-        panel?.contentView = NSHostingView(rootView: TabHoverCard(tab: tab, image: image))
+    private var cachedImage: NSImage? {
+        useLastVisibleFrame && tab.web?.window == nil ? tab.switcherThumbnail : nil
+    }
+
+    private var image: NSImage? {
+        guard let source else { return nil }
+        if result?.source == source, let image = result?.image { return image }
+        return cachedImage
+    }
+
+    private var placeholder: some View {
+        VStack(spacing: 5) {
+            Image(systemName: tab.suspended ? "moon.zzz" : tab.url == "about:blank" ? "plus" : "globe")
+                .font(.system(size: min(24, size.height / 3))).accessibilityHidden(true)
+            if let status {
+                Text(status).font(.system(size: 11)).lineLimit(1).padding(.horizontal, 4)
+            }
+        }.foregroundStyle(.secondary)
+    }
+
+    private var status: String? {
+        if tab.suspended { return tr("标签页已休眠") }
+        if tab.url == "about:blank" { return nil }
+        if tab.failure != nil { return tr("无法打开此网页") }
+        if tab.web == nil { return tr("标签页尚未加载") }
+        if tab.loading { return tr("正在加载网页") }
+        return result?.source == source ? tr("预览暂不可用") : nil
     }
 }
 
 private struct TabHoverCard: View {
     @ObservedObject var tab: BrowserTab
-    let image: NSImage?
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ZStack {
-                Color(nsColor: .textBackgroundColor)
-                if let image, !tab.suspended {
-                    Image(nsImage: image).resizable().scaledToFill().frame(width: 280, height: 156).clipped()
-                } else {
-                    VStack(spacing: 8) {
-                        Image(systemName: tab.suspended ? "moon.zzz" : "globe").font(.system(size: 24)).accessibilityHidden(true)
-                        Text(tr(tab.suspended ? "标签页已休眠" : tab.web == nil ? "标签页尚未加载" : "预览暂不可用"))
-                            .font(.system(size: 12))
-                    }.foregroundStyle(.secondary)
-                }
-            }.frame(width: 280, height: 156)
+            TabThumbnail(tab: tab, size: CGSize(width: 280, height: 156))
             VStack(alignment: .leading, spacing: 4) {
                 Text(tab.displayTitle).font(.system(size: 12, weight: .medium)).lineLimit(1)
                 Text(tab.domain).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)

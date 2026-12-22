@@ -31,6 +31,7 @@ struct BrowserImportPanel: View {
     @State private var result: BrowserImportCounts?
     @State private var error = ""
     @State private var fileImport: FileImport?
+    @State private var managePasswords = false
     @State private var restoreArcSidebar = true
     @State private var includeArcOpenTabs = false
     @State private var includeArcSidebar = true
@@ -67,6 +68,7 @@ struct BrowserImportPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let result {
+                        destinations
                         summary(tr("书签"), value: importCount(result.bookmarks, available: preview?.bookmarks.count), symbol: "star")
                         summary(tr("访问历史记录"), value: importCount(result.history, available: preview?.history.count), symbol: "clock")
                         let selectedCounts = Dictionary(grouping: selectedArcLinks, by: \.role).mapValues(\.count)
@@ -85,21 +87,35 @@ struct BrowserImportPanel: View {
                             Text(tr("部分资料未导入，请重试。") + " " + error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
                             Button(tr("重试")) { self.result = nil; commit() }.disabled(busy)
                         }
+                        if !store.isPrivate && !store.isGuest {
+                            Text(tr("密码和扩展需单独确认，登录状态不会随链接导入。"))
+                                .font(.caption).foregroundStyle(.secondary)
+                            HStack {
+                                Button(tr("管理密码…")) { managePasswords = true }
+                                Button(tr("管理扩展…")) {
+                                    dismiss()
+                                    DispatchQueue.main.async { store.showExtensionSettings?() }
+                                }
+                            }
+                        }
                     } else {
                         browserChoices
                         if source != nil {
                             Divider()
-                            profileChoices
-                        }
-                        if source == .arc {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(tr("Arc 未运行或资料无法访问时，也可以使用已保存的侧栏导出文件。Arc 的数据导出位于「设置 → 高级」。"))
-                                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                                Button(tr("从 Arc 导出文件导入…")) { fileImport = .arc }.disabled(busy)
+                            if source == .arc {
+                                HStack {
+                                    Label(tr("本机 Arc 资料"), systemImage: "internaldrive").font(.headline)
+                                    Spacer()
+                                    Button(tr("选择已保存的 Arc 导出文件…")) { fileImport = .arc }.disabled(busy)
+                                }
+                                Text(tr("无需启动 Arc。导出文件只包含链接，无法恢复访问历史或登录状态。"))
+                                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             }
+                            profileChoices
                         }
                         if let preview {
                             Divider()
+                            destinations
                             if let item = preview.sidebarItem {
                                 let summary = item.error ?? String(item.count)
                                 Text(tr("Arc 侧栏") + " · " + tr(summary))
@@ -146,11 +162,24 @@ struct BrowserImportPanel: View {
             }
         }.padding(28).frame(width: 650, height: 520)
             .background(Color(nsColor: .windowBackgroundColor)).tint(accent)
+            .sheet(isPresented: $managePasswords) {
+                BrowserCredentialPanel(store: .local(profile: LocalFiles.directory, bundleID: Bundle.main.bundleIdentifier))
+            }
             .sheet(item: $fileImport) { ImportPanel(store: store, arcOnly: $0 == .arc) }
             .onAppear { if let initialSource, source == nil { chooseSource(initialSource) } }
             .onDisappear { request.invalidate() }
     }
 
+    private var destinations: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let preview, !preview.bookmarks.isEmpty || !preview.history.isEmpty {
+                Text(tr("书签可在书签管理器查看，历史记录可按 ⇧⌘H 查看。"))
+            }
+            if result != nil && !selectedArcLinks.isEmpty {
+                Text(tr("Favorites → 常驻方块　固定标签 → 固定目录　普通标签 → 可选"))
+            }
+        }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
     @ViewBuilder private var profileChoices: some View {
         if let selected {
             Text(tr("个人资料")).font(.system(size: 13, weight: .semibold))
@@ -295,6 +324,8 @@ struct ArcSidebarImportOptions: View {
         }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         VStack(alignment: .leading, spacing: 7) {
             Toggle(tr("同时恢复 Arc 侧栏标签"), isOn: $restoresSidebar)
+            Text(tr("Favorites → 常驻方块　固定标签 → 固定目录　普通标签 → 可选"))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if restoresSidebar {
                 ForEach([ArcSidebarRole.favorite, .pinned], id: \.self) { role in
                     if let count = counts[role] {

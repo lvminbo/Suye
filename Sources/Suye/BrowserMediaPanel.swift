@@ -1,5 +1,60 @@
 import SwiftUI
 
+struct SidebarMediaControls: View {
+    @ObservedObject var tab: BrowserTab
+    let window: BrowserWindowState
+    let store: BrowserStore
+    @State private var pending = false
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Button {
+                store.selectTab(tab.id, resetResidentOnOpen: false)
+            } label: {
+                HStack(spacing: 8) {
+                    TabIcon(tab: tab, size: 17)
+                    Text(tab.displayTitle).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Spacer(minLength: 0)
+                }.padding(.leading, 6).frame(height: 30).contentShape(Rectangle())
+            }.buttonStyle(.plain).help(tab.displayTitle)
+            iconButton(tab.playingMedia ? "pause.fill" : "play.fill", tab.playingMedia ? "暂停媒体" : "播放媒体",
+                       width: 26, height: 26, action: togglePlayback).disabled(pending)
+            iconButton(tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", tab.muted ? "取消静音" : "静音标签",
+                       width: 26, height: 26) { tab.toggleMute() }
+            iconButton("slider.horizontal.3", "媒体控制…", width: 24, height: 26) { window.showsMediaControls = true }
+        }
+        .padding(5)
+        .background(SuyeStyle.selected.opacity(0.7), in: RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.10)).allowsHitTesting(false))
+    }
+
+    private func togglePlayback() {
+        guard !pending, let page = tab.web else { return }
+        let address = tab.url, pausing = tab.playingMedia
+        pending = true
+        // A nested player can signal playback even when the main document
+        // has only an unrelated paused video. Never start that video on Pause.
+        page.readPageMedia { available, playing in
+            guard tab.web === page, tab.url == address, store.backgroundMediaTab(in: window) === tab else {
+                pending = false
+                return
+            }
+            guard available, playing == pausing else {
+                pending = false
+                window.showTransientNotice(tr("此网页没有可控制的媒体"))
+                return
+            }
+            window.sidebarPausedTab = pausing ? tab.id : nil
+            page.togglePageMediaPlayback { changed in
+                pending = false
+                guard !changed, tab.web === page, tab.url == address, store.owner(of: tab.id) === window else { return }
+                window.sidebarPausedTab = pausing ? nil : tab.id
+                window.showTransientNotice(tr("此网页没有可控制的媒体"))
+            }
+        }
+    }
+}
+
 struct BrowserMediaPanel: View {
     private struct Media: Identifiable {
         let tab: BrowserTab

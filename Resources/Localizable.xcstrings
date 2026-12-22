@@ -2,7 +2,68 @@
   "sourceLanguage": "zh-Hans",
   "version": "1.0",
   "strings": {
+    "重复标签": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Duplicates"}}}},
+    "书签可在书签管理器查看，历史记录可按 ⇧⌘H 查看。": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Find bookmarks in Bookmark Manager and press ⇧⌘H for history."}}}},
+    "管理扩展…": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Manage Extensions…"}}}},
+    "密码和扩展需单独确认，登录状态不会随链接导入。": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Passwords and extensions need separate approval. Links don’t carry sign-ins."}}}},
+    "松开后在右侧并排": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Release to split on the right"}}}},
+    "定位到现有页面": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Go to Existing Page"}}}},
+    "Favorites → 常驻方块　固定标签 → 固定目录　普通标签 → 可选": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Favorites → tiles · Pinned tabs → folders · Other tabs → optional"}}}},
+    "上 → 下": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Top → Bottom"}}}},
+    "下 → 上": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Bottom → Top"}}}},
+    "与上一个标签并排": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Split with Previous Tab"}}}},
+    "从其他浏览器导入": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Import from Another Browser"}}}},
+    "保留": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Keep"}}}},
+    "关闭重复标签": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Close Duplicate Tabs"}}}},
+    "反转分屏联动方向": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Reverse Split Link Direction"}}}},
+    "取消选择网页": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Deselect Page"}}}},
+    "另开副本并排": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Open Copies in Split View"}}}},
+    "只看此网站": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Only Show This Site"}}}},
+    "右 → 左": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Right → Left"}}}},
+    "含当前可见页": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Includes visible pages"}}}},
+    "命令栏": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Command Bar"}}}},
+    "在本机生成摘要": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Summarize on This Mac"}}}},
+    "外部链接使用的资料": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Profile for External Links"}}}},
+    "始终允许此网站": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Always allow this site"}}}},
+    "左 → 右": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Left → Right"}}}},
+    "并排打开": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Open in Split View"}}}},
+    "当前无法分屏，请稍后再试": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Split view is unavailable. Try again later."}}}},
+    "当前标签": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Current Tab"}}}},
+    "拖一下，网页并排看。": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Drag to view pages side by side."}}}},
+    "拖动重排分屏，双击放大": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Drag to rearrange panes or double-click to enlarge"}}}},
+    "按勾选顺序并排打开 2–4 个网页": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Select 2–4 pages in the order you want them to appear."}}}},
+    "按网站管理权限和数据…": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Manage Site Permissions and Data…"}}}},
+    "搜索文件名或来源网站": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Search filenames or sites"}}}},
+    "撤销移除": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Undo Removal"}}}},
+    "支持 Arc Data Export.md 和 StorableSidebar.json。仅导入链接，不包含访问历史和登录状态。": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Import links from Arc Data Export.md or StorableSidebar.json. History and sign-ins are unavailable."}}}},
+    "放大当前分屏": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Enlarge Current Pane"}}}},
+    "放大或还原当前分屏": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Enlarge or Restore Current Pane"}}}},
+    "无法在指定资料中打开链接，请检查站点规则": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Couldn’t open the link in the selected profile. Check your site rules."}}}},
+    "无需启动 Arc。导出文件只包含链接，无法恢复访问历史或登录状态。": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "You can import links without opening Arc. Export files don’t restore history or sign-ins."}}}},
+    "更新": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Update"}}}},
+    "本机 Arc 资料": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Local Arc Profile"}}}},
+    "没有匹配的下载": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "No matching downloads"}}}},
+    "没有匹配的本地结果": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "No matching local results"}}}},
+    "清空选择": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Clear Selection"}}}},
+    "独立资料仅用于外部链接，窗口方式由目标资料决定。预览仍在当前资料中打开。": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "External links use the selected profile’s window settings. Previews stay in this profile."}}}},
+    "用当前分屏更新…": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Update from Current Split…"}}}},
+    "用当前分屏更新此组合？": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Replace this layout with the current split?"}}}},
+    "管理免休眠网站…": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Manage Sites to Keep Active…"}}}},
+    "管理搜索来源…": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Manage Search Sources…"}}}},
+    "自定义密度": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Custom Density"}}}},
+    "请放大窗口后再分屏": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Enlarge the window to fit these pages."}}}},
+    "资料不可用": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Profile Unavailable"}}}},
+    "还原分屏": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Restore Split View"}}}},
+    "选择已保存的 Arc 导出文件…": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Choose an Arc Export File…"}}}},
+    "选择网页": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Select Page"}}}},
+    "选择要保留的标签": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Choose Which Tabs to Keep"}}}},
+    "部分网页已在分屏、标签组或固定区中，将保留原页。": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Some pages are already in a split, tab group or pinned area. The originals will stay in place."}}}},
+    "重命名": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Rename"}}}},
+    "限定本地搜索范围": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Choose Local Search Scope"}}}},
+    "默认保留当前或最近使用的标签。取消勾选可跳过整组。": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "The current or most recently used tab is kept by default. Uncheck a group to skip it."}}}},
     "窗口 %lld": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Window %lld"}}}},
+    "共 1 个窗口": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "1 window total"}}}},
+    "共 %lld 个窗口": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "%lld windows total"}}}},
     "1 个标签页": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "1 tab"}}}},
     "%lld 个标签页": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "%lld tabs"}}}},
     "窗口名称": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Window Name"}}}},
@@ -15,6 +76,8 @@
     "已静音": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Muted"}}}},
     "恢复默认名称": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Restore Default Name"}}}},
     "正在下载 %lld 个文件": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Files downloading: %lld"}}}},
+    "取消并移除下载": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Cancel and Remove Download"}}}},
+    "移除下载记录": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Remove Download from List"}}}},
     "当前版本尚未开放 iCloud 标签页同步": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "iCloud tab sync is unavailable in this release."}}}},
     "检查较弱或重复密码": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Check Weak or Reused Passwords"}}}},
     "在线检查已泄露密码…": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Check for Exposed Passwords Online…"}}}},
@@ -320,6 +383,16 @@
     "复制目录链接为 Markdown": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Folder Links as Markdown" } } }
     },
+    "聚焦上一个分屏": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Focus Previous Pane"}}}},
+    "切换分屏方向": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Flip Split Orientation"}}}},
+    "将所选标签分屏": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Split Selected Tabs"}}}},
+    "全部拆为独立标签": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Separate All Panes into Tabs"}}}},
+    "分屏链接联动": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Open Links in the Other Pane"}}}},
+    "拖动重排分屏": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Drag to rearrange panes"}}}},
+    "分屏操作": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Split View Options"}}}},
+    "拖动调整比例，双击居中，右键查看分屏操作": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Drag to resize, double-click to center, or right-click for split view options"}}}},
+    "分隔条居中": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Center Divider"}}}},
+    "也可按住 ⌥ 点按普通标签加入右侧分屏，或多选 2–4 个独立标签后右键分屏。": {"localizations": {"en": {"stringUnit": {"state": "translated","value": "Option-click a regular tab to add it on the right, or select 2–4 individual tabs and right-click to split them."}}}},
     "聚焦下一个分屏": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Focus Next Pane" } } }
     },
@@ -610,6 +683,9 @@
     },
     "移出固定区": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Remove from Pinned Section" } } }
+    },
+    "移除固定标签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Remove Pinned Tab" } } }
     },
     "加入常驻方块": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Resident Tiles" } } }
@@ -1198,6 +1274,30 @@
     },
     "打开方式": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Opening Behavior" } } }
+    },
+    "久未查看的标签": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Inactive tabs" } } }
+    },
+    "普通标签 1 天后淡化，3 天后进一步淡化。收纳会将 7 天未查看的未分组标签折叠在列表末尾，网页仍保持打开。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Tabs fade after 1 day and again after 3 days. With collapsing enabled, ungrouped tabs fold into a single row after 7 days and stay open." } } }
+    },
+    "仅淡化": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Fade only" } } }
+    },
+    "淡化并收纳": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Fade and collapse" } } }
+    },
+    "久未查看": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Inactive tabs" } } }
+    },
+    "1 天前": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "1 day ago" } } }
+    },
+    "%lld 天前": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "%lld days ago" } } }
+    },
+    "上次查看于 %@": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Last viewed %@" } } }
     },
     "自动归档": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Auto Archive" } } }
@@ -3384,6 +3484,9 @@
         }
       }
     },
+    "在新标签页打开固定网址": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Pinned URL in New Tab" } } }
+    },
     "将当前页面设为固定网址": {
       "localizations": {
         "zh-Hans": {
@@ -4282,8 +4385,8 @@
         }
       }
     },
-    "单击常驻方块总会打开固定网址。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Clicking a pinned tile always opens its saved URL." } } }
+    "通过快捷键等方式切换时生效。单击常驻方块会显示已打开的页面。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Applies when switching tabs with shortcuts. Clicking a pinned tile shows its open page." } } }
     },
     "常驻标签的站外链接使用预览": {
       "localizations": {
@@ -9685,25 +9788,37 @@
         }
       }
     },
-    "此网站想连接同一网络中的设备或服务。": {
+    "此网站想连接同一网络上的设备，例如打印机或电视。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This website wants to connect to devices or services on your local network."
+            "value": "This site wants to connect to devices on your network, such as printers or TVs."
           }
         }
       }
     },
-    "此网站想连接此 Mac 上运行的应用或服务。": {
+    "此网站想与这台 Mac 上运行的应用通信。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This website wants to connect to apps or services running on this Mac."
+            "value": "This site wants to communicate with apps running on this Mac."
           }
         }
       }
+    },
+    "允许访问本机和本地网络？": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Allow access to this Mac and your local network?" } } }
+    },
+    "此网站想连接这台 Mac 上的应用和同一网络上的设备。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This site wants to connect to apps on this Mac and devices on your network." } } }
+    },
+    "下次请求时，Suye 会再次询问。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Suye will ask again next time." } } }
+    },
+    "以后自动允许，可在“网站设置”中撤销。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "You can revoke access in Website settings." } } }
     },
     "仅允许一次": {
       "localizations": {

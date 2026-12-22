@@ -20,6 +20,20 @@ extension StoreTests {
             while store.pendingTabClears[window.id] != nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
             precondition(store.pendingTabClears[window.id] == nil)
         }
+        do {
+            let preview = fresh()
+            preview.newWindow(url: "https://keep.test/")
+            let selection = preview.windows[0], keeper = selection.active!
+            let duplicate = add(preview, selection, "https://keep.test/")
+            preview.performCommand(.deduplicateTabs, in: selection)
+            precondition(selection.library == BrowserCommand.deduplicateTabs.titleKey && selection.ids.count == 2)
+            selection.library = nil
+            let stale = add(preview, selection, "https://keep.test/")
+            selection.active = duplicate
+            preview.deduplicateTabs(in: selection, confirmed: [duplicate: DuplicateTabMatch(keeper: keeper, url: "https://keep.test/")])
+            finish(preview, selection)
+            precondition(selection.active == keeper && preview.tabs[duplicate] == nil && preview.tabs[stale] != nil)
+        }
         let store = fresh()
         store.newWindow(url: "https://same.example/page?a=1#section")
         let window = store.windows[0], active = window.active!, activeObject = store.tabs[active]!

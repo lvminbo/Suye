@@ -6,12 +6,13 @@ struct PageLoadingIndicator: View {
     @Environment(\.colorScheme) private var scheme
     @State private var startedAt: Date?
 
+    static let trackHeight: CGFloat = 6
     private let trackWidth = 128.0
     private var ink: Color { scheme == .dark ? .white : .black }
 
     var body: some View {
         Color.clear
-            .frame(width: trackWidth, height: TabDropGeometry.stackedDividerHeight)
+            .frame(width: trackWidth, height: PageLoadingIndicator.trackHeight)
             .overlay {
                 if let startedAt {
                     Group {

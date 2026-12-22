@@ -1,17 +1,69 @@
 import SwiftUI
 
-enum SidebarTabRow: Identifiable {
-    enum ID: Hashable {
-        case collection(UUID)
-        case page(UUID?)
-    }
-    case collection(TabCollection)
-    case page(PageLayout)
+struct InactiveTabsHeader: View {
+    let ids: [UUID]
+    let store: BrowserStore
+    @ObservedObject var window: BrowserWindowState
+    var iconsOnly = false
+    var horizontal = false
+    @Environment(\.sidebarPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var id: ID {
-        switch self {
-        case .collection(let group): return .collection(group.id)
-        case .page(let layout): return .page(layout.ids.first)
+    private func previewIcons(_ limit: Int) -> some View {
+        HStack(spacing: -4) {
+            ForEach(ids.prefix(limit), id: \.self) { id in
+                if let tab = store.tabs[id] {
+                    TabIcon(tab: tab, size: 13, cacheOnly: true)
+                        .padding(2).background(palette?.base.color ?? SuyeStyle.sidebar, in: Circle())
+                }
+            }
+        }.fixedSize().accessibilityHidden(true)
+    }
+
+    var body: some View {
+        let expanded = window.inactiveTabsExpanded
+        Button {
+            if expanded {
+                window.selectedSidebarTabs.subtract(ids)
+                if let anchor = window.selectionAnchor, ids.contains(anchor) { window.selectionAnchor = nil }
+            }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+                window.inactiveTabsExpanded.toggle()
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "clock").font(.system(size: 13)).frame(width: 16)
+                if !iconsOnly {
+                    Text(tr("久未查看")).lineLimit(1).fixedSize()
+                    Spacer(minLength: 0)
+                    if !expanded && !horizontal {
+                        ViewThatFits(in: .horizontal) {
+                            previewIcons(3)
+                            previewIcons(2)
+                            previewIcons(1)
+                            Color.clear.frame(width: 0, height: 0)
+                        }.layoutPriority(-1)
+                    }
+                    Text(ids.count.formatted()).monospacedDigit().fixedSize()
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .medium))
+                }
+            }
+            .padding(.horizontal, iconsOnly ? 0 : 10)
+            .frame(width: iconsOnly ? 30 : nil, height: iconsOnly ? 30 : store.preferences.values.resolvedTabRowHeight)
+            .font(.system(size: 12))
+            .foregroundStyle(palette?.text.secondary.color ?? .secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ChromeIconButtonStyle())
+        .accessibilityLabel(tr("久未查看"))
+        .accessibilityValue(ids.count.formatted() + " · " + tr(expanded ? "已展开" : "已折叠"))
+        .help(tr("久未查看") + " · " + ids.count.formatted())
+        .onDisappear {
+            // A lazy icon list can also remove this view just by scrolling.
+            if window.inactiveTabsExpanded, store.draggingID == nil,
+               !store.sidebarTabRows(in: window).contains(where: { $0.id == .inactive }) {
+                window.inactiveTabsExpanded = false
+            }
         }
     }
 }
@@ -47,7 +99,6 @@ struct TabCollectionHeader: View {
                 }
                 Spacer(minLength: 2)
             }.font(.system(size: 12, weight: .semibold)).padding(.horizontal, 9).frame(height: 28)
-                .background(collection.appearance.tint.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
         }.buttonStyle(ChromeIconButtonStyle())
             .accessibilityValue(tr(collection.collapsed ? "已折叠" : "已展开"))

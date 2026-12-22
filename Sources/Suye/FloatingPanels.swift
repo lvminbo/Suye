@@ -1,4 +1,5 @@
 import SwiftUI
+import FoundationModels
 
 struct FloatingPanelPalette {
     let rgb: ThemeRGB
@@ -35,6 +36,9 @@ struct LinkPreviewPanel: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var dragOffset: CGFloat = 0
+    @State private var summaryArticle: ReaderArticle?
+    @State private var summaryRequest: UUID?
+    @State private var showingSummary = false
     private var style: FloatingPanelStyle { preferences.values.resolvedPreviewPanelStyle }
 
     var body: some View {
@@ -73,7 +77,7 @@ struct LinkPreviewPanel: View {
                     .modifier(PageTranslationHost(tab: tab))
                     .overlay(alignment: .top) {
                         PageLoadingIndicator(isLoading: tab.loading && tab.failure == nil)
-                            .frame(height: TabDropGeometry.stackedDividerHeight)
+                            .frame(height: PageLoadingIndicator.trackHeight)
                             .allowsHitTesting(false)
                     }
                     .overlay(alignment: .topTrailing) {
@@ -92,16 +96,48 @@ struct LinkPreviewPanel: View {
                     action("arrow.up.left.and.arrow.down.right", title: "转为标签", palette: palette) { store.promotePreview(window) }
                     action("rectangle.split.2x1", title: "在右侧分屏打开", palette: palette) { store.splitPreview(window) }
                         .disabled((window.currentLayout?.ids.count ?? 4) >= 4)
+                    if #available(macOS 26.0, *), case .available = SystemLanguageModel.default.availability,
+                       AddressCopyText.isWebLink(tab.url), tab.failure == nil {
+                        action("text.badge.star", title: "在本机生成摘要", palette: palette, perform: summarizePreview)
+                            .disabled(tab.loading || summaryRequest != nil)
+                            .popover(isPresented: $showingSummary) {
+                                if let summaryArticle { ReaderSummary(article: summaryArticle) }
+                            }
+                    }
                 }
                 .offset(x: rect.maxX + FloatingPanelStyle.previewActionGap, y: rect.minY + offset)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("link-preview-actions")
+                .onChange(of: tab.url) { _, _ in resetSummary() }
+                .onChange(of: tab.loading) { _, loading in if loading { resetSummary() } }
+                .onDisappear { resetSummary() }
             }
             .foregroundStyle(palette.foreground)
             .environment(\.colorScheme, palette.surface.text.scheme)
         }
     }
 
+    private func resetSummary() {
+        summaryRequest = nil
+        showingSummary = false
+        summaryArticle = nil
+    }
+    private func summarizePreview() {
+        guard let web = tab.web, window.preview === tab, !tab.loading else { return }
+        let request = UUID(), url = tab.url
+        summaryRequest = request
+        web.readArticle { [weak web] result in
+            guard summaryRequest == request else { return }
+            summaryRequest = nil
+            guard let web, tab.web === web, window.preview === tab, tab.url == url, !tab.loading else { return }
+            guard let article = ReaderArticle(result: result, fallbackTitle: tab.displayTitle) else {
+                window.showTransientNotice(tr("未找到可用于阅读模式的正文"))
+                return
+            }
+            summaryArticle = article
+            showingSummary = true
+        }
+    }
     private var dismissDrag: some Gesture {
         DragGesture(minimumDistance: 10)
             .updating($dragOffset) { value, offset, _ in

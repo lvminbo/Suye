@@ -1,4 +1,5 @@
 #import "SuyeBridge.h"
+#import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "include/cef_app.h"
 #include "include/cef_application_mac.h"
@@ -1981,15 +1982,22 @@ static std::string SiteScript(const char *script, NSArray *arguments) {
 - (void)captureThumbnail:(void (^)(NSImage *))completion {
   if(!_browser || self.bounds.size.width<1 || self.bounds.size.height<1) { completion(nil); return; }
   CefRefPtr<PageImageObserver> observer=new PageImageObserver(^(NSData *data,BOOL tooLarge) {
-    NSImage *image=data ? [[NSImage alloc] initWithData:data] : nil;
-    if(image && image.size.width>560) {
-      NSSize size=NSMakeSize(560,image.size.height*560/image.size.width);
-      NSImage *thumbnail=[[NSImage alloc] initWithSize:size];
-      [thumbnail lockFocus];
-      [image drawInRect:NSMakeRect(0,0,size.width,size.height) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1];
-      [thumbnail unlockFocus]; image=thumbnail;
-    }
-    completion(image);
+    if(!data.length) { completion(nil); return; }
+    // A switcher can request several Retina viewports together. Decode only
+    // preview-sized bitmaps off the UI thread, then hand them back to AppKit.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+      CGImageSourceRef source=CGImageSourceCreateWithData((__bridge CFDataRef)data,nullptr);
+      NSDictionary *options=@{(id)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+                              (id)kCGImageSourceThumbnailMaxPixelSize:@560,
+                              (id)kCGImageSourceShouldCacheImmediately:@YES};
+      CGImageRef bitmap=source ? CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options) : nullptr;
+      if(source) CFRelease(source);
+      dispatch_async(dispatch_get_main_queue(), ^{
+        NSImage *image=bitmap ? [[NSImage alloc] initWithCGImage:bitmap size:NSZeroSize] : nil;
+        if(bitmap) CGImageRelease(bitmap);
+        completion(image);
+      });
+    });
   });
   observer->Begin(_browser->GetHost(),false,true);
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{ observer->Finish(nil); });

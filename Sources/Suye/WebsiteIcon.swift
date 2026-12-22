@@ -128,16 +128,22 @@ import CryptoKit
 }
 
 @MainActor struct WebsiteIcon: View {
+    enum Fallback {
+        case globe
+        // A private tab can supply its address for display without passing it to the cache.
+        case tab(String)
+    }
     let url: String?
     var size: CGFloat = 15
     var cacheOnly = false
     var liveImage: NSImage? = nil
     var fallbackColor: Color = .secondary
     var artworkBackground: Color? = nil
+    var fallback: Fallback = .globe
 
     var body: some View {
         WebsiteIconImage(entry: WebsiteIconCache.shared.entry(for: url), size: size, liveImage: liveImage,
-                         fallbackColor: fallbackColor, artworkBackground: artworkBackground)
+                         fallbackColor: fallbackColor, artworkBackground: artworkBackground, fallback: fallback)
             .task(id: url) {
                 if cacheOnly { await WebsiteIconCache.shared.loadCached(url) }
                 else { WebsiteIconCache.shared.load(url) }
@@ -151,6 +157,7 @@ private struct WebsiteIconImage: View {
     let liveImage: NSImage?
     let fallbackColor: Color
     let artworkBackground: Color?
+    let fallback: WebsiteIcon.Fallback
     var body: some View {
         Group {
             if let image = liveImage ?? entry.image {
@@ -160,8 +167,45 @@ private struct WebsiteIconImage: View {
                             RoundedRectangle(cornerRadius: 4).fill(artworkBackground).padding(-3)
                         }
                     }
+            } else if case .tab(let address) = fallback {
+                TabPlaceholderIcon(address: address, size: size, ink: fallbackColor)
+            } else {
+                Image(systemName: "globe").resizable().scaledToFit().foregroundStyle(fallbackColor)
             }
-            else { Image(systemName: "globe").resizable().scaledToFit().foregroundStyle(fallbackColor) }
         }.frame(width: size, height: size)
+    }
+}
+
+struct TabPlaceholderIcon: View {
+    let address: String
+    let size: CGFloat
+    var ink: Color = .secondary
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    static func initial(for address: String) -> String? {
+        guard let parts = URLComponents(string: address), let scheme = parts.scheme?.lowercased(),
+              scheme == "http" || scheme == "https", var host = parts.host?.lowercased() else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        guard let first = host.first, first.isLetter else { return nil }
+        return String(first.uppercased().prefix(1))
+    }
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+            .fill(ink.opacity(0.20))
+            .overlay {
+                if let initial = Self.initial(for: address) {
+                    Text(verbatim: initial)
+                        .font(.system(size: size * 0.64, weight: .bold, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                } else {
+                    Capsule().frame(width: size * 0.55, height: size * 0.1)
+                        .offset(y: -size * 0.20)
+                }
+            }
+            .foregroundStyle(contrast == .increased ? Color.primary : ink)
+            .padding(0.5)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }

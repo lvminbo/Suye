@@ -30,7 +30,7 @@ private enum WelcomeStep: Int, CaseIterable {
     }
     var detail: String? {
         switch self {
-        case .welcome: return "把空间留给网页。"
+        case .welcome: return "拖一下，网页并排看。"
         case .language: return "选择 Suye 的界面语言，之后随时可以在设置中更改。"
         case .transfer: return "带上书签与历史，也可以稍后在设置中导入。"
         case .appearance: return "选个喜欢的颜色，侧栏会即时预览。"

@@ -1,11 +1,29 @@
 import Foundation
 
+struct LocalSearchScope: Equatable {
+    enum Source: String { case tabs, history, bookmarks }
+    let source: Source
+    let term: String
+
+    init?(_ text: String) {
+        let parts = text.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+        switch parts.first?.lowercased() {
+        case "@tabs", "@标签": source = .tabs
+        case "@history", "@历史": source = .history
+        case "@bookmarks", "@书签": source = .bookmarks
+        default: return nil
+        }
+        term = parts.count == 2 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    }
+}
+
 struct LibrarySearchRow: Identifiable {
     var id: String
     var title: String
     var url: String
     var folder: String
     var date: Date?
+    var hasRelatedHistory = false
 
     static func commandAddressKey(_ address: String) -> String {
         guard AddressCopyText.isWebLink(address),
@@ -23,6 +41,28 @@ struct LibrarySearchRow: Identifiable {
         return url.string ?? address
     }
 }
+
+// For presentation only. URL identity still determines which tab to switch to
+// and which bookmark, if any, represents a visit.
+struct CommandPageGroup: Hashable {
+    let site: String
+    let title: String
+
+    init?(title: String, address: String) {
+        guard let site = SiteSuggestions.site(for: address) else { return nil }
+        self.site = site
+        let name = Self.pageTitle(title, address: address) ?? site
+        self.title = LibrarySearchQuery.normalize(name).filter { !$0.isWhitespace }
+    }
+
+    static func pageTitle(_ title: String, address: String) -> String? {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != address else { return nil }
+        if address.hasSuffix(trimmed), trimmed == SiteSuggestions.displayAddress(address) { return nil }
+        return trimmed
+    }
+}
+
 struct LibrarySearchPage {
     var rows: [LibrarySearchRow]
     var hasMore: Bool
@@ -158,7 +198,19 @@ struct LibrarySearchQuery {
 }
 
 final class LibrarySearchService {
-    private struct IndexedRow { var row: LibrarySearchRow; var search: String }
+    // Only the serial search queue touches the index. A common title can match
+    // thousands of visits, so parse a matching URL once per library revision.
+    private final class IndexedRow {
+        let row: LibrarySearchRow
+        let search: String
+        lazy var commandAddress = LibrarySearchRow.commandAddressKey(row.url)
+        lazy var commandGroup = CommandPageGroup(title: row.title, address: row.url)
+
+        init(row: LibrarySearchRow, search: String) {
+            self.row = row
+            self.search = search
+        }
+    }
     private let queue = DispatchQueue(label: "app.suye.library-search", qos: .userInitiated)
     private var bookmarkRevision: UInt64?
     private var historyRevision: UInt64?
@@ -169,7 +221,7 @@ final class LibrarySearchService {
     @discardableResult
     func search(_ query: String, revision: LibrarySearchRevision, bookmarks: [Bookmark], history: [HistoryEntry],
                 includeBookmarks: Bool, includeHistory: Bool, limit: Int, uniqueURLs: Bool = false, historyFirst: Bool = false,
-                recommendSites: Bool = false, now: Date? = nil, debounce: Bool = true, commandBar: Bool = false,
+                recommendSites: Bool = false, now: Date? = nil, debounce: Bool = true, commandBar: Bool = false, host: String? = nil,
                 completion: @escaping (LibrarySearchPage) -> Void) -> DispatchWorkItem {
         let task = DispatchWorkItem { [self] in
             let matcher = LibrarySearchQuery(query, matchAllWords: commandBar)
@@ -183,7 +235,7 @@ final class LibrarySearchService {
                     IndexedRow(row: LibrarySearchRow(id: item.id.uuidString, title: item.title, url: item.url, folder: item.folder),
                                search: LibrarySearchQuery.normalize(item.title + "\n" + item.url + "\n" + item.folder))
                 }
-                bookmarksByCommandAddress = Dictionary(grouping: bookmarkRows) { LibrarySearchRow.commandAddressKey($0.row.url) }
+                bookmarksByCommandAddress = Dictionary(grouping: bookmarkRows, by: \.commandAddress)
                 bookmarkRevision = revision.bookmarks
             }
             if includeHistory && historyRevision != revision.history {
@@ -196,19 +248,32 @@ final class LibrarySearchService {
             var rows: [LibrarySearchRow] = []
             var more = false
             var seen = Set<String>()
+            var historyGroups: [CommandPageGroup: Int] = [:]
+            let groupHistory = commandBar && uniqueURLs && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             var bookmarks = (includeBookmarks ? bookmarkRows : []).lazy.filter { matcher.matchesIndexed($0.search) }.makeIterator()
-            var history = (includeHistory ? historyRows : []).lazy.filter { matcher.matchesIndexed($0.search) }.makeIterator()
+            var history = (includeHistory ? historyRows : []).lazy.filter { item in
+                matcher.matchesIndexed(item.search) && (host == nil || URL(string: item.row.url)?.host?.lowercased() == host)
+            }.makeIterator()
             var preferHistory = historyFirst
             while let item = preferHistory ? (history.next() ?? bookmarks.next()) : (bookmarks.next() ?? history.next()) {
-                let key = uniqueURLs && commandBar ? LibrarySearchRow.commandAddressKey(item.row.url) : item.row.url
+                let key = uniqueURLs && commandBar ? item.commandAddress : item.row.url
                 if uniqueURLs && !seen.insert(key).inserted { continue }
-                if rows.count >= limit { more = true; break }
+                var row = item.row
                 if commandBar, uniqueURLs, includeBookmarks, item.row.date != nil,
                    let bookmark = bookmarksByCommandAddress[key]?.first(where: { matcher.matchesIndexed($0.search) }) {
-                    rows.append(bookmark.row)
-                } else {
-                    rows.append(item.row)
+                    row = bookmark.row
                 }
+                // Visits are newest first. Filter by the entire input before grouping
+                // so a path or query parameter can still find an older destination.
+                if groupHistory, row.date != nil, let group = item.commandGroup {
+                    if let index = historyGroups[group] {
+                        rows[index].hasRelatedHistory = true
+                        continue
+                    }
+                    historyGroups[group] = rows.count
+                }
+                if rows.count >= limit { more = true; break }
+                rows.append(row)
                 if commandBar { preferHistory.toggle() }
             }
             let result = LibrarySearchPage(rows: rows, hasMore: more)

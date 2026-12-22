@@ -216,7 +216,7 @@ extension BrowserStore {
         // Use window/list order, never Dictionary order, when old sessions have duplicates.
         let ids = (window?.ids ?? []) + windows.filter { !$0.closing }.flatMap(\.ids)
         return ids.compactMap { tabs[$0] }.first {
-            !$0.openedFromResidentDrag && $0.favoriteID == nil && residentShortcut(for: $0.id) == nil &&
+            !$0.isResidentCopy && $0.favoriteID == nil && residentShortcut(for: $0.id) == nil &&
                 BrowserTab.sameResidentAddress($0.pinnedURL ?? $0.url, shortcut.url)
         }
     }
@@ -228,8 +228,9 @@ extension BrowserStore {
             }
         }
     }
-    func openShortcut(_ shortcut: BrowserShortcut, in window: BrowserWindowState) {
-        guard !window.closing, let index = shortcuts.firstIndex(where: { $0.id == shortcut.id && $0.favoriteRow != true }) else { return }
+    func openShortcut(_ shortcut: BrowserShortcut, in window: BrowserWindowState, returnToEntry: Bool = false) {
+        guard !isQuitting, !window.closing,
+              let index = shortcuts.firstIndex(where: { $0.id == shortcut.id && $0.favoriteRow != true }) else { return }
         dismissAddress(in: window, refocusPage: false)
         let current = shortcuts[index]
         let tab: BrowserTab
@@ -240,18 +241,23 @@ extension BrowserStore {
             tab = created
         }
         shortcuts[index].openedTabID = tab.id
-        openResidentTab(tab.id)
+        openResidentTab(tab.id, returnToEntry: returnToEntry)
     }
-    func openResidentTab(_ id: UUID, in destination: BrowserWindowState? = nil) {
-        guard let tab = tabs[id], tab.residentAddress != nil else { return }
+    func openResidentTab(_ id: UUID, in destination: BrowserWindowState? = nil, returnToEntry: Bool = false) {
+        guard !isQuitting, let tab = tabs[id], let address = tab.residentAddress else { return }
         if let owner = owner(of: id) {
             guard !owner.closing else { return }
+            if returnToEntry, tab.favoriteID == nil, !tab.suspended, !tab.pendingSuspend,
+               !BrowserTab.sameResidentAddress(tab.url, address) {
+                reopenResidentEntry(address, preserving: tab, in: owner)
+                return
+            }
         } else {
             guard isStandaloneResident(tab), let destination, !destination.closing,
                   windows.contains(where: { $0 === destination }) else { return }
             destination.groups.append(.page(id))
         }
-        resetPinned(id)
+        if tab.suspended { resetPinned(id) }
         tab.suspended = false
         selectTab(id, resetResidentOnOpen: false)
     }
@@ -291,6 +297,14 @@ extension BrowserStore {
         newTab(url: target, in: window, activate: !background && preferences.values.browsing.enabled(.foregroundLinks))
         return true
     }
+}
+
+enum TabRowCloseAction: String {
+    case closeTab = "关闭标签页"
+    case closePage = "关闭网页，保留固定入口"
+    case removeFavorite = "移除固定标签"
+
+    var symbol: String { self == .closePage ? "minus" : "xmark" }
 }
 
 extension BrowserStore {
@@ -586,6 +600,37 @@ extension BrowserStore {
         setPinned(id, false)
         window.showTransientNotice(tr("已移出固定区"))
     }
+    func tabRowCloseAction(for tab: BrowserTab) -> TabRowCloseAction {
+        guard tab.favoriteID != nil else { return .closeTab }
+        // A visible pane may still be waiting for its Chromium view to mount.
+        guard tab.web == nil, !tab.pendingSuspend, let owner = owner(of: tab.id),
+              owner.currentLayout?.ids.contains(tab.id) != true,
+              tab.suspended || !owner.recentIDs.contains(tab.id) else { return .closePage }
+        return .removeFavorite
+    }
+    func performTabRowClose(_ action: TabRowCloseAction, for tab: BrowserTab) {
+        // A menu or a pressed button can outlive the page state it represents.
+        guard tabs[tab.id] === tab, !isQuitting, !tab.pendingSuspend,
+              let window = owner(of: tab.id), !window.closing, tabRowCloseAction(for: tab) == action else { return }
+        guard action == .removeFavorite else { closeFromInteraction(tab.id); return }
+        guard let id = tab.favoriteID, let entry = shortcuts.first(where: { $0.id == id && $0.favoriteRow == true }) else { return }
+        let removed = ClosedTab.RemovedFavorite(definition: entry, orderIndex: residentOrder.firstIndex(of: .shortcut(id)))
+        setPinned(tab.id, false)
+        removeClosedTab(tab.id, removedFavorite: removed)
+    }
+    func restoreRemovedFavorite(_ removed: ClosedTab.RemovedFavorite, for tab: BrowserTab) {
+        var entry = removed.definition
+        guard !shortcuts.contains(where: { $0.id == entry.id }) else { return }
+        if let folder = entry.folderID, !favoriteFolders.contains(where: { $0.id == folder && !$0.isLive }) {
+            entry.folderID = nil
+        }
+        shortcuts.append(entry)
+        let index = min(max(0, removed.orderIndex ?? residentOrder.count), residentOrder.count)
+        residentOrder.insert(.shortcut(entry.id), at: index)
+        tab.pinned = true
+        tab.pinnedURL = entry.url
+        tab.favoriteID = entry.id
+    }
     func removeFavoriteDefinition(for id: UUID) {
         guard let tab = tabs[id], let fid = tab.favoriteID else { return }
         tab.favoriteID = nil
@@ -640,8 +685,12 @@ extension BrowserStore {
             if window.linkedSplit == layout { window.linkedSplit = nil }
         }
         if window.active == id {
+            let available = Set(window.ids)
+            let selected = Set(siblings + window.recentIDs)
             window.active = (siblings + window.recentIDs + window.ids).first { candidate in
-                candidate != id && window.ids.contains(candidate) && tabs[candidate]?.suspended == false
+                guard candidate != id, available.contains(candidate), let tab = tabs[candidate], !tab.suspended else { return false }
+                // A saved pin that has never been opened isn't a fallback page.
+                return tab.favoriteID == nil || tab.web != nil || selected.contains(candidate)
             }
             if !window.showCommand { focusedTab(in: window)?.requestPageFocus() }
         }

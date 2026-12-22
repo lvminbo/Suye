@@ -47,6 +47,12 @@ struct DownloadActivity: Equatable {
     }
 }
 
+struct DownloadUpdateKey: Hashable {
+    let id: UInt32
+    let start: Int64?
+    let url: String
+}
+
 extension BrowserStore {
     var downloadActivity: DownloadActivity { DownloadActivity(downloads) }
 
@@ -55,6 +61,7 @@ extension BrowserStore {
               let status = (data["status"] as? String).flatMap(DownloadStatus.init(rawValue:)) else { return }
         let engineID = number.uint32Value
         let engineStart = (data["startMilliseconds"] as? NSNumber).map(\.int64Value).flatMap { $0 > 0 ? $0 : nil }
+        guard !removedDownloadKeys.contains(DownloadUpdateKey(id: engineID, start: engineStart, url: url)) else { return }
         let path = data["path"] as? String ?? ""
         let suggested = data["name"] as? String ?? ""
         var pathName = path.isEmpty ? "" : URL(fileURLWithPath: path).lastPathComponent
@@ -96,6 +103,10 @@ extension BrowserStore {
         item.failure = status == .failed ? (data["failure"] as? String ?? previous.failure) : nil
         let completed = previous.status != .complete && status == .complete
         if completed { item.opened = false }
+        if !item.isTransferring, pendingDownloadRemovals[item.id] != nil {
+            discardDownload(item, at: index)
+            return
+        }
         downloads[index] = item
         let started = previous.path.isEmpty && !item.path.isEmpty && (status == .running || status == .complete)
         if started || completed {
@@ -138,15 +149,50 @@ extension BrowserStore {
         case pause, resume, cancel, status
     }
 
-    func controlDownload(_ item: BrowserDownload, action: DownloadAction, in window: BrowserWindowState) {
+    func removeDownload(_ id: UUID, in window: BrowserWindowState) {
+        guard !isQuitting, !window.closing, !pendingDownloadActions.contains(id), pendingDownloadRemovals[id] == nil,
+              let index = downloads.firstIndex(where: { $0.id == id }) else { return }
+        let item = downloads[index]
+        if item.isTransferring {
+            controlDownload(item, action: .cancel, in: window, removeAfterCancel: true)
+        } else {
+            discardDownload(item, at: index)
+        }
+    }
+
+    private func discardDownload(_ item: BrowserDownload, at index: Int) {
+        // Chromium can still deliver an update after the row has been removed.
+        if let engineID = item.engineID {
+            removedDownloadKeys.insert(DownloadUpdateKey(id: engineID, start: item.engineStartMilliseconds, url: item.url))
+        } else if let identity = item.restartResumeIdentity {
+            removedDownloadKeys.insert(DownloadUpdateKey(id: identity.id, start: identity.started, url: item.url))
+        }
+        pendingDownloadRemovals.removeValue(forKey: item.id)
+        downloadPolls.removeValue(forKey: item.id)?.cancel()
+        downloads.remove(at: index)
+        scheduleSave()
+    }
+
+    func controlDownload(_ item: BrowserDownload, action: DownloadAction, in window: BrowserWindowState,
+                         removeAfterCancel: Bool = false) {
         guard let current = downloads.first(where: { $0.id == item.id }), current.status == item.status,
-              !pendingDownloadActions.contains(item.id) else { return }
+              !pendingDownloadActions.contains(item.id), pendingDownloadRemovals[item.id] == nil else { return }
         guard let identity = current.liveIdentity ?? (action == .resume && !isPrivate ? current.restartResumeIdentity : nil) else {
             window.showTransientNotice(tr("下载操作未完成，请重试"))
             return
         }
         let engineID = identity.id, start = identity.started
         let session = privateSession?.identifier
+        if removeAfterCancel {
+            let request = UUID()
+            pendingDownloadRemovals[item.id] = request
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self, weak window] in
+                guard let self, self.pendingDownloadRemovals[item.id] == request else { return }
+                self.pendingDownloadRemovals.removeValue(forKey: item.id)
+                guard !self.isQuitting else { return }
+                window?.showTransientNotice(tr("下载操作未完成，请重试"))
+            }
+        }
         switch action {
         case .pause:
             if PBEngine.pauseDownload(engineID, start: start, session: session) { return }
@@ -159,6 +205,7 @@ extension BrowserStore {
         case .status: return
         }
         guard !isPrivate else {
+            pendingDownloadRemovals.removeValue(forKey: item.id)
             window.showTransientNotice(tr("下载操作未完成，请重试"))
             return
         }
@@ -166,8 +213,9 @@ extension BrowserStore {
         requestDownload(current, action: action) { [weak self, weak window] result in
             guard let self else { return }
             self.pendingDownloadActions.remove(item.id)
-            guard !self.isQuitting else { return }
+            guard !self.isQuitting, self.downloads.contains(where: { $0.id == item.id }) else { return }
             guard let result else {
+                self.pendingDownloadRemovals.removeValue(forKey: item.id)
                 window?.showTransientNotice(tr("下载操作未完成，请重试"))
                 return
             }
@@ -185,6 +233,7 @@ extension BrowserStore {
                 self.scheduleSave()
             }
             if self.downloads.first(where: { $0.id == item.id })?.status == item.status {
+                self.pendingDownloadRemovals.removeValue(forKey: item.id)
                 window?.showTransientNotice(tr("下载操作未完成，请重试"))
             }
         }
@@ -261,6 +310,13 @@ struct DownloadsPanel: View {
     @EnvironmentObject private var preferences: Preferences
     @ObservedObject var store: BrowserStore
     @ObservedObject var window: BrowserWindowState
+    @State private var filter = ""
+    private var matchingDownloads: [BrowserDownload] {
+        let query = LibrarySearchQuery(filter)
+        return store.downloads.reversed().filter { item in
+            filter.isEmpty || query.matches(item.name + " " + (URL(string: item.url)?.host ?? ""))
+        }
+    }
     private var locale: Locale { Locale(identifier: preferences.values.language) }
 
     var body: some View {
@@ -269,12 +325,19 @@ struct DownloadsPanel: View {
             if store.downloads.isEmpty {
                 Text(tr("暂无下载记录")).foregroundStyle(.secondary)
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(store.downloads.reversed()) { row($0) }
+                TextField(tr("搜索文件名或来源网站"), text: $filter)
+                    .textFieldStyle(.roundedBorder)
+                let items = matchingDownloads
+                if items.isEmpty {
+                    Text(tr("没有匹配的下载")).foregroundStyle(.secondary)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            ForEach(items) { row($0) }
+                        }
                     }
+                    .frame(maxHeight: 340)
                 }
-                .frame(maxHeight: 340)
             }
         }
         .padding(16).frame(width: 360)
@@ -307,6 +370,11 @@ struct DownloadsPanel: View {
                         .accessibilityValue(openStatus ?? "")
                     Spacer(minLength: 4)
                     actions(item)
+                    downloadButton("minus.circle", title: tr(item.isTransferring ? "取消并移除下载" : "移除下载记录")) {
+                        store.removeDownload(item.id, in: window)
+                    }
+                    .foregroundStyle(.secondary)
+                    .disabled(store.pendingDownloadActions.contains(item.id) || store.pendingDownloadRemovals[item.id] != nil)
                 }.frame(minHeight: 24)
                 if item.status == .running || item.status == .paused {
                     if item.total > 0 {
@@ -366,7 +434,7 @@ struct DownloadsPanel: View {
     }
     private func control(_ title: String, item: BrowserDownload, action: BrowserStore.DownloadAction) -> some View {
         Button(title) { store.controlDownload(item, action: action, in: window) }
-            .disabled(store.pendingDownloadActions.contains(item.id))
+            .disabled(store.pendingDownloadActions.contains(item.id) || store.pendingDownloadRemovals[item.id] != nil)
     }
 
     private func detail(_ item: BrowserDownload) -> String {

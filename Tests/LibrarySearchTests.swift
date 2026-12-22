@@ -2,6 +2,10 @@ import Foundation
 
 @main struct LibrarySearchTests {
     static func main() {
+        precondition(LocalSearchScope("@Tabs  draft file")?.term == "draft file")
+        precondition(LocalSearchScope("@书签")?.source == .bookmarks)
+        precondition(LocalSearchScope("@history  搜索")?.source == .history)
+        precondition(LocalSearchScope("@tabs.example.com") == nil)
         let service = LibrarySearchService()
         let bookmarks = [Bookmark(title: "Suye shared bookmark", url: "https://example.test/shared", folder: "资料"), Bookmark(title: "Suye bookmark", url: "https://example.test/bookmark", folder: "资料")]
         let history = [HistoryEntry(title: "Suye older visit", url: "https://example.test/shared", date: Date(timeIntervalSince1970: 1)), HistoryEntry(title: "Suye latest visit", url: "https://example.test/recent", date: Date(timeIntervalSince1970: 20)), HistoryEntry(title: "Suye shared visit", url: "https://example.test/shared", date: Date(timeIntervalSince1970: 10))]
@@ -36,9 +40,10 @@ import Foundation
             HistoryEntry(title: "Opus RTP notes", url: "https://NOTES.example:443/recent?utm_source=share#intro", date: Date(timeIntervalSince1970: 20)),
             HistoryEntry(title: "Opus setup", url: "https://notes.example/setup", date: Date(timeIntervalSince1970: 10))
         ]
-        func commandSearch(_ query: String, limit: Int = 40) -> LibrarySearchPage {
+        func commandSearch(_ query: String, limit: Int = 40, bookmarks: [Bookmark] = opusBookmarks,
+                           history: [HistoryEntry] = opusHistory, revision: UInt64 = 4) -> LibrarySearchPage {
             var result: LibrarySearchPage?
-            service.search(query, revision: .init(bookmarks: 4, history: 4), bookmarks: opusBookmarks, history: opusHistory,
+            service.search(query, revision: .init(bookmarks: revision, history: revision), bookmarks: bookmarks, history: history,
                            includeBookmarks: true, includeHistory: true, limit: limit, uniqueURLs: true,
                            debounce: false, commandBar: true) { result = $0 }
             let deadline = Date().addingTimeInterval(5)
@@ -69,6 +74,45 @@ import Foundation
         func visit(_ url: String, days: Double, title: String = "VIA") -> HistoryEntry {
             HistoryEntry(title: title, url: url, date: now.addingTimeInterval(-days * 86400))
         }
+        let reports = (1...60).map { visit("https://via.example/report/\($0)?view=full", days: Double($0), title: "VIA 报表") }
+        let reportHistory = reports + [
+            visit("https://www.via.example/report/61?view=compact&utm_source=mail", days: 0, title: " ＶＩＡ报表 "),
+            visit("https://via.example/report/summary", days: 61, title: "VIA 汇总"),
+            visit("https://team.via.example/report/1", days: 62, title: "VIA 报表"),
+            visit("https://via.example:8443/report/1", days: 63, title: "VIA 报表"),
+            visit("https://other.example/report/1", days: 64, title: "VIA 报表")
+        ]
+        func reportSearch(_ query: String, limit: Int = 40) -> LibrarySearchPage {
+            commandSearch(query, limit: limit, bookmarks: [], history: reportHistory, revision: 5)
+        }
+        let grouped = reportSearch("via")
+        precondition(grouped.rows.map(\.url) == reportHistory.suffix(5).map(\.url) && !grouped.hasMore,
+                     "Only the newest matching visit per site and title survives, before applying the result limit")
+        precondition(grouped.rows.filter(\.hasRelatedHistory).map(\.url) == [reportHistory[60].url])
+        precondition(reportSearch("via.example/report", limit: 2).rows.map(\.title) == [" ＶＩＡ报表 ", "VIA 汇总"])
+        precondition(reportSearch("via.example/report", limit: 2).hasMore)
+        precondition(reportSearch("报表 /report/59").rows.map(\.url) == [reports[58].url])
+        let filtered = reportSearch("via view=full", limit: 1)
+        precondition(filtered.rows.map(\.url) == [reports[0].url] && !filtered.hasMore,
+                     "Search suffixes before grouping, and never count hidden variants as more results")
+        let savedReports = reports.prefix(2).map { Bookmark(title: $0.title, url: $0.url, folder: "") }
+        let mixed = commandSearch("报表", bookmarks: savedReports, history: reports, revision: 6)
+        precondition(mixed.rows.filter { $0.date == nil }.map(\.url) == savedReports.map(\.url))
+        precondition(mixed.rows.compactMap(\.date) == [reports[2].date],
+                     "Explicit bookmarks keep their own destinations and do not consume the history slot")
+        let variants = [visit("https://via.example/docs?id=2", days: 0), visit("https://via.example/docs?id=1", days: 1),
+                        visit("https://via.example/#/archived", days: 2)]
+        func variantSearch(_ query: String) -> [String] {
+            commandSearch(query, bookmarks: [], history: variants, revision: 7).rows.map(\.url)
+        }
+        precondition(variantSearch("via") == [variants[0].url])
+        precondition(variantSearch("via id=1") == [variants[1].url] && variantSearch("archived") == [variants[2].url])
+        let placeholders = [visit("https://via.example/new", days: 0, title: "https://via.example/new"),
+                            visit("https://via.example/old", days: 1, title: "via.example/old"),
+                            visit("https://via.example/start", days: 2, title: "")]
+        precondition(commandSearch("via", bookmarks: [], history: placeholders, revision: 8).rows.map(\.url) == [placeholders[0].url])
+        print("PASS: command history groups repeated titles by site after matching, preserves distinct sites and bookmarks, and fills past URL variants")
+
         let visits = [visit("https://via.example/work", days: 1), visit("https://via.example/work", days: 2),
                       visit("https://www.via.example/other?x=1", days: 3), visit("http://via.example:80/work#section", days: 4),
                       visit("https://via.example/new?x=2", days: 0.01), visit("https://recent.example/", days: 0),

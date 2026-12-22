@@ -104,7 +104,7 @@ struct BookmarksView: View {
                 }
                 if service.loading && rows.isEmpty {
                     Spacer(); ProgressView().frame(maxWidth: .infinity); Spacer()
-                } else if rows.isEmpty {
+                } else if rows.isEmpty || (query.isEmpty && current == nil && service.bookmarkNodes.isEmpty && service.roots.allSatisfy { $0.children?.isEmpty != false }) {
                     VStack(spacing: 10) {
                         Image(systemName: "star").font(.system(size: 28)).foregroundStyle(.tertiary)
                         Text(tr(query.isEmpty ? "这里还没有书签" : "没有匹配的书签")).foregroundStyle(.secondary)

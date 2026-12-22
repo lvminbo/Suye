@@ -26,7 +26,7 @@ struct TabDragPreviewState: Equatable {
 }
 enum TabDropGeometry {
     static let minimumPane = CGSize(width: 180, height: 140)
-    static let stackedDividerHeight: CGFloat = 6
+    static let dividerThickness: CGFloat = 9
     // Screen coordinates have a bottom-left origin. Keep a 12 pt hysteresis
     // band so a preview stays put when the pointer jitters near its boundary.
     static func edge(at point: CGPoint, in rect: CGRect, retaining previous: SplitEdge? = nil) -> SplitEdge? {
@@ -51,15 +51,17 @@ enum TabDropGeometry {
         return nil
     }
     static func fits(_ edge: SplitEdge, in rect: CGRect) -> Bool {
-        if edge == .left || edge == .right { return rect.width >= minimumPane.width * 2 + 1 && rect.height >= minimumPane.height }
-        return rect.height >= minimumPane.height * 2 + stackedDividerHeight && rect.width >= minimumPane.width
+        if edge == .left || edge == .right { return rect.width >= minimumPane.width * 2 + dividerThickness && rect.height >= minimumPane.height }
+        return rect.height >= minimumPane.height * 2 + dividerThickness && rect.width >= minimumPane.width
     }
     static func preview(_ edge: SplitEdge, in rect: CGRect) -> CGRect {
+        let halfWidth = max(0, (rect.width - dividerThickness) / 2)
+        let halfHeight = max(0, (rect.height - dividerThickness) / 2)
         switch edge {
-        case .left: return CGRect(x: rect.minX, y: rect.minY, width: rect.width / 2, height: rect.height)
-        case .right: return CGRect(x: rect.midX, y: rect.minY, width: rect.width / 2, height: rect.height)
-        case .top: return CGRect(x: rect.minX, y: rect.midY, width: rect.width, height: rect.height / 2)
-        case .bottom: return CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height / 2)
+        case .left: return CGRect(x: rect.minX, y: rect.minY, width: halfWidth, height: rect.height)
+        case .right: return CGRect(x: rect.maxX - halfWidth, y: rect.minY, width: halfWidth, height: rect.height)
+        case .top: return CGRect(x: rect.minX, y: rect.maxY - halfHeight, width: rect.width, height: halfHeight)
+        case .bottom: return CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: halfHeight)
         }
     }
 }
@@ -116,6 +118,7 @@ struct SavedTab: Codable {
     var favoriteID: UUID? = nil
     var contentColorHex: String? = nil
     var lastUsedAt: Date? = nil
+    // Keep the existing session key for copies created from a resident entry.
     var openedFromResidentDrag: Bool? = nil
     var residentPageClosed: Bool? = nil
 }
@@ -125,6 +128,18 @@ struct ArchivedTab: Codable, Identifiable {
     var date: Date
     var recoveryID: UUID?
 }
+enum InactiveTabMode: String, CaseIterable, Identifiable {
+    case off, fade, fold
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .off: return "已关闭"
+        case .fade: return "仅淡化"
+        case .fold: return "淡化并收纳"
+        }
+    }
+}
+
 enum AutoArchiveInterval: String, CaseIterable, Identifiable {
     case off, halfDay, day, week
     var id: Self { self }
@@ -146,12 +161,17 @@ enum AutoArchiveInterval: String, CaseIterable, Identifiable {
     }
 }
 struct ClosedTab: Codable, Identifiable {
+    struct RemovedFavorite: Codable {
+        var definition: BrowserShortcut
+        var orderIndex: Int?
+    }
     var id = UUID()
     var tab: SavedTab
     var windowID: UUID
     var layout: PageLayout
     var index: Int
     var previewOf: UUID?
+    var removedFavorite: RemovedFavorite? = nil
 }
 struct ClearedTabsBatch: Codable, Identifiable {
     var id: UUID
@@ -222,7 +242,7 @@ struct BrowserSpace: Codable, Equatable, Identifiable {
 }
 struct SavedSplit: Codable, Identifiable {
     var id = UUID()
-    let title: String
+    var title: String
     let layout: PageLayout
     let addresses: [UUID: String]
     let active: UUID
@@ -252,6 +272,38 @@ struct BrowserLibrary: Codable {
     var bookmarks: [Bookmark] = []
     var history: [HistoryEntry] = []
 }
+struct TabSwitcherGeometry {
+    static let padding: CGFloat = 12
+    static let captionHeight: CGFloat = 34
+    private static let spacing: CGFloat = 10
+    private let count: Int
+    private let columns: Int
+    let thumbnail: CGSize
+    let grid: CGSize
+
+    init(count: Int, window: CGSize) {
+        self.count = count
+        let available = CGRect(origin: .zero, size: window).insetBy(dx: Self.padding + 20, dy: Self.padding + 20)
+        let gap = Self.spacing
+        // Prefer one strip. Balance two rows when the previews would get too small.
+        let rows = count > 2 && available.width + gap < CGFloat(count) * (180 + gap) ? 2 : 1
+        columns = max(1, (count + rows - 1) / rows)
+        let width = max(1, min(264, floor((available.width + gap) / CGFloat(columns) - gap)))
+        let height = max(1, min(floor(width * 0.625), floor((available.height + gap) / CGFloat(rows) - gap - Self.captionHeight)))
+        thumbnail = CGSize(width: width, height: height)
+        grid = CGSize(width: CGFloat(columns) * (width + gap) - gap,
+                      height: CGFloat(rows) * (height + Self.captionHeight + gap) - gap)
+    }
+
+    func center(at index: Int) -> CGPoint {
+        let row = index / columns
+        let items = min(columns, count - row * columns)
+        let offset = CGFloat(index % columns) - CGFloat(items - 1) / 2
+        let height = thumbnail.height + Self.captionHeight
+        return CGPoint(x: grid.width / 2 + offset * (thumbnail.width + Self.spacing),
+                       y: height / 2 + CGFloat(row) * (height + Self.spacing))
+    }
+}
 struct SidebarSectionBudget {
     var residents: Double; var favorites: Double
     static func resolve(height: Double) -> SidebarSectionBudget {
@@ -263,6 +315,43 @@ struct SidebarSectionBudget {
     }
 }
 extension PageLayout {
+    static func tiled(_ ids: [UUID]) -> PageLayout? {
+        guard (2...4).contains(ids.count), Set(ids).count == ids.count else { return nil }
+        let pair = PageLayout.split(vertical: false, first: .page(ids[0]), second: .page(ids[1]))
+        switch ids.count {
+        case 2: return pair
+        case 3: return .split(vertical: false, first: .page(ids[0]),
+                              second: .split(vertical: true, first: .page(ids[1]), second: .page(ids[2])))
+        default: return .split(vertical: true, first: pair,
+                               second: .split(vertical: false, first: .page(ids[2]), second: .page(ids[3])))
+        }
+    }
+    var transposed: PageLayout {
+        guard case .split(let vertical, let first, let second) = self else { return self }
+        return .split(vertical: !vertical, first: first.transposed, second: second.transposed)
+    }
+    // Equalize consecutive rows or columns. A perpendicular split occupies a
+    // single slot, so the large pane of a three-page T stays half the window.
+    private func slots(vertical: Bool) -> Int {
+        guard case .split(let axis, let a, let b) = self, axis == vertical else { return 1 }
+        return a.slots(vertical: vertical) + b.slots(vertical: vertical)
+    }
+    func evenFractions(in size: CGSize?) -> [String: Double] {
+        guard case .split(let vertical, let a, let b) = self else { return [:] }
+        let gap = TabDropGeometry.dividerThickness
+        let left = Double(a.slots(vertical: vertical)), right = Double(b.slots(vertical: vertical))
+        let bounds = size ?? minimumSize
+        let available = max(1, (vertical ? bounds.height : bounds.width) - gap)
+        // Each branch gets one gap less than its slot count.
+        let unit = (available + 2 * gap) / (left + right)
+        let first = max(0, unit * left - gap)
+        var x = bounds, y = bounds
+        if vertical { x.height = first; y.height = available - first }
+        else { x.width = first; y.width = available - first }
+        var result = a.evenFractions(in: x).merging(b.evenFractions(in: y)) { _, value in value }
+        if left != right { result[storageKey] = first / available }
+        return result
+    }
     var dividerKeys: [String] {
         guard case .split(_, let first, let second) = self else { return [] }
         return [storageKey] + first.dividerKeys + second.dividerKeys
@@ -278,8 +367,8 @@ extension PageLayout {
         case .page: return TabDropGeometry.minimumPane
         case .split(let vertical, let a, let b):
             let x = a.minimumSize, y = b.minimumSize
-            return vertical ? CGSize(width: max(x.width, y.width), height: x.height + y.height + TabDropGeometry.stackedDividerHeight)
-                : CGSize(width: x.width + y.width + 1, height: max(x.height, y.height))
+            return vertical ? CGSize(width: max(x.width, y.width), height: x.height + y.height + TabDropGeometry.dividerThickness)
+                : CGSize(width: x.width + y.width + TabDropGeometry.dividerThickness, height: max(x.height, y.height))
         }
     }
 }
@@ -555,10 +644,21 @@ enum ResidentIcon: Codable, Equatable {
     case text(String)
     case image(Data)
 }
-enum ResidentGridGeometry {
-    static let spacing: CGFloat = 8
-    static func columns(for width: CGFloat, comfortable: Bool = false) -> Int { width >= (comfortable ? 216 : 180) ? 4 : 3 }
-    static func cellSize(for width: CGFloat, spacing gap: CGFloat = ResidentGridGeometry.spacing, comfortable: Bool = false) -> CGFloat { let count = columns(for: width, comfortable: comfortable); return max(1, (width - CGFloat(count - 1) * gap) / CGFloat(count)) }
+struct ResidentGridGeometry {
+    static let sidebarInset: CGFloat = 16
+    static let defaultHeight: CGFloat = 32
+    static let spacing: CGFloat = 4
+    let columns: Int
+    let cellWidth: CGFloat
+    let cellHeight: CGFloat
+
+    init(width: CGFloat, height: CGFloat = Self.defaultHeight, spacing: CGFloat = Self.spacing) {
+        // Keep at least three columns for large custom tiles on narrow sidebars.
+        let minimumWidth = max(40, height)
+        columns = max(3, Int((width + spacing) / (minimumWidth + spacing)))
+        cellWidth = max(1, (width - CGFloat(columns - 1) * spacing) / CGFloat(columns))
+        cellHeight = min(height, cellWidth)
+    }
     // Screen coordinates have a bottom-left origin; insertion follows reading
     // order, including the empty cells after the final row.
     static func insertion(at point: CGPoint, cells: [(ResidentReference, CGRect)], spacing gap: CGFloat = ResidentGridGeometry.spacing) -> (before: ResidentReference?, rect: CGRect)? {
@@ -817,7 +917,7 @@ struct PreferencesData: Codable {
     var resolvedSidebarDensity: SidebarDensity {
         if sidebarDensity == SidebarDensity.custom.rawValue { return .custom }
         let dimensions = [resolvedResidentHeight, resolvedResidentSpacing, resolvedTabRowHeight, resolvedTabSpacing]
-        if dimensions == [38, 6, 30, 1] { return .compact }
+        if dimensions == [32, 4, 30, 1] || dimensions == [32, 6, 30, 1] || dimensions == [38, 6, 30, 1] { return .compact }
         if dimensions == [40, 8, 37, 6] { return .comfortable }
         return .custom
     }
@@ -825,16 +925,16 @@ struct PreferencesData: Codable {
         sidebarDensity = density.rawValue
         guard density != .custom else { return }
         let compact = density == .compact
-        residentHeight = compact ? 38 : 40
-        residentSpacing = compact ? 6 : 8
+        residentHeight = compact ? ResidentGridGeometry.defaultHeight : 40
+        residentSpacing = compact ? ResidentGridGeometry.spacing : 8
         tabRowHeight = compact ? 30 : 37
         tabSpacing = compact ? 1 : 6
     }
     var commandPanelStyle: FloatingPanelStyle?
     var previewPanelStyle: FloatingPanelStyle?
     var resolvedTabRowHeight: Double { Self.bound(tabRowHeight, fallback: 32, range: 28...40) }
-    var resolvedResidentHeight: Double { Self.bound(residentHeight, fallback: 40, range: 32...56) }
-    var resolvedResidentSpacing: Double { Self.bound(residentSpacing, fallback: 8, range: 2...12) }
+    var resolvedResidentHeight: Double { Self.bound(residentHeight, fallback: ResidentGridGeometry.defaultHeight, range: 32...56) }
+    var resolvedResidentSpacing: Double { Self.bound(residentSpacing, fallback: ResidentGridGeometry.spacing, range: 2...12) }
     var resolvedCommandPanelStyle: FloatingPanelStyle { commandPanelStyle ?? .command }
     var resolvedPreviewPanelStyle: FloatingPanelStyle { previewPanelStyle ?? .preview }
     static func bound(_ value: Double?, fallback: Double, range: ClosedRange<Double>) -> Double {
@@ -1183,6 +1283,10 @@ struct BrowsingOptions: Codable, Equatable {
         get { ExternalLinkDestination(rawValue: choices["externalLinkDestination"] ?? "") ?? .currentWindow }
         set { choices["externalLinkDestination"] = newValue.rawValue }
     }
+    var inactiveTabMode: InactiveTabMode {
+        get { InactiveTabMode(rawValue: choices["inactiveTabMode"] ?? "") ?? .fold }
+        set { choices["inactiveTabMode"] = newValue.rawValue }
+    }
     var archiveInterval: AutoArchiveInterval {
         get { AutoArchiveInterval(rawValue: choices["archiveInterval"] ?? "") ?? .off }
         set { choices["archiveInterval"] = newValue.rawValue }
@@ -1218,6 +1322,7 @@ enum ExternalLinkDestination: String, Codable, CaseIterable, Identifiable {
 struct ExternalLinkRule: Codable, Equatable, Identifiable {
     var domain: String
     var destination: ExternalLinkDestination
+    var profileID: UUID? = nil
     var id: String { domain }
     static func normalizedDomain(_ input: String) -> String? {
         let input = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -1238,10 +1343,13 @@ struct ExternalLinkRule: Codable, Equatable, Identifiable {
         return matchingDestination(for: url, options: options) ?? options.externalLinkDestination
     }
     static func matchingDestination(for url: URL, options: BrowsingOptions) -> ExternalLinkDestination? {
+        matchingRule(for: url, options: options)?.destination
+    }
+    static func matchingRule(for url: URL, options: BrowsingOptions) -> ExternalLinkRule? {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               let host = url.host.flatMap(normalizedDomain) else { return nil }
         return (options.externalLinkRules ?? []).filter { host == $0.domain || host.hasSuffix("." + $0.domain) }
-            .max { $0.domain.count < $1.domain.count }?.destination
+            .max { $0.domain.count < $1.domain.count }
     }
     static func isMeetingLink(_ url: URL) -> Bool {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
@@ -1340,6 +1448,7 @@ struct KeyboardAction: Identifiable {
     static let addBookmark = KeyboardAction(title: "添加书签…", key: "", modifiers: 0)
     static let pastePlainText = KeyboardAction(title: "粘贴为纯文本", key: "v", modifiers: 5)
     static let focusNextPane = KeyboardAction(title: "聚焦下一个分屏", key: "]", modifiers: 3)
+    static let focusPreviousPane = KeyboardAction(title: "聚焦上一个分屏", key: "[", modifiers: 3)
     static let all: [KeyboardAction] = [
         .init(title: "新标签页", key: "t"), .init(title: "访问地址栏", key: "l"), .init(title: "新建窗口", key: "n"),
         .init(title: "转为标签", key: "o"),
@@ -1351,7 +1460,7 @@ struct KeyboardAction: Identifiable {
         .init(title: "放大网页", key: "+"), .init(title: "缩小网页", key: "-"), .init(title: "实际大小", key: "0"),
         .init(title: "访问历史记录", key: "h", modifiers: 5), .init(title: "管理书签…", key: "b", modifiers: 3),
         .init(title: "下载", key: "j", modifiers: 5), .init(title: "开发者工具", key: "i", modifiers: 3),
-        .init(title: "撤销布局更改", key: "z", modifiers: 3), toggleFavorite, addBookmark, pastePlainText, focusNextPane
+        .init(title: "撤销布局更改", key: "z", modifiers: 3), toggleFavorite, addBookmark, pastePlainText, focusNextPane, focusPreviousPane
     ]
     static func migratingFavorites(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
         guard var keys = overrides else { return nil }
@@ -1372,7 +1481,7 @@ struct KeyboardAction: Identifiable {
     }
     static func preservingExistingShortcuts(_ overrides: [String: BrowserShortcutKey]?) -> [String: BrowserShortcutKey]? {
         guard var keys = supportedOverrides(overrides) else { return nil }
-        for action in [pastePlainText, focusNextPane] where keys[action.id] == nil {
+        for action in [pastePlainText, focusNextPane, focusPreviousPane] where keys[action.id] == nil {
             if conflict(action.defaultKey, for: action.id, overrides: keys) != nil { keys[action.id] = .unassigned }
         }
         return keys
@@ -1504,6 +1613,7 @@ struct BrowserDownload: Codable, Identifiable {
     // Older completed records have no open state.
     var opened: Bool?
     var isUnopened: Bool { status == .complete && opened == false }
+    var isTransferring: Bool { status == .running || status == .paused }
     var liveIdentity: DownloadEngineIdentity? {
         guard let engineID, engineID > 0, let engineStartMilliseconds, engineStartMilliseconds > 0 else { return nil }
         return DownloadEngineIdentity(id: engineID, started: engineStartMilliseconds)
@@ -1513,7 +1623,10 @@ struct BrowserDownload: Codable, Identifiable {
 enum SplitProportion {
     static func resolve(_ value: Double, length: Double, firstMinimum: Double, secondMinimum: Double) -> Double {
         guard length.isFinite, length > 0 else { return 0.5 }
-        let lower = min(0.5, firstMinimum / length), upper = max(0.5, 1 - secondMinimum / length)
+        // A nested branch can need more than half the space. If the window
+        // shrinks below both minima, keep every pane inside the content area.
+        if firstMinimum + secondMinimum > length { return firstMinimum / (firstMinimum + secondMinimum) }
+        let lower = firstMinimum / length, upper = 1 - secondMinimum / length
         return min(upper, max(lower, value.isFinite ? value : 0.5))
     }
 }

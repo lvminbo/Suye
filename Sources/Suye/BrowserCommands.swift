@@ -4,7 +4,9 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
     case settings, newWindow, restoreClosed, clearTabs, restoreCleared, toggleSidebar, splitRight, splitBottom, unsplit, detach
     case deduplicateTabs, restoreDeduplicated, capturePage, archive, toggleFavorite, fillPassword, promotePreview, revealTab
     case minimizeWindow, closeWindow, manageExtensions
-    case focusNextPane, swapSplitPanes, equalizeSplit, toggleSplitLinks, openLinkList, readerMode
+    case focusNextPane, focusPreviousPane, swapSplitPanes, flipSplit, gridSplit, equalizeSplit, separateSplit, splitSelection
+    case togglePaneZoom, splitPrevious, reverseSplitLinks
+    case toggleSplitLinks, openLinkList, readerMode
     case savedSplits, saveSplit, readingList, saveToReadingList, pictureInPicture, feeds, playPauseMedia
     case copyURL, copyCleanURL, copySplitLinks, pin, resetPinned, mute, find, printPage, zoomIn, zoomOut, resetZoom, history, bookmarks, downloads, developerTools
     var id: String { rawValue }
@@ -13,7 +15,15 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .copyURL: return "复制网址"
         case .copyCleanURL: return "复制净化链接"
         case .copySplitLinks: return "复制分屏链接"
+        case .togglePaneZoom: return "放大或还原当前分屏"
+        case .splitPrevious: return "与上一个标签并排"
+        case .reverseSplitLinks: return "反转分屏联动方向"
         case .focusNextPane: return "聚焦下一个分屏"
+        case .focusPreviousPane: return "聚焦上一个分屏"
+        case .flipSplit: return "切换分屏方向"
+        case .gridSplit: return "整理为四宫格"
+        case .separateSplit: return "全部拆为独立标签"
+        case .splitSelection: return "将所选标签分屏"
         case .swapSplitPanes: return "交换两个分屏"
         case .equalizeSplit: return "均分分屏空间"
         case .toggleSplitLinks: return "切换分屏链接联动"
@@ -66,7 +76,15 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .copyURL: return "copy url link address 复制 网址 链接"
         case .copyCleanURL: return "copy clean url link tracking 复制 净化 去跟踪 网址 链接"
         case .copySplitLinks: return "copy split links share 复制 分享 分屏 网页 链接"
+        case .togglePaneZoom: return "maximize restore split zoom 还原 放大"
+        case .splitPrevious: return "split previous tab 最近 并排"
+        case .reverseSplitLinks: return "reverse split links direction 左右 上下 联动"
         case .focusNextPane: return "focus next pane split 焦点 键盘"
+        case .focusPreviousPane: return "focus previous pane split 焦点 键盘"
+        case .flipSplit: return "flip split orientation rotate horizontal vertical 左右 上下 横向 纵向 翻转"
+        case .gridSplit: return "split grid tiles 分屏 网格"
+        case .separateSplit: return "unsplit all separate tabs 退出分屏 取消分屏 解除分屏"
+        case .splitSelection: return "split selected tabs tile 多选 拼排"
         case .swapSplitPanes: return "swap panes split 对调 换位"
         case .equalizeSplit: return "equalize reset split size 分隔 比例"
         case .toggleSplitLinks: return "linked split route open links side 分屏 链接 联动"
@@ -151,7 +169,16 @@ enum BrowserCommand: String, CaseIterable, Identifiable {
         case .minimizeWindow: return "minus.rectangle"
         case .closeWindow: return "xmark.rectangle"
         case .manageExtensions: return "puzzlepiece.extension"
-        case .focusNextPane, .swapSplitPanes: return "arrow.left.arrow.right"
+        case .togglePaneZoom: return "arrow.up.left.and.arrow.down.right"
+        case .splitPrevious: return "rectangle.split.2x1"
+        case .reverseSplitLinks: return "arrow.left.arrow.right"
+        case .focusNextPane: return "arrow.right"
+        case .focusPreviousPane: return "arrow.left"
+        case .swapSplitPanes: return "arrow.left.arrow.right"
+        case .flipSplit: return "arrow.triangle.2.circlepath"
+        case .gridSplit: return "square.grid.2x2"
+        case .separateSplit: return "rectangle.on.rectangle"
+        case .splitSelection: return "rectangle.split.2x1"
         case .equalizeSplit: return "equal"
         case .toggleSplitLinks, .openLinkList: return "link"
         case .readerMode: return "doc.text"
@@ -212,7 +239,7 @@ struct CommandResult: Identifiable {
 
         var symbol: String {
             switch self {
-            case .tab, .favorite, .residentSite, .bookmark, .address: return "globe"
+            case .tab, .favorite, .residentSite, .bookmark, .address: return "link"
             case .history: return "clock"
             case .clipboard: return "clipboard"
             case .recentSearch: return "clock.arrow.circlepath"
@@ -224,7 +251,15 @@ struct CommandResult: Identifiable {
 
         var showsWebsiteIcon: Bool {
             switch self {
-            case .tab, .favorite, .residentSite, .bookmark: return true
+            case .tab, .favorite, .residentSite, .bookmark, .address: return true
+            default: return false
+            }
+        }
+
+        // A typed address may have an icon but is not a page suggestion to disambiguate.
+        var showsPageDetails: Bool {
+            switch self {
+            case .tab, .favorite, .residentSite, .bookmark, .history: return true
             default: return false
             }
         }
@@ -235,6 +270,7 @@ struct CommandResult: Identifiable {
     var address: String? = nil
     var location: String? = nil
     var target: Target
+    var hasRelatedHistory = false
 
     var symbol: String {
         if case .command(let command) = target { return command.symbol }
@@ -245,32 +281,31 @@ struct CommandResult: Identifiable {
         guard let address else { return title }
         let site = SiteSuggestions.site(for: address)
         if source == .address || source == .clipboard { return site ?? tr("打开网址") }
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty || trimmed == address || trimmed == SiteSuggestions.displayAddress(address) {
-            return site ?? tr("无标题页面")
-        }
-        return trimmed
+        return CommandPageGroup.pageTitle(title, address: address) ?? site ?? tr("无标题页面")
     }
 
     var displaySite: String? {
-        guard source.showsWebsiteIcon || source == .history, let address, let site = SiteSuggestions.site(for: address),
+        guard source.showsPageDetails, let address, let site = SiteSuggestions.site(for: address),
               site.caseInsensitiveCompare(displayTitle) != .orderedSame else { return nil }
         return site
     }
 
     static func distinctAddressDetails(in rows: [CommandResult]) -> [String: String] {
-        let groups = Dictionary(grouping: rows.filter { $0.displaySite != nil }) { row in
-            LibrarySearchQuery.normalize(row.displayTitle).filter { !$0.isWhitespace } + "\n" + (row.displaySite ?? "")
+        var groups: [CommandPageGroup: [CommandResult]] = [:]
+        for row in rows where row.source.showsPageDetails {
+            guard let address = row.address, let group = CommandPageGroup(title: row.title, address: address) else { continue }
+            groups[group, default: []].append(row)
         }
         var details: [String: String] = [:]
-        for group in groups.values where group.count > 1 {
-            for row in group {
+        for group in groups.values {
+            for row in group where group.count > 1 || row.hasRelatedHistory {
                 guard let address = row.address,
                       let url = URLComponents(string: LibrarySearchRow.commandAddressKey(address)) else { continue }
+                let site = group.count == 1 ? row.displaySite ?? "" : ""
                 let path = url.percentEncodedPath.isEmpty ? "/" : url.percentEncodedPath
                 let query = url.percentEncodedQuery.map { "?" + $0 } ?? ""
                 let fragment = url.percentEncodedFragment.map { "#" + $0 } ?? ""
-                details[row.id] = path + query + fragment
+                details[row.id] = site + path + query + fragment
             }
         }
         return details

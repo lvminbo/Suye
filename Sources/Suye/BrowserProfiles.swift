@@ -53,7 +53,7 @@ enum BrowserProfileRegistry {
         return try result.get()
     }
 
-    @MainActor static func open(_ profile: BrowserProfile?) async throws {
+    @MainActor static func open(_ profile: BrowserProfile?, urls: [URL] = []) async throws {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         let root = LocalFiles.profileRoot.path
@@ -62,7 +62,8 @@ enum BrowserProfileRegistry {
         if Bundle.main.bundleIdentifier?.hasSuffix(".qa") == true, CommandLine.arguments.contains("--use-mock-keychain") {
             arguments.append("--use-mock-keychain")
         }
-        configuration.arguments = arguments
+        // Both initial startup and CEF's process-singleton relaunch accept positional web URLs.
+        configuration.arguments = arguments + urls.map(\.absoluteString)
         _ = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
     }
 

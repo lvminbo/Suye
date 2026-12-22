@@ -233,6 +233,21 @@ import AppKit
         let restoredDownload = BrowserStore(preferences: preferences).downloads.last
         precondition(restoredDownload?.id == id && restoredDownload?.opened == true && restoredDownload?.date == startedAt)
         print("PASS: completed downloads retain their start time and opened state across restart")
+        store.removeDownload(id, in: window)
+        store.updateDownload(completion)
+        precondition(!store.downloads.contains { $0.engineID == 3 } && FileManager.default.fileExists(atPath: downloadFile.path))
+        let next = partial.merging(["startMilliseconds": downloadStart + 100]) { _, new in new }
+        store.updateDownload(next)
+        let removingID = store.downloads.last!.id
+        store.pendingDownloadRemovals[removingID] = UUID()
+        store.updateDownload(next)
+        precondition(store.downloads.last?.id == removingID)
+        store.updateDownload(next.merging(["status": "cancelled"]) { _, new in new })
+        store.updateDownload(next)
+        precondition(store.pendingDownloadRemovals.isEmpty && !store.downloads.contains { $0.engineID == 3 })
+        precondition(store.saveNow())
+        precondition(BrowserStore(preferences: preferences).downloads.allSatisfy { $0.url != partial["url"] as? String })
+        print("PASS: removing downloads preserves saved files and blocks late updates after cancellation")
         precondition(store.clearHistory())
         precondition(LocalFiles.read(BrowserLibrary.self, name: "Library.json.bak")!.history.isEmpty)
         precondition(LocalFiles.read(BrowserSession.self, name: "Session.json.bak")!.closedTabs?.isEmpty != false)

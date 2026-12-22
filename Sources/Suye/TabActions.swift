@@ -56,11 +56,14 @@ enum TabActions {
         let ordinary = window.ids.filter { !store.isResidentTab($0) }
         let others = ActionMenuItem(tr("关闭其他普通标签")) { for id in ordinary where id != tab.id { store.close(id) } }
         others.isEnabled = ordinary.contains { $0 != tab.id }; menu.addItem(others)
-        let trailing = Array(window.ids.drop(while: { $0 != tab.id }).dropFirst()).filter { !store.isResidentTab($0) }
+        // Follow the displayed order even when inactive tabs are folded or shown at the end.
+        let visible = store.sidebarTabRows(in: window).flatMap(\.pageIDs)
+        let trailing = visible.drop(while: { $0 != tab.id }).dropFirst().filter { !store.isResidentTab($0) }
         let after = ActionMenuItem(tr("关闭后面的普通标签")) { for id in trailing { store.close(id) } }
         after.isEnabled = !trailing.isEmpty; menu.addItem(after)
         menu.addItem(.separator())
-        menu.addItem(ActionMenuItem(tr(tab.pinned ? "关闭网页" : "关闭标签页")) { store.closeFromInteraction(tab.id) })
+        let closeAction = store.tabRowCloseAction(for: tab)
+        menu.addItem(ActionMenuItem(tr(closeAction.rawValue)) { store.performTabRowClose(closeAction, for: tab) })
         let restore = ActionMenuItem(tr("恢复最近关闭的标签")) { store.restoreClosedTab(in: window) }
         restore.isEnabled = !store.closedTabs.isEmpty; menu.addItem(restore)
         return menu
@@ -68,6 +71,13 @@ enum TabActions {
 
     private static func selectionMenu(_ selection: Set<UUID>, store: BrowserStore, window: BrowserWindowState) -> NSMenu {
         let menu = NSMenu()
+        let split = ActionMenuItem(tr(BrowserCommand.splitSelection.titleKey)) {
+            guard window.selectedSidebarTabs == selection else { return }
+            store.performCommand(.splitSelection, in: window)
+        }
+        split.isEnabled = selection == window.selectedSidebarTabs && store.commandAvailable(.splitSelection, in: window)
+        menu.addItem(split)
+        menu.addItem(.separator())
         let tabs = window.ids.filter(selection.contains).compactMap { store.tabs[$0] }.filter { AddressCopyText.isWebLink($0.url) }
         let copy = ActionMenuItem(tr("复制所选标签链接")) {
             AddressCopy.copy(tabs.map { AddressCopyText.cleanLink($0.url) }.joined(separator: "\n"), windowID: window.id)
